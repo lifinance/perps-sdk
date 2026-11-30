@@ -23,6 +23,7 @@ import {
   type SignActionsResult,
   UserActionStatus,
 } from '../index.js'
+import { venueProviderPlugin } from '../wire/venueProvider.mock.js'
 
 const ADDRESS = '0x1234567890123456789012345678901234567890' as const
 const PROVIDER = 'hyperliquid'
@@ -118,14 +119,13 @@ describe('PerpsClient.onSetupStale', () => {
       executed: [],
     }))
     onExecuteResults = vi.fn(async () => {})
-    const plugin = {
+    const plugin: PerpsProviderPlugin = {
+      ...venueProviderPlugin(),
       type: PROVIDER,
-      bind: vi.fn(),
-      accountExists: vi.fn(async () => true),
-      resolveActionRequest: vi.fn(async () => ({})),
+      resolveActionRequest: async () => ({}),
       signActions,
       onExecuteResults,
-    } satisfies Partial<PerpsProviderPlugin> as unknown as PerpsProviderPlugin
+    }
     client = new PerpsClient({
       integrator: 'setup-stale-test',
       apiKey: 'test-key',
