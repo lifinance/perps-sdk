@@ -178,6 +178,16 @@ consumer that formats the fee must read `fee.asset` and never reuse the
 withdrawal's own `asset`. A withdrawal Ondo reports as
 `failure` or `cancelled` moved no value and is dropped.
 
+A `DEPOSIT` carries `txHash` from Ondo's `txid` when it is not empty. Its
+`status` comes from Ondo's `status`: `pending` maps to `PENDING`, and
+`confirmed` maps to `CREDITED`. The feed keeps pending deposits.
+
+`getDepositStatus` reads `/v1/wallet/deposits` and finds the deposit whose
+`txid` equals `txHash`, without case, on the same chain. The provider converts
+the Ondo wire `chainId` (for example `eth-mainnet`) to its EVM chain id. Only
+`eth-mainnet`, `avax-c-chain`, and `bsc-mainnet` have an EVM chain id. The read
+gives `undefined` when no deposit matches.
+
 `getWithdrawableBalances` reads the account's `/v1/account` `withdrawalFeeUSD`
 and sets it as `withdrawalFee` on the collateral row. That row is in collateral
 units, not USD. The provider uses the USD fee 1:1 because the Ondo collateral
@@ -271,7 +281,7 @@ that token and throws `OndoSessionExpiredError` (`PerpsErrorCode.Unauthorized`).
 These status and flow reads do not throw without a session, or after Ondo
 rejects the session. `getAccount` returns an empty account, and `accountExists`
 returns `false`. `getDepositFlow` and `getWithdrawFlow` return
-`kind: 'setupRequired'`.
+`kind: 'setupRequired'`. `getDepositStatus` returns `undefined`.
 
 ### WebSocket login rejection
 

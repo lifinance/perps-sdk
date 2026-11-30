@@ -23,6 +23,7 @@ import {
   type ProviderGetActivityParams,
   type ProviderGetAvailableToTradeParams,
   type ProviderGetDepositFlowParams,
+  type ProviderGetDepositStatusParams,
   type ProviderGetFillsParams,
   type ProviderGetMarginHealthParams,
   type ProviderGetMarketSettingsParams,
@@ -58,6 +59,7 @@ import type {
   ActivityItem,
   AvailableToTrade,
   DepositActivity,
+  DepositStatus,
   Fill,
   FillsResponse,
   FundingActivity,
@@ -153,6 +155,7 @@ import {
   snapOrderPrice,
   snapOrderSize,
 } from './utils/index.js'
+import { resolveDepositStatus } from './utils/mapActivity.js'
 import { mapPortfolioHistory } from './utils/mapPortfolioHistory.js'
 import { calculateRoe, remarkPosition } from './utils/mapPosition.js'
 import {
@@ -194,7 +197,7 @@ const LIQUIDATION_THRESHOLD = '1'
  * A data read throws `PerpsErrorCode.SetupRequired` when no session is stored
  * and `PerpsErrorCode.Unauthorized` when Ondo rejects the stored session. A
  * status read (`getAccount`, `accountExists`, `getDepositFlow`,
- * `getWithdrawFlow`) returns the logged-out state instead.
+ * `getDepositStatus`, `getWithdrawFlow`) returns the logged-out state instead.
  *
  * @example
  * ```ts
@@ -705,6 +708,22 @@ export const ondoProvider = (
             destination: ETHEREUM_USDC,
             toAddress: depositAddress,
           }
+        }
+      )
+    },
+
+    async getDepositStatus(
+      params: ProviderGetDepositStatusParams,
+      opts?: SDKRequestOptions
+    ): Promise<DepositStatus | undefined> {
+      return withSession<DepositStatus | undefined>(
+        params.address,
+        statusRead(() => undefined),
+        async (token) => {
+          const deposits = await apiClient(opts).get<
+            OndoWalletDeposit[] | null
+          >('/v1/wallet/deposits', { authToken: token.token })
+          return resolveDepositStatus(deposits ?? [], params)
         }
       )
     },

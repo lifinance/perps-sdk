@@ -2,6 +2,7 @@ import {
   type AssetRegistry,
   ExplorerChainId,
   explorerTxUrl,
+  type ProviderGetDepositStatusParams,
 } from '@lifi/perps-sdk'
 import type {
   DepositActivity,
@@ -10,9 +11,10 @@ import type {
   MarketDisplay,
   WithdrawalActivity,
 } from '@lifi/perps-types'
-import { ActivityType } from '@lifi/perps-types'
+import { ActivityType, DepositStatus } from '@lifi/perps-types'
 import { ONDO_PROVIDER_KEY } from '../constants.js'
 import type {
+  OndoDepositStatus,
   OndoFundingFeeTransfer,
   OndoLiquidationEvent,
   OndoWalletDeposit,
@@ -107,11 +109,12 @@ const depositId = (deposit: OndoWalletDeposit): string => {
 }
 
 /**
- * Explorer chain per Ondo wire `chainId`, whose values Ondo's REST spec
- * enumerates. Ondo also settles on Bitcoin, Solana and testnets, and a row on
- * one of those resolves to no explorer link.
+ * EVM chain per Ondo wire `chainId`, whose values Ondo's REST spec
+ * enumerates. The same id keys the explorer link. Ondo also settles on
+ * Bitcoin, Solana and testnets, and a row on one of those resolves to no
+ * EVM chain.
  */
-const EXPLORER_CHAIN_BY_ONDO_CHAIN_ID: Record<string, ExplorerChainId> = {
+const EVM_CHAIN_BY_ONDO_CHAIN_ID: Record<string, ExplorerChainId> = {
   'eth-mainnet': ExplorerChainId.ETHEREUM,
   'avax-c-chain': ExplorerChainId.AVALANCHE_C_CHAIN,
   'bsc-mainnet': ExplorerChainId.BNB_SMART_CHAIN,
@@ -121,11 +124,17 @@ const ondoExplorerLink = (
   chainId: string,
   txid: string
 ): string | undefined => {
-  const explorerChainId = EXPLORER_CHAIN_BY_ONDO_CHAIN_ID[chainId]
+  const explorerChainId = EVM_CHAIN_BY_ONDO_CHAIN_ID[chainId]
   return explorerChainId === undefined
     ? undefined
     : explorerTxUrl(explorerChainId, txid)
 }
+
+const DEPOSIT_STATUS_BY_ONDO_STATUS: Record<OndoDepositStatus, DepositStatus> =
+  {
+    pending: DepositStatus.PENDING,
+    confirmed: DepositStatus.CREDITED,
+  }
 
 /**
  * Map a wallet deposit with registry asset identity and its on-chain
@@ -153,7 +162,32 @@ export const mapDepositActivity = (
       ? {}
       : { counterpartyAddress: deposit.fromAddress }),
     ...(explorerLink === undefined ? {} : { explorerLink }),
+    ...(deposit.txid === '' ? {} : { txHash: deposit.txid }),
+    status: DEPOSIT_STATUS_BY_ONDO_STATUS[deposit.status],
   }
+}
+
+/**
+ * Status of the wallet deposit whose `txid` matches `txHash`, compared
+ * without case, on the EVM chain `chainId`. `undefined` when Ondo reports
+ * no such deposit.
+ */
+export const resolveDepositStatus = (
+  deposits: readonly OndoWalletDeposit[],
+  {
+    chainId,
+    txHash,
+  }: Pick<ProviderGetDepositStatusParams, 'chainId' | 'txHash'>
+): DepositStatus | undefined => {
+  const hash = txHash.toLowerCase()
+  const deposit = deposits.find(
+    (row) =>
+      row.txid.toLowerCase() === hash &&
+      EVM_CHAIN_BY_ONDO_CHAIN_ID[row.chainId] === chainId
+  )
+  return deposit === undefined
+    ? undefined
+    : DEPOSIT_STATUS_BY_ONDO_STATUS[deposit.status]
 }
 
 const SETTLING_WITHDRAWAL_STATUSES = new Set<string>([
