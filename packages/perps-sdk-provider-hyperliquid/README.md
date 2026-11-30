@@ -29,6 +29,9 @@ const client = createPerpsClient({
 })
 ```
 
+The [`01-market-data.ts`](https://github.com/lifinance/perps-sdk/tree/main/examples/hyperliquid/01-market-data.ts)
+example reads the public market data with this provider.
+
 ## Account boundary
 
 A Hyperliquid account exists only after its first deposit. `accountExists`
@@ -43,6 +46,11 @@ opening a venue channel.
 Public market reads and the deposit flow remain available before account
 creation. Existing accounts with no positions, orders, fills, or activity
 return their normal empty data.
+
+The [`03-onboarding.ts`](https://github.com/lifinance/perps-sdk/tree/main/examples/hyperliquid/03-onboarding.ts)
+example stops setup until the account exists. The
+[`04-deposit.ts`](https://github.com/lifinance/perps-sdk/tree/main/examples/hyperliquid/04-deposit.ts)
+example makes the deposit.
 
 ## Bounded portfolio history
 
@@ -69,9 +77,14 @@ native preset total. A sample after `bounds.end` is never a point. The
 
 Setup registers an agent keypair whose private key signs orders locally, so trading needs no per-order wallet popups. The agent key authorizes trading only — it cannot withdraw funds.
 
-The keypair is persisted through a `StorageAdapter`. The default adapter encrypts values with AES-GCM before writing to browser `localStorage`, holding the master key as a non-extractable `CryptoKey` handle in IndexedDB, so key material is never stored as plaintext. Pass your own `StorageAdapter` to the `HyperliquidAgentStore` constructor to use a different backend — a custom adapter bypasses this encryption and is responsible for protecting the key at rest.
+The keypair is persisted through a `StorageAdapter`. The default adapter encrypts values with AES-GCM before writing to browser `localStorage`, holding the master key as a non-extractable `CryptoKey` handle in IndexedDB, so key material is never stored as plaintext. Pass your own `StorageAdapter` as the `storage` option of `hyperliquidProvider()` to use a different backend — a custom adapter bypasses this encryption and is responsible for protecting the key at rest.
 
 After a `REVOKE_SESSION_AGENT` result is `Submitted` or `Accepted`, the provider removes the local agent key so it is no longer used for signing. `Submitted` is an acknowledgement, not proof of venue revocation. An `Indeterminate` or `Failed` revoke keeps the key; a refused revoke does not mean the credential itself was refused.
+
+The [`03-onboarding.ts`](https://github.com/lifinance/perps-sdk/tree/main/examples/hyperliquid/03-onboarding.ts)
+example approves the agent and stores its key with `LocalJSONFileAdapter`. The
+[`13-revoke-agent.ts`](https://github.com/lifinance/perps-sdk/tree/main/examples/hyperliquid/13-revoke-agent.ts)
+example revokes the agent.
 
 ## Live portfolio valuation
 
@@ -84,6 +97,9 @@ For a held token with a listed spot market, balance and summary emissions wait
 for its first price rather than reporting a zero USD value. Tokens without a
 listed market retain their unpriced balances. Unified and portfolio-margin
 summaries also wait for clearinghouse state and venue-reported buying power.
+
+The [`09-account-stream.ts`](https://github.com/lifinance/perps-sdk/tree/main/examples/hyperliquid/09-account-stream.ts)
+example subscribes to the `accountSummary` and the other account channels.
 
 ## Ledger asset identity
 
@@ -231,6 +247,9 @@ the original upper time bound, preventing subsequent pages from regrouping an
 order using newly arriving fills. Funding/ledger-only activity and ordinary fill
 pages use bounded newest-first windows instead of repeatedly downloading full history.
 
+The [`05-account-data.ts`](https://github.com/lifinance/perps-sdk/tree/main/examples/hyperliquid/05-account-data.ts)
+example reads the first page of fills and of activity.
+
 ### TWAP slice fills
 
 Hyperliquid reports the executions of a TWAP on separate feeds. The regular
@@ -292,8 +311,7 @@ venue status code. An unknown status that ends with `Canceled` gives
 `Rejected by the venue.`. All other unknown status strings throw `PerpsError`.
 
 ```ts
-import { getOrders } from '@lifi/perps-sdk'
-import { OrderStatus } from '@lifi/perps-types'
+import { getOrders, OrderStatus } from '@lifi/perps-sdk'
 
 const { orders } = await getOrders(client, {
   provider: 'hyperliquid',
@@ -301,6 +319,11 @@ const { orders } = await getOrders(client, {
   statuses: [OrderStatus.FILLED, OrderStatus.CANCELLED],
 })
 ```
+
+The [`05-account-data.ts`](https://github.com/lifinance/perps-sdk/tree/main/examples/hyperliquid/05-account-data.ts)
+example reads the orders. The
+[`06-limit-order.ts`](https://github.com/lifinance/perps-sdk/tree/main/examples/hyperliquid/06-limit-order.ts)
+example reads one order with `getOrder`.
 
 The default filter is `ACTIVE_ORDER_STATUSES`: PENDING, OPEN,
 PARTIALLY_FILLED, and TRIGGERED. Active filters read `frontendOpenOrders`.
@@ -355,6 +378,14 @@ with a backstop takeover.
   execution price.
 - A fill of the liquidated account has no `type`. A backstop takeover fills
   that account as the maker, but no resting limit order exists.
+
+## Examples
+
+The [`examples/hyperliquid/`](https://github.com/lifinance/perps-sdk/tree/main/examples/hyperliquid)
+folder holds type-checked examples for this provider. It has the files
+`01-market-data.ts` to `14-error-management-troubleshooting.ts`. The
+`@lifi/perps-sdk` README §
+Examples describes the numbered file set.
 
 ## Documentation
 
