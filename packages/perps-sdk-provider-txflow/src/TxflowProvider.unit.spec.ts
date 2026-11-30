@@ -373,19 +373,8 @@ describe('txflowProvider', () => {
     ])
   })
 
-  it('maps funding rows by the base asset name', async () => {
-    stubFetch({
-      userFundings: page([
-        {
-          time: 1720000000000,
-          coin: 'BTC',
-          usdc: '-0.12',
-          szi: '0.5',
-          fundingRate: '0.0001',
-          amount: '-0.12',
-        },
-      ]),
-    })
+  it('maps funding rows by the base asset name, with the percent rate as a fraction', async () => {
+    stubFetch(recorded('userFundings'))
 
     const { items } = await setup().getActivity({
       address: RECORDED_ADDRESS,
@@ -395,9 +384,10 @@ describe('txflowProvider', () => {
     expect(items).toEqual([
       expect.objectContaining({
         type: ActivityType.FUNDING,
-        amount: '-0.12',
-        positionSize: '0.5',
-        fundingRate: '0.0001',
+        id: 'BTC-1796040000000',
+        amount: '-0.05935355',
+        positionSize: '0.0005',
+        fundingRate: '0.002',
       }),
     ])
   })

@@ -19,6 +19,7 @@ export type RecordedRead =
   | 'triggerOrders'
   | 'userFees'
   | 'userFills'
+  | 'userFundings'
   | 'userNonFundingLedgerUpdates'
 
 /** Raw body of a recorded `/info` answer, envelope included. */

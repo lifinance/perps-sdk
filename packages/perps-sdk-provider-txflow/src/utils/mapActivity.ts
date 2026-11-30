@@ -1,4 +1,8 @@
-import { absDecimalString, timestampToIsoString } from '@lifi/perps-sdk'
+import {
+  absDecimalString,
+  divideDecimalString,
+  timestampToIsoString,
+} from '@lifi/perps-sdk'
 import {
   ActivityType,
   type Asset,
@@ -63,5 +67,6 @@ export const mapFunding = (
   market,
   amount: row.amount,
   positionSize: row.szi,
-  fundingRate: row.fundingRate,
+  // TxFlow reports the rate in percent.
+  fundingRate: divideDecimalString(row.fundingRate, '100'),
 })
