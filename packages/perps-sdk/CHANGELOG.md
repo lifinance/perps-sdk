@@ -1,5 +1,20 @@
 # @lifi/perps-sdk
 
+## 37.0.0
+
+### Major Changes
+
+- [#788](https://github.com/lifinance/perps-sdk/pull/788) [`f8bcdf3`](https://github.com/lifinance/perps-sdk/commit/f8bcdf39ac656a40ae9fc645c29128e5c21f3b00) Thanks [@aaronmboyd](https://github.com/aaronmboyd)! - Order consumers must handle `null` in `filledSize`. Hyperliquid reports `null` for a reduce-only order when its size can reflect a reduction rather than a trade. A size reduction alone no longer gives a partial fill.
+
+### Minor Changes
+
+- [#794](https://github.com/lifinance/perps-sdk/pull/794) [`998b33c`](https://github.com/lifinance/perps-sdk/commit/998b33cb446a304176db9c23e50962e59aacc65f) Thanks [@aaronmboyd](https://github.com/aaronmboyd)! - Add `LocalJSONFileAdapter` for Node.js scripts that store SDK credentials in a local JSON file.
+
+### Patch Changes
+
+- Updated dependencies [[`f8bcdf3`](https://github.com/lifinance/perps-sdk/commit/f8bcdf39ac656a40ae9fc645c29128e5c21f3b00)]:
+  - @lifi/perps-types@31.0.0
+
 ## 36.5.0
 
 ### Minor Changes
