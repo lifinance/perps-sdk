@@ -1,0 +1,40 @@
+import { getMarkets, PerpsClient, SPOT_CATEGORY_ID } from '@lifi/perps-sdk'
+import { LocalJSONFileAdapter } from '@lifi/perps-sdk/node'
+import {
+  lighterProvider,
+  loadLighterWasm,
+} from '@lifi/perps-sdk-provider-lighter'
+import { isHex } from 'viem'
+import { privateKeyToAccount } from 'viem/accounts'
+
+const settings = { provider: 'lighter', marketId: '1', amount: '1' }
+
+const privateKey = process.env.PRIVATE_KEY
+if (!privateKey || !isHex(privateKey)) {
+  throw new Error('Set PRIVATE_KEY in .env.')
+}
+const { address } = privateKeyToAccount(privateKey)
+const storage = new LocalJSONFileAdapter(
+  new URL('.perps-storage.json', import.meta.url)
+)
+const perps = new PerpsClient({ providers: [lighterProvider({ storage })] })
+await loadLighterWasm()
+
+const { provider, marketId, amount } = settings
+const {
+  markets: [market],
+} = await getMarkets(perps.client, { provider, marketIds: [marketId] })
+if (!market) {
+  throw new Error(`Unknown market: ${marketId}`)
+}
+
+console.log(
+  await perps.sendAsset({
+    provider,
+    address,
+    collateral: market.quoteAsset.id,
+    sourceDex: market.categoryId,
+    destinationDex: SPOT_CATEGORY_ID,
+    amount,
+  })
+)
