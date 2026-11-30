@@ -49,6 +49,8 @@ perps.setUserWallet(
 const { provider, market, size, leverage, takeProfit, stopLoss } = settings
 const request = { provider, address: account.address }
 const read = { ...request, marketId: market.marketId }
+// Start with no position in this market so the example does not close
+// an existing position.
 const { positions: existing } = await getPositions(perps.client, read)
 if (existing.some((position) => position.market.id === market.marketId)) {
   throw new Error('Use a market with no open position.')
@@ -77,6 +79,8 @@ if (!position) {
   throw new Error('No position yet. Check fills before you retry.')
 }
 
+// Use the actual position size, not the order size.
+// A reduce-only order cannot reverse the position.
 console.log(
   await perps.placeOrder({
     ...order,

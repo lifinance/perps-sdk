@@ -16,6 +16,8 @@ const storage = new LocalJSONFileAdapter(
 )
 const perps = new PerpsClient({ providers: [ondoProvider({ storage })] })
 
+// This example handles errors from a read.
+// Check the returned results separately when you submit an action.
 try {
   console.log(await perps.getOrders({ provider: settings.provider, address }))
 } catch (error) {

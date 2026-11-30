@@ -25,4 +25,6 @@ const storage = new LocalJSONFileAdapter(
 const perps = new PerpsClient({ providers: [lighterRhProvider({ storage })] })
 await loadLighterWasm()
 
+// Use a market with an open isolated position.
+// This action does not open a position.
 console.log(await perps.updatePositionMargin({ ...settings, address }))

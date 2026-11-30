@@ -44,6 +44,7 @@ const lifi = createClient({
   providers: [EthereumProvider({ getWalletClient: async () => wallet })],
 })
 const token = await getToken(lifi, arbitrum.id, settings.token)
+// Use the destination from the deposit flow. It tells LI.FI where to send the funds.
 const quote = await getQuote(lifi, {
   fromChain: arbitrum.id,
   fromToken: token.address,
@@ -53,6 +54,7 @@ const quote = await getQuote(lifi, {
   toToken: flow.destination.address,
   toAddress: flow.toAddress ?? account.address,
 })
+// Compare the minimum amount in the quote with the amount you will accept.
 if (
   BigInt(quote.estimate.toAmountMin) <
   parseUnits(settings.minimumCredit, flow.destination.decimals)

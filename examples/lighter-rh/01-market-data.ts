@@ -28,6 +28,7 @@ console.log(
   providers.map(({ key }) => key)
 )
 
+// Market IDs differ by provider. Check the ID before you request market data.
 const { markets } = await getMarkets(client, {
   provider,
   marketIds: [marketId],
@@ -59,6 +60,7 @@ const { points } = await getFundingHistory(client, {
 })
 console.log('Latest funding rate:', points.at(-1))
 
+// Use the base asset symbol and a size in USD for the quote.
 console.log(
   'Quote:',
   await getQuote(client, {

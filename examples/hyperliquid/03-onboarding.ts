@@ -26,6 +26,7 @@ perps.setUserWallet(
 )
 
 const request = { provider: settings.provider, address: account.address }
+// Accept the current terms before you run provider setup.
 const terms = await getTermsAcceptance(perps.client, request.address)
 if (!terms.accepted) {
   const { results } = await perps.submitOnboarding({
@@ -37,6 +38,8 @@ if (!terms.accepted) {
   }
 }
 
+// Make the first deposit before you approve an agent.
+// Hyperliquid needs the deposit to create the account.
 if (!(await perps.accountExists(request.provider, request.address))) {
   throw new Error(
     'Make the first deposit before completing setup. See 04-deposit.ts.'
@@ -69,6 +72,7 @@ while (!setup.isReady) {
       cause: response?.results,
     })
   }
+  // Read the checklist again after each action to find the next step.
   setup = await perps.checkSetup(request)
 }
 console.log('Ready to trade:', setup.isReady)

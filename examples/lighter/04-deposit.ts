@@ -43,6 +43,7 @@ const lifi = createClient({
   providers: [EthereumProvider({ getWalletClient: async () => wallet })],
 })
 const token = await getToken(lifi, arbitrum.id, settings.token)
+// Use the destination from the deposit flow. It tells LI.FI where to send the funds.
 const quote = await getQuote(lifi, {
   fromChain: arbitrum.id,
   fromToken: token.address,

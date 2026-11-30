@@ -21,6 +21,8 @@ perps.setUserWallet(
 )
 
 const request = { provider: settings.provider, address: account.address }
+// If Ondo requires a withdrawal address, add it with perps.execute
+// before you withdraw.
 const flow = await perps.getWithdrawFlow(request)
 if (flow?.kind === 'setupRequired') {
   for (const action of flow.setup) {
@@ -31,6 +33,8 @@ if (flow?.kind === 'setupRequired') {
   }
 }
 
+// Use the source that the provider returns.
+// It identifies the balance to withdraw from.
 const balances = await perps.getWithdrawableBalances(request)
 const source = balances?.find(({ asset }) => asset.displaySymbol === 'USDC')
 if (!source) {
