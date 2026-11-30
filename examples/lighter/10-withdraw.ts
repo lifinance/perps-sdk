@@ -1,4 +1,8 @@
-import { PerpsClient, WithdrawalType } from '@lifi/perps-sdk'
+import {
+  compareDecimalStrings,
+  PerpsClient,
+  WithdrawalType,
+} from '@lifi/perps-sdk'
 import { LocalJSONFileAdapter } from '@lifi/perps-sdk/node'
 import {
   LIGHTER_COLLATERAL_ASSETS,
@@ -12,6 +16,7 @@ const settings = {
   provider: 'lighter',
   categoryId: 'perps',
   amount: '2',
+  type: WithdrawalType.STANDARD,
 } as const
 
 const privateKey = process.env.PRIVATE_KEY
@@ -25,7 +30,7 @@ const storage = new LocalJSONFileAdapter(
 const perps = new PerpsClient({ providers: [lighterProvider({ storage })] })
 await loadLighterWasm()
 
-const { provider, categoryId, amount } = settings
+const { provider, categoryId, amount, type } = settings
 const request = { provider, address }
 const collateralId = String(LIGHTER_COLLATERAL_ASSETS[provider].assetIndex)
 const sources = await perps.getWithdrawalTypes(request)
@@ -33,12 +38,13 @@ const row = sources?.find(
   ({ source }) =>
     source.categoryId === categoryId && source.asset.id === collateralId
 )
-// Lighter offers FAST only when its fast-withdraw operator accepts the account.
-const option =
-  row?.options.find(({ type }) => type === WithdrawalType.FAST) ??
-  row?.options.find(({ type }) => type === WithdrawalType.STANDARD)
+// Select FAST in settings when Lighter offers it for this holding.
+const option = row?.options.find((entry) => entry.type === type)
 if (!row || !option) {
-  throw new Error('No withdrawable USDC.')
+  throw new Error(`${type} is not available for this holding.`)
+}
+if (compareDecimalStrings(amount, option.max) > 0) {
+  throw new Error(`The maximum ${type} withdrawal is ${option.max} USDC.`)
 }
 
 console.log(

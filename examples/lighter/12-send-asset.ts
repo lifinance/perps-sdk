@@ -7,7 +7,13 @@ import {
 import { isHex } from 'viem'
 import { privateKeyToAccount } from 'viem/accounts'
 
-const settings = { provider: 'lighter', marketId: '1', amount: '1' }
+const settings = {
+  provider: 'lighter',
+  marketId: '1',
+  amount: '1',
+  sourceDex: 'perps',
+  destinationDex: SPOT_CATEGORY_ID,
+}
 
 const privateKey = process.env.PRIVATE_KEY
 if (!privateKey || !isHex(privateKey)) {
@@ -20,7 +26,7 @@ const storage = new LocalJSONFileAdapter(
 const perps = new PerpsClient({ providers: [lighterProvider({ storage })] })
 await loadLighterWasm()
 
-const { provider, marketId, amount } = settings
+const { provider, marketId, amount, sourceDex, destinationDex } = settings
 const {
   markets: [market],
 } = await getMarkets(perps.client, { provider, marketIds: [marketId] })
@@ -33,8 +39,8 @@ console.log(
     provider,
     address,
     collateral: market.quoteAsset.id,
-    sourceDex: market.categoryId,
-    destinationDex: SPOT_CATEGORY_ID,
+    sourceDex,
+    destinationDex,
     amount,
   })
 )

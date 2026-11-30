@@ -27,6 +27,7 @@ const settings = {
   storageFile: new URL('.perps-storage.json', import.meta.url),
   depositAmount: '10',
   pollSeconds: 10,
+  maxDepositPolls: 30,
   accountMode: 'simpleTradingAccount',
   accountType: 'plus',
 }
@@ -89,7 +90,14 @@ if (!(await perps.accountExists(request.provider, request.address))) {
   }
 
   // Lighter creates the account after it indexes the deposit.
-  while (!(await perps.accountExists(request.provider, request.address))) {
+  for (
+    let poll = 0;
+    !(await perps.accountExists(request.provider, request.address));
+    poll++
+  ) {
+    if (poll === settings.maxDepositPolls) {
+      throw new Error('Deposit not indexed yet. Check it before you retry.')
+    }
     await sleep(settings.pollSeconds * 1_000)
   }
 }
@@ -98,7 +106,7 @@ let setup = await perps.checkSetup(request)
 while (!setup.isReady) {
   const item = setup.checklist.find(({ satisfied }) => !satisfied)
   if (!item) {
-    break
+    throw new Error('Setup is not ready. Check the account before you retry.')
   }
 
   const { options, type } = item.descriptor
@@ -109,6 +117,9 @@ while (!setup.isReady) {
       (isSetupOptionFor(entry, ActionType.ACCOUNT_TYPE) &&
         entry.params.tier === settings.accountType)
   )
+  if (options !== null && !option) {
+    throw new Error(`No option for ${type} matches settings.`)
+  }
   const step = setup.setup.find(({ action }) => action === type)
   const response = option
     ? await perps.executeProviderOption({ ...request, option })
@@ -127,5 +138,12 @@ while (!setup.isReady) {
     })
   }
   setup = await perps.checkSetup(request)
+  if (
+    setup.checklist.some(
+      ({ descriptor, satisfied }) => descriptor.type === type && !satisfied
+    )
+  ) {
+    throw new Error(`${type} is still pending. Check it before you retry.`)
+  }
 }
 console.log('Ready to trade:', setup.isReady)

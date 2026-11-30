@@ -56,9 +56,9 @@ The account, trading, withdrawal, and transfer examples use the API key that the
 | [Position lifecycle](./lighter/07-position-lifecycle.ts) | Open an isolated position with leverage, take-profit, and stop-loss. Each market TP/SL leg gives a slippage-adjusted `limitPrice`. Close the position with a reduce-only order. Start with no position in that market. |
 | [TWAP order](./lighter/08-twap-order.ts) | Place and cancel a TWAP order. The venue can fill a slice before the cancel. |
 | [Account stream](./lighter/09-account-stream.ts) | Subscribe to orders, fills, positions, and the account summary. Lighter does not stream `availableToTrade` or `spotBalances`. |
-| [Withdrawal](./lighter/10-withdraw.ts) | Read the withdrawal types and withdraw USDC to the wallet on Ethereum. The example uses `FAST` when Lighter offers it, and `STANDARD` otherwise. |
+| [Withdrawal](./lighter/10-withdraw.ts) | Read the withdrawal types and withdraw USDC to the wallet on Ethereum. Select `STANDARD` or `FAST` in `settings`. Lighter must offer the selected type. |
 | [Isolated margin](./lighter/11-isolated-margin.ts) | Add margin to an existing isolated position. |
-| [Asset transfer](./lighter/12-send-asset.ts) | Transfer USDC from perps to spot on a simple trading account. |
+| [Asset transfer](./lighter/12-send-asset.ts) | Transfer USDC from perps to spot on a simple trading account. Swap `sourceDex` and `destinationDex` in `settings` for the reverse transfer. |
 | [Error management and troubleshooting](./lighter/13-error-management-troubleshooting.ts) | Read a thrown `PerpsError` code from an account read. See the recovery table below for write results and stream failures. |
 
 ### Common Lighter failures
