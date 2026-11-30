@@ -1,0 +1,523 @@
+import {
+  ACTIVE_ORDER_STATUSES,
+  divideDecimalString,
+  getMarketRegistry,
+  type MarketRegistry,
+  PerpsError,
+  type PerpsSDKClient,
+  type ProviderGetQuoteParams,
+  type QuoteListener,
+  ReconnectingWebSocket,
+  resolveSubscribeQuote,
+  subtractDecimalString,
+  toMarketDisplay,
+  WsProviderBase,
+  type WsProviderFactory,
+  type WsProviderFactoryParams,
+  wsLog,
+} from '@lifi/perps-sdk'
+import {
+  type Address,
+  type MarketContext,
+  type Order,
+  type OrderbookLevel,
+  PerpsErrorCode,
+  type Subscription,
+} from '@lifi/perps-types'
+import {
+  DEFAULT_TXFLOW_WS_URL,
+  TXFLOW_FEE_TIER_FALLBACK,
+  TXFLOW_PROVIDER_KEY,
+} from '../constants.js'
+import type { TxflowContext } from '../context.js'
+import { mapAvailableToTrade } from '../services/getAvailableToTrade.js'
+import { mapPositions } from '../services/getPositions.js'
+import type {
+  TxflowActiveAssetData,
+  TxflowClearinghouseState,
+  TxflowOrder,
+} from '../types/wire.js'
+import { infoRequest, txflowInfoOptions } from '../utils/infoClient.js'
+import { mapOrder, mapOrderStatus } from '../utils/mapOrder.js'
+
+// The node pings back `{"method":"PONG"}` and closes a socket that sent
+// nothing for about 16 s.
+const PING_PAYLOAD = '{"method":"ping"}'
+const PING_INTERVAL_MS = 10_000
+
+/** Subscription object of one `/ws` channel; `type` names the channel. */
+interface SubState {
+  payload: { type: string } & Record<string, string>
+}
+
+interface AssetCtxFrame {
+  coin: string
+  ctx: {
+    funding: string
+    openInterest: string
+    oraclePx: string
+    markPx: string
+    midPx?: string
+    nextFundingTime: number
+  }
+}
+
+interface BookFrame {
+  coin: string
+  time: number
+  levels: [{ px: string; sz: string }[], { px: string; sz: string }[]]
+}
+
+interface TradeFrame {
+  instrumentId: number
+  side: 'B' | 'A'
+  px: string
+  sz: string
+  time: number
+  tid: number
+}
+
+interface OrderUpdateFrame {
+  order: Omit<TxflowOrder, 'tif' | 'isPositionTpsl' | 'triggerPx'> & {
+    triggerPx?: string
+  }
+  status: string
+  statusTimestamp: number
+}
+
+/**
+ * Options for {@link txflowWsProvider} / {@link TxflowWsProvider}.
+ *
+ * @public
+ */
+export interface TxflowWsProviderOptions {
+  /**
+   * TxFlow host for the one `/info` read the stream needs (`perpMeta`, to name
+   * the order books). Defaults to the host of the WebSocket URL.
+   */
+  apiUrl?: string
+}
+
+/**
+ * TxFlow WebSocket provider on the node stream (`/ws`). One connection carries
+ * every channel. Each subscribe frame names its channel `type` at the top
+ * level too, because the node ignores a frame without it. Market context
+ * funding arrives in percent per hour and is sent as a fraction.
+ *
+ * Candles and fills are not streamed: TxFlow serves them only on its
+ * API-service socket (`/api-ws`), as snapshots. Order updates follow one
+ * address per provider, because their frames do not name the user.
+ *
+ * @public
+ */
+export class TxflowWsProvider extends WsProviderBase<SubState> {
+  private readonly client: PerpsSDKClient | undefined
+  private readonly registry: MarketRegistry | undefined
+  private readonly apiUrl: string
+  /** Channels that hold each wire, so the last release unsubscribes it. */
+  private readonly wireRefs = new Map<string, number>()
+  private contexts: Record<string, MarketContext> = {}
+  private orderUpdatesAddress: string | undefined
+  /** Market id by the instrument name that order book frames carry. */
+  private bookMarketIds: Promise<Map<string, string>> | undefined
+
+  constructor(
+    wsUrl: string = DEFAULT_TXFLOW_WS_URL,
+    providerKey = TXFLOW_PROVIDER_KEY,
+    options: TxflowWsProviderOptions = {},
+    client?: PerpsSDKClient
+  ) {
+    super(
+      new ReconnectingWebSocket(wsUrl, {
+        pingPayload: PING_PAYLOAD,
+        pingIntervalMs: PING_INTERVAL_MS,
+      }),
+      providerKey
+    )
+    this.client = client
+    this.registry = client && getMarketRegistry(client, providerKey)
+    this.apiUrl =
+      options.apiUrl ??
+      wsUrl.replace(/^ws(s?):\/\//, 'http$1://').replace(/\/ws\/?$/, '')
+  }
+
+  async subscribeQuote(
+    params: ProviderGetQuoteParams,
+    onQuote: QuoteListener
+  ): Promise<() => void> {
+    if (this.client === undefined) {
+      throw new Error(
+        'TxflowWsProvider: PerpsSDKClient not provided; cannot stream quotes. ' +
+          'Construct via `txflowWsProvider()` and register with PerpsWsClient.'
+      )
+    }
+    return resolveSubscribeQuote(
+      this.client,
+      this.providerKey,
+      this,
+      params,
+      TXFLOW_FEE_TIER_FALLBACK,
+      onQuote
+    )
+  }
+
+  protected toKey(sub: Subscription): string {
+    switch (sub.channel) {
+      case 'marketsContext':
+        return 'marketsContext'
+      case 'marketContext':
+        return `marketContext:${sub.marketId}`
+      case 'orderbook':
+        return `orderbook:${sub.marketId}`
+      case 'trades':
+        return `trades:${sub.marketId}`
+      case 'orderUpdates':
+      case 'positions':
+      case 'accountSummary':
+        return `${sub.channel}:${sub.address.toLowerCase()}`
+      case 'availableToTrade':
+        return `availableToTrade:${sub.address.toLowerCase()}:${sub.marketId}`
+      case 'candle':
+      case 'fills':
+      case 'spotBalances':
+        throw new Error(`TxFlow WS does not support channel: ${sub.channel}.`)
+    }
+  }
+
+  protected async openChannel(sub: Subscription): Promise<() => void> {
+    if (sub.channel === 'orderUpdates') {
+      this.claimOrderUpdates(sub.address)
+    }
+    if (sub.channel === 'orderbook') {
+      await this.loadBookMarketIds()
+    }
+    await this.registry?.sync()
+    const payload = wirePayload(sub)
+    const key = JSON.stringify(payload)
+    const count = this.wireRefs.get(key) ?? 0
+    this.wireRefs.set(key, count + 1)
+    return this.openWires(
+      async () => {
+        if (count === 0) {
+          await this.registerSub(key, { payload })
+        }
+      },
+      () => {
+        const remaining = (this.wireRefs.get(key) ?? 1) - 1
+        if (sub.channel === 'orderUpdates' && remaining === 0) {
+          this.orderUpdatesAddress = undefined
+        }
+        if (remaining > 0) {
+          this.wireRefs.set(key, remaining)
+          return
+        }
+        this.wireRefs.delete(key)
+        this.unregisterSub(key)
+        this.send('unsubscribe', payload)
+      }
+    )
+  }
+
+  private claimOrderUpdates(address: Address): void {
+    const user = address.toLowerCase()
+    if (
+      this.orderUpdatesAddress !== undefined &&
+      this.orderUpdatesAddress !== user
+    ) {
+      throw new PerpsError(
+        PerpsErrorCode.ValidationError,
+        'TxFlow order updates follow one address per provider. Release the other address first.'
+      )
+    }
+    this.orderUpdatesAddress = user
+  }
+
+  private loadBookMarketIds(): Promise<Map<string, string>> {
+    this.bookMarketIds ??= infoRequest<{
+      universe: { name: string; index: number }[]
+    }>(
+      this.apiUrl,
+      { type: 'perpMeta', includeDelisted: false },
+      this.client && txflowInfoOptions(this.client)
+    )
+      .then(
+        ({ universe }) =>
+          new Map(universe.map((meta) => [meta.name, String(meta.index)]))
+      )
+      .catch((error: unknown) => {
+        this.bookMarketIds = undefined
+        throw error
+      })
+    return this.bookMarketIds
+  }
+
+  protected sendSubscribe(state: SubState): void {
+    this.send('subscribe', state.payload)
+  }
+
+  private send(
+    method: 'subscribe' | 'unsubscribe',
+    payload: SubState['payload']
+  ): void {
+    this.rws.send(
+      JSON.stringify({ method, type: payload.type, subscription: payload })
+    )
+  }
+
+  protected override onClose(): void {
+    this.contexts = {}
+  }
+
+  protected handleMessage(raw: string): void {
+    try {
+      const message = JSON.parse(raw) as {
+        method?: string
+        channel?: string
+        data?: unknown
+      }
+      if (message.method === 'PONG' || message.channel === undefined) {
+        return
+      }
+      this.route(message.channel, message.data)
+    } catch (error) {
+      wsLog.handlerFailure(this.providerKey, error)
+    }
+  }
+
+  private route(channel: string, data: unknown): void {
+    switch (channel) {
+      case 'activeAssetCtx':
+        this.handleAssetCtx(data as AssetCtxFrame, true)
+        return
+      case 'allAssetCtxs':
+        for (const frame of (data as { ctxs: AssetCtxFrame[] }).ctxs) {
+          this.handleAssetCtx(frame, false)
+        }
+        this.emitMarketsContext(() => ({ ...this.contexts }))
+        return
+      case 'l2Book':
+        void this.handleBook(data as BookFrame)
+        return
+      case 'trades':
+        this.handleTrades(data as TradeFrame[])
+        return
+      case 'orderUpdates':
+        this.handleOrderUpdates(data as OrderUpdateFrame[])
+        return
+      case 'clearinghouseState':
+        this.handleClearinghouseState(
+          data as TxflowClearinghouseState & { user: string }
+        )
+        return
+      case 'activeAssetData':
+        this.handleActiveAssetData(
+          data as TxflowActiveAssetData & { user: string }
+        )
+        return
+    }
+  }
+
+  private handleAssetCtx(frame: AssetCtxFrame, single: boolean): void {
+    const { ctx } = frame
+    const context: MarketContext = {
+      provider: this.providerKey,
+      marketId: frame.coin,
+      markPrice: ctx.markPx,
+      oraclePrice: ctx.oraclePx,
+      ...(ctx.midPx === undefined ? {} : { midPrice: ctx.midPx }),
+      openInterest: ctx.openInterest,
+      funding: {
+        rate: divideDecimalString(ctx.funding, '100'),
+        nextFundingTime: ctx.nextFundingTime,
+      },
+    }
+    this.contexts[frame.coin] = context
+    if (single) {
+      this.emit(`marketContext:${frame.coin}`, {
+        channel: 'marketContext',
+        data: context,
+      })
+    }
+  }
+
+  private async handleBook(frame: BookFrame): Promise<void> {
+    const marketId = (await this.loadBookMarketIds()).get(frame.coin)
+    if (marketId === undefined) {
+      return
+    }
+    const [bids, asks] = frame.levels
+    this.emit(`orderbook:${marketId}`, {
+      channel: 'orderbook',
+      data: {
+        provider: this.providerKey,
+        marketId,
+        bids: toLevels(bids),
+        asks: toLevels(asks),
+        timestamp: frame.time,
+      },
+    })
+  }
+
+  private handleTrades(trades: TradeFrame[]): void {
+    const byMarket = new Map<string, TradeFrame[]>()
+    for (const trade of trades) {
+      const marketId = String(trade.instrumentId)
+      byMarket.set(marketId, [...(byMarket.get(marketId) ?? []), trade])
+    }
+    for (const [marketId, batch] of byMarket) {
+      this.emit(`trades:${marketId}`, {
+        channel: 'trades',
+        data: batch.map((trade) => ({
+          provider: this.providerKey,
+          marketId,
+          price: trade.px,
+          size: trade.sz,
+          timestamp: trade.time,
+          side: trade.side === 'B' ? 'buy' : 'sell',
+          id: String(trade.tid),
+        })),
+      })
+    }
+  }
+
+  private handleOrderUpdates(updates: OrderUpdateFrame[]): void {
+    const address = this.orderUpdatesAddress
+    if (address === undefined) {
+      return
+    }
+    const orders: Order[] = []
+    const terminated: string[] = []
+    for (const update of updates) {
+      const id = String(update.order.oid)
+      try {
+        if (!ACTIVE_ORDER_STATUSES.has(mapOrderStatus(update.status).status)) {
+          terminated.push(id)
+        }
+        // A trigger frame without its trigger price cannot make a full order.
+        if (update.order.isTrigger && update.order.triggerPx === undefined) {
+          continue
+        }
+        const found = this.registry?.get(String(update.order.asset))
+        if (found !== undefined) {
+          orders.push(
+            mapOrder(
+              {
+                ...update.order,
+                // The frame carries no time in force; a resting order is GTC.
+                tif: 'Gtc',
+                isPositionTpsl: false,
+                triggerPx: update.order.triggerPx ?? '',
+              },
+              update.status,
+              toMarketDisplay(found),
+              update.statusTimestamp
+            )
+          )
+        }
+      } catch (error) {
+        if (!(error instanceof PerpsError)) {
+          throw error
+        }
+        wsLog.droppedRow(this.providerKey, 'order', `${id}: ${error.message}`)
+      }
+    }
+    this.emit(`orderUpdates:${address}`, {
+      channel: 'orderUpdates',
+      data: { orders, terminated },
+    })
+  }
+
+  private handleClearinghouseState(
+    state: TxflowClearinghouseState & { user: string }
+  ): void {
+    const context = this.context()
+    if (context === undefined) {
+      return
+    }
+    const user = state.user.toLowerCase()
+    this.emit(`positions:${user}`, {
+      channel: 'positions',
+      data: mapPositions(context, state.assetPositions),
+    })
+    const summary = state.marginSummary
+    this.emit(`accountSummary:${user}`, {
+      channel: 'accountSummary',
+      data: {
+        portfolioValue: summary.accountValue,
+        availableMargin: state.availableToTrade,
+        marginUsed: summary.totalMarginUsed,
+        unrealizedPnl: subtractDecimalString(
+          summary.accountValue,
+          summary.totalRawUsd
+        ),
+      },
+    })
+  }
+
+  private handleActiveAssetData(
+    data: TxflowActiveAssetData & { user: string }
+  ): void {
+    const market = this.registry?.get(data.coin)
+    const available =
+      market === undefined ? undefined : mapAvailableToTrade(data, market)
+    if (available === undefined) {
+      return
+    }
+    this.emit(`availableToTrade:${data.user.toLowerCase()}:${data.coin}`, {
+      channel: 'availableToTrade',
+      data: available,
+    })
+  }
+
+  private context(): TxflowContext | undefined {
+    return this.client === undefined
+      ? undefined
+      : { client: this.client, apiUrl: this.apiUrl }
+  }
+}
+
+const wirePayload = (sub: Subscription): SubState['payload'] => {
+  switch (sub.channel) {
+    case 'marketsContext':
+      return { type: 'allAssetCtxs' }
+    case 'marketContext':
+      return { type: 'activeAssetCtx', coin: sub.marketId }
+    case 'orderbook':
+      return { type: 'l2Book', coin: sub.marketId }
+    case 'trades':
+      return { type: 'trades', coin: sub.marketId }
+    case 'orderUpdates':
+      return { type: 'orderUpdates', user: sub.address.toLowerCase() }
+    case 'positions':
+    case 'accountSummary':
+      return { type: 'clearinghouseState', user: sub.address.toLowerCase() }
+    case 'availableToTrade':
+      return {
+        type: 'activeAssetData',
+        user: sub.address.toLowerCase(),
+        coin: sub.marketId,
+      }
+    case 'candle':
+    case 'fills':
+    case 'spotBalances':
+      throw new Error(`TxFlow WS does not support channel: ${sub.channel}.`)
+  }
+}
+
+const toLevels = (rows: { px: string; sz: string }[]): OrderbookLevel[] =>
+  rows.map((row) => ({ price: row.px, size: row.sz }))
+
+/**
+ * Factory for registering the TxFlow WS provider with `PerpsWsClient`:
+ * `new PerpsWsClient(client, { wsProviders: { txflow: txflowWsProvider() } })`.
+ *
+ * @public
+ */
+export const txflowWsProvider = (
+  options?: TxflowWsProviderOptions
+): WsProviderFactory =>
+  Object.assign(
+    ({ provider, wsUrl, client }: WsProviderFactoryParams) =>
+      new TxflowWsProvider(wsUrl, provider, options, client),
+    { streamsCandles: false, streamsAvailableToTrade: true }
+  )

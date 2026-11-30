@@ -1,0 +1,50 @@
+[
+  {
+    "channel": "orderUpdates",
+    "data": [
+      {
+        "order": {
+          "asset": 1,
+          "coin": "BTC-USDC",
+          "side": "B",
+          "orderType": "Limit",
+          "limitPx": "41762.9",
+          "sz": "0.0002",
+          "oid": 263825110300,
+          "timestamp": 1796038317287,
+          "origSz": "0.0002",
+          "cloid": "ws-1796038316933",
+          "avgFillPrice": null,
+          "reduceOnly": false,
+          "isTrigger": false
+        },
+        "status": "Open",
+        "statusTimestamp": 1796038317287
+      }
+    ]
+  },
+  {
+    "channel": "orderUpdates",
+    "data": [
+      {
+        "order": {
+          "asset": 1,
+          "coin": "BTC-USDC",
+          "side": "B",
+          "orderType": "Limit",
+          "limitPx": "41762.9",
+          "sz": "0.0002",
+          "oid": 263825110300,
+          "timestamp": 1796038319259,
+          "origSz": "0.0002",
+          "cloid": "ws-1796038316933",
+          "avgFillPrice": null,
+          "reduceOnly": false,
+          "isTrigger": false
+        },
+        "status": "Canceled",
+        "statusTimestamp": 1796038319259
+      }
+    ]
+  }
+]

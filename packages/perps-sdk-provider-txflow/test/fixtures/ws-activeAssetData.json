@@ -1,0 +1,44 @@
+[
+  {
+    "channel": "activeAssetData",
+    "data": {
+      "user": "0xF69d98DBa4B6A9312800e05A50e6b8ADb50054C3",
+      "coin": "1",
+      "leverage": {
+        "mode": "oneWay",
+        "type": "Cross",
+        "value": 10,
+        "raw_usd": null
+      },
+      "maxTradeSzs": [
+        "0.1645"
+      ],
+      "availableToTrade": [
+        "981.722664"
+      ],
+      "markPx": "59661.3",
+      "onlyIsolated": false
+    }
+  },
+  {
+    "channel": "activeAssetData",
+    "data": {
+      "user": "0xF69d98DBa4B6A9312800e05A50e6b8ADb50054C3",
+      "coin": "1",
+      "leverage": {
+        "mode": "oneWay",
+        "type": "Cross",
+        "value": 10,
+        "raw_usd": null
+      },
+      "maxTradeSzs": [
+        "0.1645"
+      ],
+      "availableToTrade": [
+        "981.722664"
+      ],
+      "markPx": "59661.3",
+      "onlyIsolated": false
+    }
+  }
+]

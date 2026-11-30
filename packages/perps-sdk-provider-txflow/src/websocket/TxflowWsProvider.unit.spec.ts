@@ -1,0 +1,364 @@
+import { readFileSync } from 'node:fs'
+import type { PerpsSDKClient } from '@lifi/perps-sdk'
+import {
+  OrderStatus,
+  OrderType,
+  PositionSide,
+  type SubscriptionEvent,
+} from '@lifi/perps-types'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import {
+  MARKETS_RESPONSE,
+  PROVIDER_METADATA,
+  RECORDED_ADDRESS,
+} from '../../test/venueFixtures.js'
+import { TXFLOW_TESTNET_WS_URL } from '../constants.js'
+import { TxflowWsProvider } from './TxflowWsProvider.js'
+
+const BACKEND = 'https://backend.test/v1/perps'
+const CLIENT = { config: { apiUrl: BACKEND } } as PerpsSDKClient
+const USER = RECORDED_ADDRESS.toLowerCase()
+
+/** Recorded `/ws` frames from the TxFlow testnet, as the node sends them. */
+const recordedFrames = (channel: string): string[] =>
+  (
+    JSON.parse(
+      readFileSync(
+        new URL(`../../test/fixtures/ws-${channel}.json`, import.meta.url),
+        'utf8'
+      )
+    ) as unknown[]
+  ).map((frame) => JSON.stringify(frame))
+
+function setup() {
+  const provider = new TxflowWsProvider(
+    TXFLOW_TESTNET_WS_URL,
+    'txflow',
+    {},
+    CLIENT
+  )
+  // The socket never opens: subscribes send inline through the stub.
+  const rws = Reflect.get(provider, 'rws')
+  rws.close()
+  const sent: Record<string, unknown>[] = []
+  rws.send = (raw: string) => sent.push(JSON.parse(raw))
+  rws.ready = vi.fn().mockResolvedValue(undefined)
+  rws.getStatus = () => 'connected'
+  const feed = (frame: string) =>
+    Reflect.get(provider, 'handleMessage').call(provider, frame)
+  return { provider, sent, feed, rws }
+}
+
+const collect = () => {
+  const events: SubscriptionEvent[] = []
+  return { events, listener: (event: SubscriptionEvent) => events.push(event) }
+}
+
+describe('TxflowWsProvider', () => {
+  beforeEach(() => {
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url.startsWith(`${BACKEND}/markets`)) {
+        return new Response(JSON.stringify(MARKETS_RESPONSE))
+      }
+      if (url.startsWith(`${BACKEND}/providers`)) {
+        return new Response(JSON.stringify({ providers: [PROVIDER_METADATA] }))
+      }
+      expect(url).toBe('https://rpc.txflow-testnet.xyz/info')
+      return new Response(
+        JSON.stringify({
+          success: true,
+          code: 0,
+          data: { universe: [{ name: 'BTC-USDC', index: 1 }] },
+        })
+      )
+    })
+  })
+
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  it('pings every 10 seconds with the node ping frame', () => {
+    const { rws } = setup()
+
+    expect(Reflect.get(rws, 'pingIntervalMs')).toBe(10_000)
+    expect(Reflect.get(rws, 'pingPayload')).toBe('{"method":"ping"}')
+  })
+
+  it('names the channel type at the top level of each subscribe frame', async () => {
+    const { provider, sent } = setup()
+
+    await provider.subscribe(
+      { dex: 'txflow', channel: 'orderbook', marketId: '1' },
+      () => {}
+    )
+    await provider.subscribe(
+      { dex: 'txflow', channel: 'orderUpdates', address: RECORDED_ADDRESS },
+      () => {}
+    )
+
+    expect(sent).toEqual([
+      {
+        method: 'subscribe',
+        type: 'l2Book',
+        subscription: { type: 'l2Book', coin: '1' },
+      },
+      {
+        method: 'subscribe',
+        type: 'orderUpdates',
+        subscription: { type: 'orderUpdates', user: USER },
+      },
+    ])
+  })
+
+  it('shares one clearinghouseState wire between positions and the account summary', async () => {
+    const { provider, sent } = setup()
+
+    const releasePositions = await provider.subscribe(
+      { dex: 'txflow', channel: 'positions', address: RECORDED_ADDRESS },
+      () => {}
+    )
+    const releaseSummary = await provider.subscribe(
+      { dex: 'txflow', channel: 'accountSummary', address: RECORDED_ADDRESS },
+      () => {}
+    )
+    vi.useFakeTimers()
+    releasePositions()
+    await vi.runAllTimersAsync()
+    expect(sent).toHaveLength(1)
+    releaseSummary()
+    await vi.runAllTimersAsync()
+    vi.useRealTimers()
+
+    expect(sent.at(-1)).toEqual({
+      method: 'unsubscribe',
+      type: 'clearinghouseState',
+      subscription: { type: 'clearinghouseState', user: USER },
+    })
+  })
+
+  it('subscribes every wire again after a reconnect', async () => {
+    const { provider, sent } = setup()
+    await provider.subscribe(
+      { dex: 'txflow', channel: 'marketContext', marketId: '1' },
+      () => {}
+    )
+    await provider.subscribe(
+      { dex: 'txflow', channel: 'trades', marketId: '1' },
+      () => {}
+    )
+    sent.length = 0
+
+    await Reflect.get(provider, 'replaySubs').call(provider)
+
+    expect(sent.map((frame) => frame.type)).toEqual([
+      'activeAssetCtx',
+      'trades',
+    ])
+  })
+
+  it('maps the market context and gives funding as a fraction', async () => {
+    const { provider, feed } = setup()
+    const { events, listener } = collect()
+    await provider.subscribe(
+      { dex: 'txflow', channel: 'marketContext', marketId: '1' },
+      listener
+    )
+
+    feed(recordedFrames('activeAssetCtx')[0] ?? '')
+
+    expect(events[0]).toEqual({
+      channel: 'marketContext',
+      data: {
+        provider: 'txflow',
+        marketId: '1',
+        markPrice: '59661.3',
+        oraclePrice: '59661.3',
+        midPrice: '59661.3',
+        openInterest: '444.6908',
+        // The node sends 0.2 % per hour.
+        funding: { rate: '0.002', nextFundingTime: 1796040000000 },
+      },
+    })
+  })
+
+  it('keeps every market of allAssetCtxs in the markets context', async () => {
+    const { provider, feed } = setup()
+    const { events, listener } = collect()
+    await provider.subscribe(
+      { dex: 'txflow', channel: 'marketsContext' },
+      listener
+    )
+
+    feed(recordedFrames('allAssetCtxs')[0] ?? '')
+
+    const event = events.at(-1)
+    expect(event?.channel).toBe('marketsContext')
+    expect(Object.keys(event?.data ?? {}).sort()).toEqual(['1', '16'])
+  })
+
+  it('routes the order book by the instrument name in the frame', async () => {
+    const { provider, feed } = setup()
+    const { events, listener } = collect()
+    await provider.subscribe(
+      { dex: 'txflow', channel: 'orderbook', marketId: '1' },
+      listener
+    )
+
+    feed(recordedFrames('l2Book')[0] ?? '')
+    await vi.waitFor(() => expect(events).toHaveLength(1))
+
+    expect(events[0]).toMatchObject({
+      channel: 'orderbook',
+      data: {
+        marketId: '1',
+        bids: [
+          { price: '59661.3', size: '8.8495' },
+          { price: '59661.2', size: '0.0083' },
+          { price: '59661.1', size: '0.5056' },
+        ],
+        asks: [{ price: '59661.4', size: '1.3490' }, {}, {}],
+      },
+    })
+  })
+
+  it('maps public trades', async () => {
+    const { provider, feed } = setup()
+    const { events, listener } = collect()
+    await provider.subscribe(
+      { dex: 'txflow', channel: 'trades', marketId: '1' },
+      listener
+    )
+
+    feed(recordedFrames('trades')[0] ?? '')
+
+    expect(events[0]).toEqual({
+      channel: 'trades',
+      data: [
+        {
+          provider: 'txflow',
+          marketId: '1',
+          price: '59633.8',
+          size: '0.0003',
+          timestamp: 1796038331724,
+          side: 'buy',
+          id: '200024321135',
+        },
+      ],
+    })
+  })
+
+  it('upserts open orders and evicts cancelled ones', async () => {
+    const { provider, feed } = setup()
+    const { events, listener } = collect()
+    await provider.subscribe(
+      { dex: 'txflow', channel: 'orderUpdates', address: RECORDED_ADDRESS },
+      listener
+    )
+
+    const [placed, cancelled] = recordedFrames('orderUpdates')
+    feed(placed ?? '')
+    feed(cancelled ?? '')
+
+    expect(events[0]).toMatchObject({
+      channel: 'orderUpdates',
+      data: {
+        orders: [
+          {
+            orderId: '263825110300',
+            clientOrderId: 'ws-1796038316933',
+            type: OrderType.LIMIT,
+            status: OrderStatus.OPEN,
+            price: '41762.9',
+          },
+        ],
+        terminated: [],
+      },
+    })
+    expect(events[1]).toMatchObject({
+      data: {
+        orders: [{ status: OrderStatus.CANCELLED }],
+        terminated: ['263825110300'],
+      },
+    })
+  })
+
+  it('refuses order updates for a second address', async () => {
+    const { provider } = setup()
+    await provider.subscribe(
+      { dex: 'txflow', channel: 'orderUpdates', address: RECORDED_ADDRESS },
+      () => {}
+    )
+
+    await expect(
+      provider.subscribe(
+        {
+          dex: 'txflow',
+          channel: 'orderUpdates',
+          address: '0x0000000000000000000000000000000000000001',
+        },
+        () => {}
+      )
+    ).rejects.toThrow('one address per provider')
+  })
+
+  it('maps positions and the account summary from clearinghouseState', async () => {
+    const { provider, feed } = setup()
+    const positions = collect()
+    const summary = collect()
+    await provider.subscribe(
+      { dex: 'txflow', channel: 'positions', address: RECORDED_ADDRESS },
+      positions.listener
+    )
+    await provider.subscribe(
+      { dex: 'txflow', channel: 'accountSummary', address: RECORDED_ADDRESS },
+      summary.listener
+    )
+
+    feed(recordedFrames('clearinghouseState')[0] ?? '')
+
+    expect(positions.events[0]).toMatchObject({
+      channel: 'positions',
+      data: [
+        { side: PositionSide.LONG, size: '0.0005', entryPrice: '59730.2' },
+      ],
+    })
+    expect(summary.events[0]).toEqual({
+      channel: 'accountSummary',
+      data: {
+        portfolioValue: '986.879106',
+        availableMargin: '981.722664',
+        marginUsed: '2.983067',
+        unrealizedPnl: '-0.034425',
+      },
+    })
+  })
+
+  it('maps available to trade for the subscribed market', async () => {
+    const { provider, feed } = setup()
+    const { events, listener } = collect()
+    await provider.subscribe(
+      {
+        dex: 'txflow',
+        channel: 'availableToTrade',
+        address: RECORDED_ADDRESS,
+        marketId: '1',
+      },
+      listener
+    )
+
+    feed(recordedFrames('activeAssetData')[0] ?? '')
+
+    expect(events[0]).toMatchObject({
+      channel: 'availableToTrade',
+      data: { marketId: '1', buy: '981.722664', sell: '981.722664' },
+    })
+  })
+
+  it('ignores the pong reply', () => {
+    const { feed } = setup()
+
+    expect(() => feed('{"method":"PONG"}')).not.toThrow()
+  })
+})

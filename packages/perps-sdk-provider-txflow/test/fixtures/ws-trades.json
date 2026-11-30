@@ -1,0 +1,28 @@
+[
+  {
+    "channel": "trades",
+    "data": [
+      {
+        "coin": "BTC-USDC",
+        "symbol": "BTC-USDC",
+        "instrumentId": 1,
+        "side": "B",
+        "px": "59633.8",
+        "sz": "0.0003",
+        "time": 1796038331724,
+        "hash": "0xa4df56ea5ba757c4042d23967c7f90e51e9e882cdc91a855f7add2278e00b959",
+        "tid": 200024321135,
+        "users": [
+          "0x00521fe591185b736be0a0a7cdcc322722e67ab1",
+          "0x60cb258161c6a96d070f40122a0da73cd98a746a"
+        ],
+        "takerFee": "0.00000000",
+        "makerFee": "0.00000000",
+        "takerClosedPnl": "-0.01342362",
+        "makerClosedPnl": "-0.03760827",
+        "takerReduceOnly": true,
+        "makerReduceOnly": false
+      }
+    ]
+  }
+]

@@ -9,6 +9,12 @@ export const DEFAULT_TXFLOW_API_URL = 'https://rpc.txflow.com'
 /** TxFlow testnet host. @public */
 export const TXFLOW_TESTNET_API_URL = 'https://rpc.txflow-testnet.xyz'
 
+/** TxFlow mainnet node WebSocket. One connection carries every channel. @public */
+export const DEFAULT_TXFLOW_WS_URL = 'wss://rpc.txflow.com/ws'
+
+/** TxFlow testnet node WebSocket. @public */
+export const TXFLOW_TESTNET_WS_URL = 'wss://rpc.txflow-testnet.xyz/ws'
+
 /** TxFlow API version. Every request sends it in the `x-api-version` header. @internal */
 export const TXFLOW_API_VERSION = '2026-08-16'
 
