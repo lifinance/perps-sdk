@@ -907,6 +907,67 @@ export interface ExtendedAccountConfig {
 }
 
 /**
+ * TxFlow balance figures, copied from the venue `clearinghouseState`
+ * response. Every member is a decimal string in USDC units.
+ *
+ * @public
+ */
+export interface TxflowAccountBalance {
+  /** Total equity: collateral plus unrealized PnL. */
+  accountValue: DecimalString
+  totalMarginUsed: DecimalString
+  withdrawable: DecimalString
+  /** Venue buying power. */
+  availableToTrade: DecimalString
+  crossMaintenanceMarginUsed: DecimalString
+}
+
+/**
+ * Agent that a TxFlow account approved to sign its trading actions.
+ *
+ * @public
+ */
+export interface TxflowAgent {
+  address: Address
+  /** Agent label. TxFlow keys the agents of an account by this label. */
+  name: string
+}
+
+/**
+ * Builder that a TxFlow account approved to charge a builder fee.
+ *
+ * @public
+ */
+export interface TxflowBuilderApproval {
+  builder: Address
+  /** Maximum fee rate in tenths of a basis point (`100` is 10 bps). */
+  maxFeeRate: number
+}
+
+/**
+ * TxFlow account configuration returned in {@link AccountResponse.config}.
+ *
+ * @public
+ */
+export interface TxflowAccountConfig {
+  provider: 'txflow'
+  /**
+   * TxFlow lets the account place orders. `false` means that TxFlow refuses
+   * every order until the account gets trading access.
+   */
+  tradingAccess: boolean
+  agents: TxflowAgent[]
+  /** Active builder approvals. */
+  builderApprovals: TxflowBuilderApproval[]
+  /** Maximum number of builders that one account can approve. */
+  builderApprovalLimit: number
+  /** Bound referral code. An empty string when no code is bound. */
+  referralCode: string
+  /** Venue balance figures. Absent when the account has no balance. */
+  balance?: TxflowAccountBalance
+}
+
+/**
  * Provider-specific account configuration discriminated by its `provider` key.
  *
  * @public
@@ -916,6 +977,7 @@ export type AccountConfig =
   | LighterAccountConfig
   | OndoAccountConfig
   | ExtendedAccountConfig
+  | TxflowAccountConfig
 
 /**
  * Named account-configuration value exposed to clients.

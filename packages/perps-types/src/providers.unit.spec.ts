@@ -988,6 +988,8 @@ describe('AccountConfig discriminated union', () => {
           return `ondo:${config.loggedIn}`
         case 'extended':
           return `extended:${config.apiKeyRegistered}`
+        case 'txflow':
+          return `txflow:${config.tradingAccess}`
         default: {
           const _exhaustive: never = config
           return _exhaustive

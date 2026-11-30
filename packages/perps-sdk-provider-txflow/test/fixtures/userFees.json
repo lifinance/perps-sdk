@@ -1,0 +1,38 @@
+{
+  "success": true,
+  "code": 0,
+  "data": {
+    "activeReferralDiscount": "0.000000",
+    "dailyUserVlm": [],
+    "feeSchedule": {
+      "add": "0.000200",
+      "cross": "0.000600",
+      "referralDiscount": "0.000000",
+      "tiers": {
+        "mm": [],
+        "vip": [
+          {
+            "add": "0.000550",
+            "cross": "0.000600",
+            "ntlCutoff": "0.00"
+          },
+          {
+            "add": "0.000500",
+            "cross": "0.000550",
+            "ntlCutoff": "1000000.00"
+          },
+          {
+            "add": "0.000400",
+            "cross": "0.000450",
+            "ntlCutoff": "5000000.00"
+          }
+        ]
+      }
+    },
+    "userAdd": "0.000550",
+    "userCross": "0.000600",
+    "userAddRate": "0.000550",
+    "userCrossRate": "0.000600",
+    "volumeToday": "77.55"
+  }
+}

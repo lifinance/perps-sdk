@@ -1,0 +1,452 @@
+import { createMemoryStorage, type PerpsSDKClient } from '@lifi/perps-sdk'
+import {
+  ActionType,
+  ActivityType,
+  FillClassification,
+  LiquidityRole,
+  MarginMode,
+  OrderStatus,
+  OrderType,
+  PerpsErrorCode,
+  PerpsSigner,
+  PositionSide,
+  type SetupAction,
+  SigningMethod,
+  TimeInForce,
+} from '@lifi/perps-types'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import {
+  MARKETS_RESPONSE,
+  PROVIDER_METADATA,
+  RECORDED_ADDRESS,
+  type RecordedRead,
+  recordedBody,
+} from '../test/venueFixtures.js'
+import { TXFLOW_TESTNET_API_URL } from './constants.js'
+import { agentNameFor, txflowProvider } from './TxflowProvider.js'
+
+const BACKEND = 'https://backend.test/v1/perps'
+const STUB_CLIENT = { config: { apiUrl: BACKEND } } as PerpsSDKClient
+
+type InfoRoute = { status?: number; body: string }
+
+function stubFetch(info: Partial<Record<string, InfoRoute>>) {
+  const infoBodies: Record<string, unknown>[] = []
+  const fetchMock = vi.fn(
+    async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input)
+      if (url.startsWith(`${BACKEND}/markets`)) {
+        return new Response(JSON.stringify(MARKETS_RESPONSE))
+      }
+      if (url.startsWith(`${BACKEND}/providers`)) {
+        return new Response(JSON.stringify({ providers: [PROVIDER_METADATA] }))
+      }
+      expect(url).toBe(`${TXFLOW_TESTNET_API_URL}/info`)
+      expect(new Headers(init?.headers).get('x-api-version')).toBe('2026-08-16')
+      const body = JSON.parse(String(init?.body)) as Record<string, unknown>
+      infoBodies.push(body)
+      const route = info[String(body.type)]
+      if (route === undefined) {
+        throw new Error(`Unexpected /info read: ${String(body.type)}`)
+      }
+      return new Response(route.body, { status: route.status ?? 200 })
+    }
+  )
+  vi.stubGlobal('fetch', fetchMock)
+  return infoBodies
+}
+
+const recorded = (...reads: RecordedRead[]): Record<string, InfoRoute> =>
+  Object.fromEntries(reads.map((read) => [read, { body: recordedBody(read) }]))
+
+const page = (data: unknown[], hasMore = false): InfoRoute => ({
+  body: JSON.stringify({ success: true, code: 0, data: { data, hasMore } }),
+})
+
+function setup() {
+  const provider = txflowProvider({
+    apiUrl: TXFLOW_TESTNET_API_URL,
+    storage: createMemoryStorage(),
+  })
+  provider.bind(STUB_CLIENT)
+  return provider
+}
+
+describe('txflowProvider', () => {
+  beforeEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  it('maps the account: balance, position, config and fee tier', async () => {
+    const bodies = stubFetch(
+      recorded(
+        'clearinghouseState',
+        'accountAccessStatus',
+        'approvedAgents',
+        'approvedBuilders',
+        'userFees'
+      )
+    )
+    const account = await setup().getAccount({ address: RECORDED_ADDRESS })
+
+    expect(bodies.map((body) => body.user)).toEqual(
+      bodies.map(() => RECORDED_ADDRESS.toLowerCase())
+    )
+    expect(bodies.find((body) => body.type === 'userFees')?.asset).toBe('1')
+    expect(account.feeTier).toEqual({ maker: '0.000550', taker: '0.000600' })
+    expect(account.marginUsed).toBe('2.985902')
+    expect(account.unrealizedPnl).toBe('-0.006075')
+    expect(account.collateralBalances).toEqual([
+      expect.objectContaining({
+        categoryId: 'txflow',
+        units: '993.913531',
+        transferable: '989.653423',
+      }),
+    ])
+    expect(account.config).toEqual({
+      provider: 'txflow',
+      tradingAccess: true,
+      agents: [
+        {
+          address: '0xA2E803A19043D4E7BF7529D52eD88D7d348a1705',
+          name: 'jumper-spike-1',
+        },
+      ],
+      builderApprovals: [
+        {
+          builder: '0x03Fb58A6ecBB9072E06631178a6bA8F9B736b02b',
+          maxFeeRate: 100,
+        },
+      ],
+      builderApprovalLimit: 20,
+      referralCode: '',
+      balance: {
+        accountValue: '993.907456',
+        totalMarginUsed: '2.985902',
+        withdrawable: '989.653423',
+        availableToTrade: '989.653423',
+        crossMaintenanceMarginUsed: '0.209013',
+      },
+    })
+    expect(account.positions).toEqual([
+      expect.objectContaining({
+        side: PositionSide.LONG,
+        size: '0.0005',
+        entryPrice: '59730.2',
+        markPrice: '59718.0',
+        leverage: '10',
+        marginUsed: '2.985902',
+        marginMode: MarginMode.CROSS,
+      }),
+    ])
+    expect(account.positions[0]?.market.id).toBe('1')
+  })
+
+  it('summarizes the account from the venue balance', async () => {
+    stubFetch(
+      recorded(
+        'clearinghouseState',
+        'accountAccessStatus',
+        'approvedAgents',
+        'approvedBuilders',
+        'userFees'
+      )
+    )
+    const provider = setup()
+    const account = await provider.getAccount({ address: RECORDED_ADDRESS })
+
+    expect(provider.getAccountSummary(account, account.positions)).toEqual({
+      portfolioValue: '993.907456',
+      availableMargin: '989.653423',
+      marginUsed: '2.985902',
+      unrealizedPnl: '-0.006075',
+    })
+  })
+
+  it('reports a short position for a negative size', async () => {
+    const state = JSON.parse(recordedBody('clearinghouseState'))
+    state.data.assetPositions[0].position.szi = '-0.0005'
+    stubFetch({ clearinghouseState: { body: JSON.stringify(state) } })
+
+    const { positions } = await setup().getPositions({
+      address: RECORDED_ADDRESS,
+    })
+
+    expect(positions[0]).toMatchObject({
+      side: PositionSide.SHORT,
+      size: '0.0005',
+    })
+  })
+
+  it('throws the envelope message when TxFlow answers success false', async () => {
+    stubFetch({
+      clearinghouseState: {
+        body: JSON.stringify({
+          success: false,
+          code: 10000,
+          message: 'rate limit exceeded',
+        }),
+      },
+    })
+
+    await expect(
+      setup().getPositions({ address: RECORDED_ADDRESS })
+    ).rejects.toMatchObject({
+      code: PerpsErrorCode.ThirdPartyError,
+      tool: 'txflow',
+      message: 'TxFlow clearinghouseState read failed: rate limit exceeded',
+    })
+  })
+
+  it('merges open orders and order history', async () => {
+    stubFetch(recorded('frontendOpenOrders', 'historicalOrders'))
+
+    const { orders, pagination } = await setup().getOrders({
+      address: RECORDED_ADDRESS,
+    })
+
+    expect(orders).toHaveLength(6)
+    expect(orders[0]).toMatchObject({
+      orderId: '263801512878',
+      clientOrderId: 'fx-rest-1796037129878',
+      type: OrderType.LIMIT,
+      status: OrderStatus.OPEN,
+      price: '41811.1',
+      timeInForce: TimeInForce.GTC,
+      originalSize: '0.0003',
+      remainingSize: '0.0003',
+      filledSize: '0',
+    })
+    expect(orders[1]).toMatchObject({
+      orderId: '263801501588',
+      type: OrderType.MARKET,
+      status: OrderStatus.FILLED,
+      originalSize: '0.0005',
+      remainingSize: '0.0000',
+      filledSize: '0.0005',
+      averagePrice: '59730.2',
+    })
+    expect(orders.at(-1)).toMatchObject({
+      status: OrderStatus.CANCELLED,
+      statusReason: 'Cancelled.',
+    })
+    // The recorded history page has more rows after it.
+    expect(pagination).toEqual({ limit: 100, hasMore: true, cursor: '100' })
+  })
+
+  it('reads only the open orders when asked for open statuses', async () => {
+    const bodies = stubFetch(recorded('frontendOpenOrders'))
+
+    const { orders } = await setup().getOrders({
+      address: RECORDED_ADDRESS,
+      statuses: [OrderStatus.OPEN],
+    })
+
+    expect(orders.map((order) => order.orderId)).toEqual(['263801512878'])
+    expect(bodies.map((body) => body.type)).toEqual(['frontendOpenOrders'])
+  })
+
+  it('finds one order in the history by its venue id', async () => {
+    stubFetch(recorded('frontendOpenOrders', 'historicalOrders'))
+
+    const order = await setup().getOrder({
+      address: RECORDED_ADDRESS,
+      id: '263776445972',
+    })
+
+    expect(order).toMatchObject({
+      status: OrderStatus.CANCELLED,
+      clientOrderId: 'spike-1796035826035',
+    })
+  })
+
+  it('throws OrderNotFound for an unknown order id', async () => {
+    stubFetch(recorded('frontendOpenOrders', 'historicalOrders'))
+
+    await expect(
+      setup().getOrder({ address: RECORDED_ADDRESS, id: '1' })
+    ).rejects.toMatchObject({ code: PerpsErrorCode.OrderNotFound })
+  })
+
+  it('maps fills with the builder fee apart from the venue fee', async () => {
+    stubFetch(recorded('userFills'))
+
+    const { items } = await setup().getFills({ address: RECORDED_ADDRESS })
+
+    expect(items).toHaveLength(5)
+    expect(items[0]).toMatchObject({
+      id: '387765043000003',
+      orderId: '263801501588',
+      liquidity: LiquidityRole.TAKER,
+      fee: { amount: '0.01791906', asset: 'USDC' },
+      builderFee: { amount: '0.01493255', asset: 'USDC' },
+      classification: FillClassification.OPENED_LONG,
+    })
+    expect(items[1]?.classification).toBe(FillClassification.CLOSED_LONG)
+    expect(items[3]?.builderFee).toBeUndefined()
+  })
+
+  it('maps a completed withdrawal with its fee and skips other ledger rows', async () => {
+    const bodies = stubFetch(recorded('userNonFundingLedgerUpdates'))
+
+    const { items } = await setup().getActivity({ address: RECORDED_ADDRESS })
+
+    expect(bodies[0]?.deltaTypes).toEqual(['deposit', 'withdraw'])
+    expect(items).toEqual([
+      expect.objectContaining({
+        type: ActivityType.WITHDRAWAL,
+        amount: '4',
+        fee: { amount: '1', asset: 'USDC' },
+      }),
+    ])
+  })
+
+  it('maps funding rows by the base asset name', async () => {
+    stubFetch({
+      userFundings: page([
+        {
+          time: 1720000000000,
+          coin: 'BTC',
+          usdc: '-0.12',
+          szi: '0.5',
+          fundingRate: '0.0001',
+          amount: '-0.12',
+        },
+      ]),
+    })
+
+    const { items } = await setup().getActivity({
+      address: RECORDED_ADDRESS,
+      type: [ActivityType.FUNDING],
+    })
+
+    expect(items).toEqual([
+      expect.objectContaining({
+        type: ActivityType.FUNDING,
+        amount: '-0.12',
+        positionSize: '0.5',
+        fundingRate: '0.0001',
+      }),
+    ])
+  })
+
+  it('treats an address without ledger rows as no account', async () => {
+    stubFetch({ userNonFundingLedgerUpdates: page([]) })
+
+    await expect(
+      setup().accountExists({ address: RECORDED_ADDRESS })
+    ).resolves.toBe(false)
+  })
+
+  it('reads the market settings and the available margin', async () => {
+    stubFetch(recorded('activeAssetData'))
+    const provider = setup()
+
+    await expect(
+      provider.getMarketSettings({
+        address: RECORDED_ADDRESS,
+        market: { marketId: '1', categoryId: 'txflow' },
+      })
+    ).resolves.toEqual({ marginMode: MarginMode.CROSS, leverage: '10' })
+    await expect(
+      provider.getAvailableToTrade?.({
+        address: RECORDED_ADDRESS,
+        marketId: '1',
+      })
+    ).resolves.toMatchObject({ buy: '989.648968', sell: '989.648968' })
+  })
+
+  it('offers the withdrawable USDC', async () => {
+    stubFetch(recorded('clearinghouseState'))
+
+    await expect(
+      setup().getWithdrawableBalances?.({ address: RECORDED_ADDRESS })
+    ).resolves.toEqual([
+      {
+        assetId: 'USDC',
+        categoryId: 'txflow',
+        available: '989.653423',
+        max: '989.653423',
+      },
+    ])
+  })
+
+  it('deposits through the Bridge2 pipeline on Arbitrum', async () => {
+    await expect(
+      setup().getDepositFlow?.({ address: RECORDED_ADDRESS })
+    ).resolves.toMatchObject({
+      kind: 'venueDepositPipeline',
+      chainId: 42161,
+      bridgeAction: ActionType.DEPOSIT,
+    })
+  })
+
+  it('gives each device agent its own label', async () => {
+    const provider = setup()
+
+    const contribution = await provider.resolveActionRequest?.(
+      ActionType.APPROVE_AGENT,
+      RECORDED_ADDRESS,
+      PerpsSigner.USER
+    )
+    const agentAddress = await provider.getAgentAddress(RECORDED_ADDRESS)
+
+    expect(contribution).toEqual({
+      params: { agentAddress, agentName: agentNameFor(agentAddress) },
+    })
+    expect(agentNameFor(agentAddress)).toMatch(/^lifi-[0-9a-f]{8}$/)
+    await expect(
+      provider.resolveActionRequest?.(
+        ActionType.PLACE_ORDER,
+        RECORDED_ADDRESS,
+        PerpsSigner.SDK
+      )
+    ).resolves.toEqual({ signerAddress: agentAddress })
+  })
+
+  it('projects the setup steps without values and refuses other types', () => {
+    const provider = setup()
+    const step = (type: ActionType): SetupAction =>
+      ({
+        type,
+        signer: PerpsSigner.USER,
+        signingMethod: SigningMethod.EIP712,
+        options: null,
+      }) as unknown as SetupAction
+    const config = {
+      provider: 'txflow' as const,
+      tradingAccess: true,
+      agents: [],
+      builderApprovals: [],
+      builderApprovalLimit: 20,
+      referralCode: '',
+    }
+
+    expect(
+      provider.projectConfig(config, [
+        step(ActionType.APPROVE_BUILDER_FEE),
+        step(ActionType.APPROVE_AGENT),
+        step(ActionType.SET_REFERRAL),
+      ])
+    ).toEqual([
+      { type: ActionType.APPROVE_BUILDER_FEE, values: [] },
+      { type: ActionType.APPROVE_AGENT, values: [] },
+      { type: ActionType.SET_REFERRAL, values: [] },
+    ])
+    expect(() =>
+      provider.projectConfig(config, [step(ActionType.ACCOUNT_MODE)])
+    ).toThrow(/no projection/)
+  })
+
+  it('snaps prices to the tick and sizes down to the lot', () => {
+    const provider = setup()
+    const [market] = MARKETS_RESPONSE.markets
+
+    expect(provider.snapOrderPrice(market, '59730.26')).toBe('59730.3')
+    expect(provider.snapOrderSize(market, '0.00059')).toBe('0.0005')
+  })
+})

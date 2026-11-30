@@ -1,0 +1,10 @@
+{
+  "success": true,
+  "code": 0,
+  "data": {
+    "user": "0xf69d98dba4b6a9312800e05a50e6b8adb50054c3",
+    "rc": "",
+    "allowExchange": true,
+    "reason": null
+  }
+}
