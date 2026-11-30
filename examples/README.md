@@ -6,7 +6,7 @@ Use the sample values in the `settings` block as a reference. Adapt the market I
 
 The SDK supports mainnet only for all providers. Hyperliquid offers a testnet, but the SDK does not support it. The wallet examples submit real actions when you supply a key and execute them.
 
-The agent examples use `LocalJSONFileAdapter` from `@lifi/perps-sdk/node`. It stores agent credentials in an ignored plaintext JSON file. Use protected credential storage in production.
+The agent and API key examples use `LocalJSONFileAdapter` from `@lifi/perps-sdk/node`. It stores the credentials in an ignored plaintext JSON file. Use protected credential storage in production.
 
 ## Hyperliquid
 
@@ -40,3 +40,40 @@ The agent examples use `LocalJSONFileAdapter` from `@lifi/perps-sdk/node`. It st
 | A write returns `Failed` | Read `result.errorCode` and `result.error`. Correct the cause before you send the action again. |
 | A write returns `Indeterminate`, or throws after submission | Read the account state before you retry. If a `PerpsExecutionError` contains known results, check `error.response.results`. |
 | A stream fails | Catch initial `subscribe` errors. Pass `onError` for errors after registration. Restore rejected credentials before you subscribe again. |
+
+## Lighter
+
+The account, trading, withdrawal, and transfer examples use the API key that the onboarding example stores. These examples read `PRIVATE_KEY` only for the wallet address. Each example with a signed action calls `loadLighterWasm()` first.
+
+| Example | What it shows |
+| --- | --- |
+| [Market data](./lighter/01-market-data.ts) | Read providers, markets, an order book, candles, funding history, and a quote. |
+| [Market stream](./lighter/02-market-stream.ts) | Subscribe to market context, order books, trades, and candles. |
+| [Onboarding](./lighter/03-onboarding.ts) | Accept terms, make the first deposit from Ethereum, and complete provider setup. Setup registers the API key and selects the account mode and the account type. The wallet needs USDC and ETH on Ethereum. |
+| [Deposit](./lighter/04-deposit.ts) | Use the destination from `getDepositFlow` to deposit Arbitrum USDC through LI.FI to an existing account. The wallet needs ETH for gas. |
+| [Account data](./lighter/05-account-data.ts) | Read account state, positions, orders, fills, activity, portfolio history, and market settings. |
+| [Limit order](./lighter/06-limit-order.ts) | Place a post-only order and read it by its placement reference. Modify and cancel it with its market ID. Use a buy price below the best ask. |
+| [Position lifecycle](./lighter/07-position-lifecycle.ts) | Open an isolated position with leverage, take-profit, and stop-loss. Each market TP/SL leg gives a slippage-adjusted `limitPrice`. Close the position with a reduce-only order. Start with no position in that market. |
+| [TWAP order](./lighter/08-twap-order.ts) | Place and cancel a TWAP order. The venue can fill a slice before the cancel. |
+| [Account stream](./lighter/09-account-stream.ts) | Subscribe to orders, fills, positions, and the account summary. Lighter does not stream `availableToTrade` or `spotBalances`. |
+| [Withdrawal](./lighter/10-withdraw.ts) | Read the withdrawal types and withdraw USDC to the wallet on Ethereum. Select `STANDARD` or `FAST` in `settings`. Lighter must offer the selected type. |
+| [Isolated margin](./lighter/11-isolated-margin.ts) | Add margin to an existing isolated position. |
+| [Asset transfer](./lighter/12-send-asset.ts) | Transfer USDC from perps to spot on a simple trading account. Swap `sourceDex` and `destinationDex` in `settings` for the reverse transfer. |
+| [Error management and troubleshooting](./lighter/13-error-management-troubleshooting.ts) | Read a thrown `PerpsError` code from an account read. See the recovery table below for write results and stream failures. |
+
+### Common Lighter failures
+
+| Failure | What to do |
+| --- | --- |
+| `TermsNotAccepted` | Accept the current terms in the onboarding flow. |
+| `AccountNotFound` | Check the wallet address. For a new account, wait until Lighter indexes the first deposit before you continue setup. |
+| `SetupRequired` | Complete the setup steps in the onboarding example. Account reads need a registered API key. Orders need an account type. |
+| `Unauthorized` | Check that the storage file belongs to the wallet. Run the onboarding example again to register a new API key. |
+| `OrderNotFound` after a placement | Lighter can index the order after the placement result arrives. Read the order again. |
+| `PooledCategoryTransfer` | A unified trading account pools USDC across perps and spot. Use a simple trading account for a transfer between them. |
+| `InsufficientMargin` or `InsufficientBalance` | Check the amount available to trade or withdraw. Reduce the amount or add funds. |
+| `ValidationError` or venue rejection for price or size | Check the market ID, the minimum order value, and the venue price and size decimals. |
+| `RateLimitExceeded` | Lighter holds all requests from the provider for 60 seconds, or for the `Retry-After` time up to five minutes. Wait before you send another request. |
+| A write returns `Failed` | Read `result.errorCode` and `result.error`. Correct the cause before you send the action again. |
+| A write returns `Indeterminate`, or throws after submission | Read the account state before you retry. If a `PerpsExecutionError` contains known results, check `error.response.results`. |
+| A stream fails | Catch initial `subscribe` errors. Pass `onError` for errors after registration. After an `Unauthorized` stream error, subscribe again to use a new read token. |
