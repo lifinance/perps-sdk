@@ -38,7 +38,10 @@ import type { Address } from 'viem'
 import { isDecimalStringGreaterThan } from '../decimal/compare.js'
 import { unknownToDecimalString } from '../decimal/parse.js'
 import { PerpsError } from '../errors/PerpsError.js'
-import { rethrowWithKnownResults } from '../errors/PerpsExecutionError.js'
+import {
+  PerpsExecutionError,
+  rethrowWithKnownResults,
+} from '../errors/PerpsExecutionError.js'
 import { getAssetRegistry, toAssetDisplay } from '../registry/assetRegistry.js'
 import { getMarketRegistry } from '../registry/marketRegistry.js'
 import { createAction } from '../services/createAction.js'
@@ -76,6 +79,7 @@ import type {
   ProviderSetup,
   SendAssetActionParams,
   SetupChecklistItem,
+  SetupStaleListener,
   SubmitOnboardingParams,
   WithdrawParams,
 } from '../types/api.js'
@@ -116,6 +120,46 @@ function sequenceOf(descriptor: ProviderAction): number {
 
 const SIGNERS: ReadonlySet<string> = new Set(Object.values(PerpsSigner))
 const RELAYS: ReadonlySet<string> = new Set(Object.values(ActionRelay))
+
+/**
+ * The codes that tell that a venue refused a write because the trading
+ * credential is not valid. A `Failed` result or a thrown `PerpsError` with
+ * one of these codes calls the {@link PerpsClient.onSetupStale} listeners.
+ *
+ * @public
+ */
+export const SETUP_STALE_ERROR_CODES: ReadonlySet<PerpsErrorCode> = new Set([
+  PerpsErrorCode.SetupRequired,
+  PerpsErrorCode.AgentUnauthorized,
+  PerpsErrorCode.Unauthorized,
+  PerpsErrorCode.SignatureInvalid,
+])
+
+/** The code of the first `Failed` result with a setup-stale code. */
+function resolveSetupStaleCode(
+  results: ActionResult[]
+): PerpsErrorCode | undefined {
+  return results.find(
+    (result) =>
+      result.status === UserActionStatus.Failed &&
+      result.errorCode !== undefined &&
+      SETUP_STALE_ERROR_CODES.has(result.errorCode)
+  )?.errorCode
+}
+
+function resolveThrownSetupStaleCode(
+  error: unknown
+): PerpsErrorCode | undefined {
+  if (!(error instanceof PerpsError)) {
+    return undefined
+  }
+  if (SETUP_STALE_ERROR_CODES.has(error.code)) {
+    return error.code
+  }
+  return error instanceof PerpsExecutionError
+    ? resolveSetupStaleCode(error.response.results)
+    : undefined
+}
 
 /**
  * Reject provider metadata whose steps the SDK cannot classify. A step with no
@@ -308,6 +352,7 @@ export class PerpsClient {
   private providerMetadataCache: Map<string, Provider> = new Map()
   private _userWallet: PerpsSDKClient['userWallet'] | undefined
   private _switchChain: SwitchChainHook | undefined
+  private readonly setupStaleListeners = new Set<SetupStaleListener>()
 
   constructor(options: PerpsClientOptions) {
     this.sdkClient = createPerpsClient({
@@ -342,6 +387,45 @@ export class PerpsClient {
    */
   setSwitchChain(switchChain: SwitchChainHook | undefined): void {
     this._switchChain = switchChain
+  }
+
+  /**
+   * Register `listener` for the setup-stale signal. The client calls it when
+   * a venue refuses a write with a code in {@link SETUP_STALE_ERROR_CODES}:
+   * one time for each execution report, and one time for each thrown error.
+   * Read {@link checkSetup} again when the listener runs. `checkSetup` runs
+   * the SDK-signed setup steps, so it can also send the signal.
+   *
+   * @returns A function that removes this registration.
+   * @public
+   */
+  onSetupStale(listener: SetupStaleListener): () => void {
+    // One entry per registration, so a removal never drops a second
+    // registration of the same function.
+    const registration: SetupStaleListener = (event) => listener(event)
+    this.setupStaleListeners.add(registration)
+    return () => {
+      this.setupStaleListeners.delete(registration)
+    }
+  }
+
+  private notifySetupStale(
+    provider: string,
+    address: Address,
+    action: ActionType,
+    errorCode: PerpsErrorCode | undefined
+  ): void {
+    if (errorCode === undefined) {
+      return
+    }
+    const event = { provider, address, action, errorCode }
+    for (const listener of this.setupStaleListeners) {
+      try {
+        listener(event)
+      } catch (error) {
+        console.warn('[perps-sdk] A setup-stale listener threw.', error)
+      }
+    }
   }
 
   /**
@@ -543,6 +627,12 @@ export class PerpsClient {
     } catch (error) {
       rethrowWithKnownResults(results, error)
     }
+    this.notifySetupStale(
+      provider,
+      address,
+      action,
+      resolveSetupStaleCode(results)
+    )
     return { results, retry }
   }
 
@@ -685,33 +775,43 @@ export class PerpsClient {
     address: Address,
     step: ActionStep
   ): Promise<ActionResult[]> {
-    const metadata = await this.getProviderMetadata(provider)
-    const descriptor = findActionDescriptor(metadata, step.action)
-    const signResult = await this.delegateSignActions(
-      provider,
-      address,
-      metadata,
-      [step]
-    )
-    let signerAddress: Address | undefined
     try {
-      const request = await this.resolveActionRequest(
+      const metadata = await this.getProviderMetadata(provider)
+      const descriptor = findActionDescriptor(metadata, step.action)
+      const signResult = await this.delegateSignActions(
         provider,
-        descriptor,
-        address
+        address,
+        metadata,
+        [step]
       )
-      signerAddress = request.signerAddress
+      let signerAddress: Address | undefined
+      try {
+        const request = await this.resolveActionRequest(
+          provider,
+          descriptor,
+          address
+        )
+        signerAddress = request.signerAddress
+      } catch (error) {
+        rethrowWithKnownResults(signResult.executed, error)
+      }
+      const { results } = await this.submitSignedActions(
+        provider,
+        address,
+        step.action,
+        signerAddress,
+        signResult
+      )
+      return results
     } catch (error) {
-      rethrowWithKnownResults(signResult.executed, error)
+      this.notifySetupStale(
+        provider,
+        address,
+        step.action,
+        resolveThrownSetupStaleCode(error)
+      )
+      throw error
     }
-    const { results } = await this.submitSignedActions(
-      provider,
-      address,
-      step.action,
-      signerAddress,
-      signResult
-    )
-    return results
   }
 
   /**
@@ -1722,13 +1822,23 @@ export class PerpsClient {
     params: ActionParamsMap[T]
     onProgress?: (progress: SignActionProgress) => void
   }): Promise<{ staged: ActionStep[]; results: ActionResult[] }> {
-    const first = await this.attemptAction(params)
-    const nothingApplied = first.results.every(
-      (result) => result.status === UserActionStatus.Failed
-    )
-    const { staged, results } =
-      first.retry && nothingApplied ? await this.attemptAction(params) : first
-    return { staged, results }
+    try {
+      const first = await this.attemptAction(params)
+      const nothingApplied = first.results.every(
+        (result) => result.status === UserActionStatus.Failed
+      )
+      const { staged, results } =
+        first.retry && nothingApplied ? await this.attemptAction(params) : first
+      return { staged, results }
+    } catch (error) {
+      this.notifySetupStale(
+        params.provider,
+        params.address,
+        params.action,
+        resolveThrownSetupStaleCode(error)
+      )
+      throw error
+    }
   }
 
   /** Create, sign and submit `action` once. */

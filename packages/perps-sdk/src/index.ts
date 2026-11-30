@@ -15,7 +15,10 @@ export {
   createPerpsClient,
   DEFAULT_API_URL,
 } from './client/createPerpsClient.js'
-export { PerpsClient } from './client/PerpsClient.js'
+export {
+  PerpsClient,
+  SETUP_STALE_ERROR_CODES,
+} from './client/PerpsClient.js'
 export { requireProvider } from './client/requireProvider.js'
 export {
   absDecimalString,
@@ -287,6 +290,8 @@ export type {
   ProviderSetup,
   SendAssetActionParams,
   SetupChecklistItem,
+  SetupStaleEvent,
+  SetupStaleListener,
   SubmitOnboardingParams,
   WithdrawParams,
 } from './types/api.js'

@@ -388,6 +388,46 @@ try {
 }
 ```
 
+### Setup-stale signal
+
+`onSetupStale(listener)` registers a listener for one signal: a venue refused
+a write because the trading credential is not valid. The method returns a
+function that removes the registration. Use the signal to read `checkSetup()`
+again in one place, not in each write path.
+
+The listener receives a `SetupStaleEvent`: `{ provider, address, action,
+errorCode }`. `action` is the action that the write asked the client to run.
+`SETUP_STALE_ERROR_CODES` holds the codes `SetupRequired`,
+`AgentUnauthorized`, `Unauthorized`, and `SignatureInvalid`.
+
+- The client calls each listener one time for each execution report that
+  holds a `Failed` result with one of these codes.
+- The client calls the listeners after the provider plugin reads the report.
+  Thus, a plugin removes a refused credential before the listener runs.
+- The client also calls each listener one time when a write throws a
+  `PerpsError` with one of these codes. A `PerpsExecutionError` whose
+  `response` holds such a result also calls the listeners.
+- An action that runs again sends one signal for each report.
+- A `Failed` result with another code, an `Indeterminate` result, and a
+  result without `errorCode` send no signal.
+- A listener that throws does not change the report or the thrown error. The
+  client logs the error of the listener.
+
+The signal covers each write wrapper, setup step, setup option, and revoke.
+Meta actions, such as `submitOnboarding()`, have no provider and send no
+signal. The SDK reads the error codes only. It does not read the venue error
+text.
+
+`checkSetup()` runs the SDK-signed setup steps, so it can also send the
+signal. Thus, a listener that calls `checkSetup()` directly can run again.
+Mark the cached result as stale, and let the consumer read it one time.
+
+```ts
+const removeListener = client.onSetupStale(({ provider, address }) => {
+  setupCache.markStale(provider, address)
+})
+```
+
 ### Available balance reads
 
 `getAccountSummary()` rolls an account snapshot up into an `AccountSummary`.
