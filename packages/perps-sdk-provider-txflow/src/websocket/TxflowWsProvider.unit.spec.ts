@@ -303,6 +303,71 @@ describe('TxflowWsProvider', () => {
     ).rejects.toThrow('one address per provider')
   })
 
+  it('switches order updates to a new address while the released one lingers', async () => {
+    const { provider, sent } = setup()
+    const other = '0x0000000000000000000000000000000000000001'
+    const releaseFirst = await provider.subscribe(
+      { dex: 'txflow', channel: 'orderUpdates', address: RECORDED_ADDRESS },
+      () => {}
+    )
+    vi.useFakeTimers()
+    try {
+      releaseFirst()
+      sent.length = 0
+
+      await provider.subscribe(
+        { dex: 'txflow', channel: 'orderUpdates', address: other },
+        () => {}
+      )
+
+      expect(sent).toEqual([
+        {
+          method: 'unsubscribe',
+          type: 'orderUpdates',
+          subscription: { type: 'orderUpdates', user: USER },
+        },
+        {
+          method: 'subscribe',
+          type: 'orderUpdates',
+          subscription: { type: 'orderUpdates', user: other },
+        },
+      ])
+      sent.length = 0
+      await vi.runAllTimersAsync()
+      expect(sent).toEqual([])
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('frees order updates for a new address after a failed open', async () => {
+    const { provider } = setup()
+    const registry = Reflect.get(provider, 'registry')
+    const sync = registry.sync.bind(registry)
+    registry.sync = vi
+      .fn()
+      .mockRejectedValueOnce(new Error('markets down'))
+      .mockImplementation(sync)
+
+    await expect(
+      provider.subscribe(
+        { dex: 'txflow', channel: 'orderUpdates', address: RECORDED_ADDRESS },
+        () => {}
+      )
+    ).rejects.toThrow('markets down')
+
+    await expect(
+      provider.subscribe(
+        {
+          dex: 'txflow',
+          channel: 'orderUpdates',
+          address: '0x0000000000000000000000000000000000000001',
+        },
+        () => {}
+      )
+    ).resolves.toBeTypeOf('function')
+  })
+
   it('maps positions and the account summary from clearinghouseState', async () => {
     const { provider, feed } = setup()
     const positions = collect()

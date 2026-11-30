@@ -218,11 +218,14 @@ export class TxflowWsProvider extends WsProviderBase<SubState> {
     )
   }
 
+  /** Same rule as Hyperliquid: a released address in its linger window gives way at once. */
   private claimOrderUpdates(address: Address): void {
     const user = address.toLowerCase()
+    const active = this.orderUpdatesAddress
     if (
-      this.orderUpdatesAddress !== undefined &&
-      this.orderUpdatesAddress !== user
+      active !== undefined &&
+      active !== user &&
+      !this.closeChannelIfIdle(`orderUpdates:${active}`)
     ) {
       throw new PerpsError(
         PerpsErrorCode.ValidationError,
@@ -266,6 +269,7 @@ export class TxflowWsProvider extends WsProviderBase<SubState> {
 
   protected override onClose(): void {
     this.contexts = {}
+    this.orderUpdatesAddress = undefined
   }
 
   protected handleMessage(raw: string): void {
