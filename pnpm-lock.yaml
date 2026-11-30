@@ -50,6 +50,9 @@ importers:
       '@lifi/perps-sdk-provider-hyperliquid':
         specifier: workspace:*
         version: link:../packages/perps-sdk-provider-hyperliquid
+      '@lifi/perps-sdk-provider-lighter':
+        specifier: workspace:*
+        version: link:../packages/perps-sdk-provider-lighter
       '@lifi/perps-sdk-provider-ondo':
         specifier: workspace:*
         version: link:../packages/perps-sdk-provider-ondo
