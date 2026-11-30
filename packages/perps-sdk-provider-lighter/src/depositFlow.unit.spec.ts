@@ -25,6 +25,7 @@ describe('lighterDepositFlow', () => {
       gasAsset: ETHEREUM_NATIVE_GAS,
       collateral: ETHEREUM_USDC,
       bridgeAction: ActionType.DEPOSIT,
+      gasUnits: { approve: 55_546, deposit: 288_649 },
     })
   })
 
@@ -38,6 +39,7 @@ describe('lighterDepositFlow', () => {
       gasAsset: ROBINHOOD_NATIVE_GAS,
       collateral: ROBINHOOD_USDG,
       bridgeAction: ActionType.DEPOSIT,
+      gasUnits: { approve: 58_356, deposit: 294_026 },
     })
   })
 })

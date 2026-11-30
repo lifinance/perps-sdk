@@ -34,6 +34,7 @@ import {
   SigningMethod,
   UserActionStatus,
 } from '@lifi/perps-types'
+import { createClient, type SDKClient } from '@lifi/sdk'
 import type { Address } from 'viem'
 import { isDecimalStringGreaterThan } from '../decimal/compare.js'
 import { unknownToDecimalString } from '../decimal/parse.js'
@@ -44,6 +45,7 @@ import { getMarketRegistry } from '../registry/marketRegistry.js'
 import { createAction } from '../services/createAction.js'
 import { executeAction } from '../services/executeAction.js'
 import { getAccount as fetchAccount } from '../services/getAccount.js'
+import { LIFI_API_URL } from '../services/getGasRecommendation.js'
 import {
   getOrder as fetchOrder,
   type GetOrderParams,
@@ -73,6 +75,7 @@ import type {
   PlaceOrderParams,
   PlaceTriggerOrderParams,
   PlaceTwapOrderParams,
+  PlanDepositParams,
   ProviderSetup,
   SendAssetActionParams,
   SetupChecklistItem,
@@ -84,7 +87,7 @@ import type {
   SDKRequestOptions,
   SwitchChainHook,
 } from '../types/config.js'
-import type { DepositFlow } from '../types/deposit.js'
+import type { DepositFlow, DepositPlan } from '../types/deposit.js'
 import type {
   ActionSignerContribution,
   PerpsProvider,
@@ -107,7 +110,11 @@ import {
   userEip712TargetChainId,
 } from '../utils/switchChain.js'
 import { createPerpsClient } from './createPerpsClient.js'
+import { buildDepositPlan } from './planDeposit.js'
 import { requireProvider as resolveProvider } from './requireProvider.js'
+
+/** LI.FI integrator of a client built without an `integrator`. */
+const DEFAULT_LIFI_INTEGRATOR = 'perps-sdk'
 
 /** Absent `sequence` sorts last, so an unordered step gates nothing. */
 function sequenceOf(descriptor: ProviderAction): number {
@@ -308,6 +315,7 @@ export class PerpsClient {
   private providerMetadataCache: Map<string, Provider> = new Map()
   private _userWallet: PerpsSDKClient['userWallet'] | undefined
   private _switchChain: SwitchChainHook | undefined
+  private lifiClient: SDKClient | undefined
 
   constructor(options: PerpsClientOptions) {
     this.sdkClient = createPerpsClient({
@@ -352,6 +360,20 @@ export class PerpsClient {
    */
   get client(): PerpsSDKClient {
     return this.sdkClient
+  }
+
+  /**
+   * The LI.FI SDK client for route and token reads, built once with this
+   * client's integrator and API key.
+   */
+  private getLifiClient(): SDKClient {
+    this.lifiClient ??= createClient({
+      integrator: this.sdkClient.config.integrator ?? DEFAULT_LIFI_INTEGRATOR,
+      apiKey: this.sdkClient.config.apiKey || undefined,
+      apiUrl: LIFI_API_URL,
+      disableVersionCheck: true,
+    })
+    return this.lifiClient
   }
 
   private async getProviderMetadata(provider: string): Promise<Provider> {
@@ -948,6 +970,37 @@ export class PerpsClient {
         chainId: params.chainId,
         txHash: params.txHash,
       },
+      options
+    )
+  }
+
+  /**
+   * The ordered steps that fund `params.address` at `params.provider` from
+   * `params.source`: the venue deposit flow, the wallet's native gas on the
+   * flow's chain, and the LI.FI route decide them. The plan is plain data
+   * that a runner executes and can save.
+   *
+   * @returns A `setupRequired` plan when the venue flow needs setup first,
+   *   else a `ready` plan with `createsAccount` set when the provider reports
+   *   no account for the address.
+   * @throws {PerpsError} When the provider plugin is not registered or
+   *   declares no deposit flow, when a venue read fails, when LI.FI offers no
+   *   route (`RouteNotFound`), or when `params.route` moves another asset
+   *   (`ValidationError`). A LI.FI SDK or RPC read failure throws that
+   *   library's own error.
+   * @public
+   */
+  async planDeposit(
+    params: PlanDepositParams,
+    options?: SDKRequestOptions
+  ): Promise<DepositPlan> {
+    return buildDepositPlan(
+      {
+        sdk: this.sdkClient,
+        lifi: this.getLifiClient(),
+        plugin: this.requireProvider(params.provider),
+      },
+      params,
       options
     )
   }
