@@ -26,7 +26,7 @@ export const TXFLOW_API_VERSION = '2026-08-16'
  * @public
  */
 export const TXFLOW_FEE_TIER_FALLBACK: FeeTier = {
-  maker: '0.0002',
+  maker: '0.00015',
   taker: '0.00045',
 }
 
