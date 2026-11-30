@@ -16,6 +16,7 @@ if (!privateKey || !isHex(privateKey)) {
   throw new Error('Set PRIVATE_KEY in .env.')
 }
 const { address } = privateKeyToAccount(privateKey)
+// Use the API key from Lighter RH onboarding, not the Lighter API key.
 const storage = new LocalJSONFileAdapter(
   new URL('.perps-storage.json', import.meta.url)
 )
@@ -25,6 +26,7 @@ const client = createPerpsClient({
 // The `orderUpdates` channel reads its token from the stored Lighter API key.
 const ws = new PerpsWsClient(client, {
   wsProviders: {
+    // Use the Lighter RH endpoint to match the provider in the client.
     'lighter-rh': lighterWsProvider({ restUrl: LIGHTER_RH_REST_URL }),
   },
 })
@@ -45,7 +47,9 @@ try {
       console.log('Account summary:', data)
     ),
   ])
+  // Keep the connection open so the callbacks can receive updates.
   await sleep(settings.durationSeconds * 1_000)
 } finally {
+  // Close the connection even if a subscription fails.
   ws.close()
 }

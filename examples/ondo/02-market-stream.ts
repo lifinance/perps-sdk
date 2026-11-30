@@ -33,7 +33,9 @@ try {
       ({ data }) => console.log('Candle close:', data.c)
     ),
   ])
+  // Keep the connection open so the callbacks can receive updates.
   await sleep(settings.durationSeconds * 1_000)
 } finally {
+  // Close the connection even if a subscription fails.
   ws.close()
 }

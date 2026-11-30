@@ -8,6 +8,8 @@ const settings = {
 
 const perps = new PerpsClient({ providers: [hyperliquidProvider()] })
 
+// This example handles errors from a read.
+// Check the returned results separately when you submit an action.
 try {
   console.log(await perps.getAccount(settings))
 } catch (error) {

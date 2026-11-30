@@ -29,6 +29,8 @@ const perps = new PerpsClient({ providers: [ondoProvider({ storage })] })
 
 const request = { provider: settings.provider, address }
 const { market, price, size } = settings
+// Set the buy price below the best ask.
+// A post-only order must not trade immediately.
 const placed = await perps.placeOrder({
   ...request,
   market,
@@ -43,6 +45,8 @@ if (!orderId) {
   throw new Error('No order ID returned.', { cause: placed.results })
 }
 
+// Attempt to cancel the order even if the read fails.
+// Ondo does not modify open orders.
 try {
   console.log(await perps.getOrder({ ...request, id: orderId }))
 } finally {

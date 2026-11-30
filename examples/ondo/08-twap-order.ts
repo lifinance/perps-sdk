@@ -34,4 +34,6 @@ if (!twapId) {
   throw new Error('No TWAP ID returned.', { cause: placed.results })
 }
 
+// Cancel the part of the order that remains.
+// Check fills because cancellation does not undo trades.
 console.log(await perps.cancelTwapOrder({ ...request, twapId }))
