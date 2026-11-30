@@ -17,6 +17,8 @@ import type {
   TxflowHistoricalOrder,
   TxflowOrder,
   TxflowPage,
+  TxflowPositionTpsl,
+  TxflowTriggerOrder,
 } from '../types/wire.js'
 import { mapOrder } from '../utils/mapOrder.js'
 import { marketByInstrument } from '../utils/markets.js'
@@ -32,6 +34,109 @@ export interface GetOrdersParams {
 }
 
 const warnDroppedRow = createWarnOnce()
+
+const fromTriggerOrder = (row: TxflowTriggerOrder): TxflowOrder => ({
+  coin: row.coin,
+  asset: row.asset,
+  side: row.side,
+  limitPx: row.limitPx,
+  sz: row.sz,
+  origSz: row.sz,
+  oid: row.oid,
+  timestamp: row.createTime,
+  orderType: row.orderType,
+  tif: 'NONE',
+  reduceOnly: row.reduceOnly,
+  isTrigger: true,
+  triggerPx: row.triggerPx,
+  isPositionTpsl: false,
+  cloid: row.cloid,
+})
+
+const fromPositionTpsl = (pair: TxflowPositionTpsl): TxflowOrder[] => {
+  const leg = (
+    oid: string,
+    triggerType: string,
+    triggerPx: string,
+    limitPx: string,
+    orderType: string
+  ): TxflowOrder[] =>
+    triggerPx === ''
+      ? []
+      : [
+          {
+            coin: pair.coin,
+            asset: pair.asset,
+            side: pair.side,
+            limitPx,
+            sz: pair.quantity,
+            origSz: pair.quantity,
+            oid: Number(oid),
+            timestamp: pair.createTime,
+            orderType,
+            tif: 'NONE',
+            reduceOnly: pair.reduceOnly,
+            isTrigger: true,
+            triggerType,
+            triggerPx,
+            isPositionTpsl: true,
+          },
+        ]
+  return [
+    ...leg(
+      pair.slOid,
+      'Stop Loss',
+      pair.slTriggerPrice,
+      pair.slOrderPrice,
+      pair.slOrderType
+    ),
+    ...leg(
+      pair.tpOid,
+      'Take Profit',
+      pair.tpTriggerPrice,
+      pair.tpOrderPrice,
+      pair.tpOrderType
+    ),
+  ]
+}
+
+/**
+ * Read every open order. TxFlow splits them over three reads:
+ * `frontendOpenOrders` (orders, with attached TP/SL as `children`),
+ * `tpslOrders` (TP/SL on a whole position) and `triggerOrders` (stops).
+ *
+ * @internal
+ */
+export const readOpenOrderRows = async (
+  context: TxflowContext,
+  address: Address,
+  marketId: string | undefined,
+  opts?: SDKRequestOptions
+): Promise<TxflowOrder[]> => {
+  const asset = marketId === undefined ? {} : { asset: marketId }
+  const [orders, positionTpsl, triggers] = await Promise.all([
+    readInfo<TxflowOrder[]>(
+      context,
+      'frontendOpenOrders',
+      address,
+      asset,
+      opts
+    ),
+    readInfo<TxflowPositionTpsl[]>(context, 'tpslOrders', address, asset, opts),
+    readInfo<TxflowTriggerOrder[]>(
+      context,
+      'triggerOrders',
+      address,
+      asset,
+      opts
+    ),
+  ])
+  return [
+    ...orders.flatMap((row) => [row, ...(row.children ?? [])]),
+    ...positionTpsl.flatMap(fromPositionTpsl),
+    ...triggers.map(fromTriggerOrder),
+  ]
+}
 
 /** Map one order row, or drop it when its market is unknown or the mapper refuses it. @internal */
 export const mapOrderRow = (
@@ -80,17 +185,10 @@ export const getOrders = async (
     [...statuses].some((status) => !ACTIVE_ORDER_STATUSES.has(status))
   const limit = params.limit ?? TXFLOW_DEFAULT_PAGE_LIMIT
   const offset = params.cursor === undefined ? 0 : Number(params.cursor)
-  const asset = params.marketId === undefined ? {} : { asset: params.marketId }
 
   const [open, history] = await Promise.all([
     wantsActive && params.cursor === undefined
-      ? readInfo<TxflowOrder[]>(
-          context,
-          'frontendOpenOrders',
-          params.address,
-          asset,
-          opts
-        )
+      ? readOpenOrderRows(context, params.address, params.marketId, opts)
       : Promise.resolve([]),
     wantsClosed
       ? readInfo<TxflowPage<TxflowHistoricalOrder>>(

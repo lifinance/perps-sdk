@@ -3,12 +3,8 @@ import type { Address, Order } from '@lifi/perps-types'
 import { PerpsErrorCode } from '@lifi/perps-types'
 import { TXFLOW_PROVIDER_KEY } from '../constants.js'
 import { marketRegistry, readInfo, type TxflowContext } from '../context.js'
-import type {
-  TxflowHistoricalOrder,
-  TxflowOrder,
-  TxflowPage,
-} from '../types/wire.js'
-import { mapOrderRow } from './getOrders.js'
+import type { TxflowHistoricalOrder, TxflowPage } from '../types/wire.js'
+import { mapOrderRow, readOpenOrderRows } from './getOrders.js'
 
 /** @public */
 export interface GetOrderParams {
@@ -33,13 +29,7 @@ export const getOrder = async (
   opts?: SDKRequestOptions
 ): Promise<Order> => {
   const [open, history] = await Promise.all([
-    readInfo<TxflowOrder[]>(
-      context,
-      'frontendOpenOrders',
-      params.address,
-      {},
-      opts
-    ),
+    readOpenOrderRows(context, params.address, undefined, opts),
     readInfo<TxflowPage<TxflowHistoricalOrder>>(
       context,
       'historicalOrders',

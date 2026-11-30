@@ -5,6 +5,7 @@ import {
   FillClassification,
   LiquidityRole,
   MarginMode,
+  OrderSide,
   OrderStatus,
   OrderType,
   PerpsErrorCode,
@@ -62,6 +63,9 @@ const recorded = (...reads: RecordedRead[]): Record<string, InfoRoute> =>
 const page = (data: unknown[], hasMore = false): InfoRoute => ({
   body: JSON.stringify({ success: true, code: 0, data: { data, hasMore } }),
 })
+
+const NONE: InfoRoute = { body: '{"success":true,"code":0,"data":[]}' }
+const NO_TRIGGER_ORDERS = { tpslOrders: NONE, triggerOrders: NONE }
 
 function setup() {
   const provider = txflowProvider({
@@ -203,7 +207,10 @@ describe('txflowProvider', () => {
   })
 
   it('merges open orders and order history', async () => {
-    stubFetch(recorded('frontendOpenOrders', 'historicalOrders'))
+    stubFetch({
+      ...recorded('frontendOpenOrders', 'historicalOrders'),
+      ...NO_TRIGGER_ORDERS,
+    })
 
     const { orders, pagination } = await setup().getOrders({
       address: RECORDED_ADDRESS,
@@ -239,7 +246,10 @@ describe('txflowProvider', () => {
   })
 
   it('reads only the open orders when asked for open statuses', async () => {
-    const bodies = stubFetch(recorded('frontendOpenOrders'))
+    const bodies = stubFetch({
+      ...recorded('frontendOpenOrders'),
+      ...NO_TRIGGER_ORDERS,
+    })
 
     const { orders } = await setup().getOrders({
       address: RECORDED_ADDRESS,
@@ -247,11 +257,66 @@ describe('txflowProvider', () => {
     })
 
     expect(orders.map((order) => order.orderId)).toEqual(['263801512878'])
-    expect(bodies.map((body) => body.type)).toEqual(['frontendOpenOrders'])
+    expect(bodies.map((body) => body.type)).toEqual([
+      'frontendOpenOrders',
+      'tpslOrders',
+      'triggerOrders',
+    ])
+  })
+
+  it('reads attached TP/SL, position TP/SL and stop orders as open trigger orders', async () => {
+    stubFetch({
+      frontendOpenOrders: { body: recordedBody('frontendOpenOrdersWithTpsl') },
+      ...recorded('tpslOrders', 'triggerOrders'),
+    })
+
+    const { orders } = await setup().getOrders({
+      address: RECORDED_ADDRESS,
+      statuses: [OrderStatus.OPEN],
+    })
+
+    const byId = new Map(orders.map((order) => [order.orderId, order]))
+    expect(orders).toHaveLength(9)
+    // Children of the limit order placed with `normalTpsl`.
+    expect(byId.get('263819262686')).toMatchObject({
+      type: OrderType.STOP_MARKET,
+      status: OrderStatus.OPEN,
+      side: OrderSide.SELL,
+      triggerPrice: '35815.7',
+      reduceOnly: true,
+      clientOrderId: 'fx-sl-1796038029245',
+    })
+    expect(byId.get('263819262687')).toMatchObject({
+      type: OrderType.TAKE_PROFIT_MARKET,
+      triggerPrice: '53723.6',
+    })
+    // The TP/SL pair on the whole position.
+    expect(byId.get('263819236635')).toMatchObject({
+      type: OrderType.STOP_MARKET,
+      triggerPrice: '41785.0',
+      originalSize: '0.0005',
+    })
+    expect(byId.get('263819236636')).toMatchObject({
+      type: OrderType.TAKE_PROFIT_MARKET,
+      triggerPrice: '77600.8',
+    })
+    // Standalone stops.
+    expect(byId.get('263820543038')).toMatchObject({
+      type: OrderType.STOP_LIMIT,
+      side: OrderSide.BUY,
+      triggerPrice: '74612.5',
+      limitPrice: '77597.0',
+    })
+    expect(byId.get('263820401028')).toMatchObject({
+      type: OrderType.STOP_MARKET,
+    })
   })
 
   it('finds one order in the history by its venue id', async () => {
-    stubFetch(recorded('frontendOpenOrders', 'historicalOrders'))
+    stubFetch({
+      ...recorded('frontendOpenOrders', 'historicalOrders'),
+      ...NO_TRIGGER_ORDERS,
+    })
 
     const order = await setup().getOrder({
       address: RECORDED_ADDRESS,
@@ -265,7 +330,10 @@ describe('txflowProvider', () => {
   })
 
   it('throws OrderNotFound for an unknown order id', async () => {
-    stubFetch(recorded('frontendOpenOrders', 'historicalOrders'))
+    stubFetch({
+      ...recorded('frontendOpenOrders', 'historicalOrders'),
+      ...NO_TRIGGER_ORDERS,
+    })
 
     await expect(
       setup().getOrder({ address: RECORDED_ADDRESS, id: '1' })

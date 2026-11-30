@@ -115,12 +115,50 @@ export interface TxflowOrder {
   isTrigger: boolean
   triggerPx: string
   isPositionTpsl: boolean
+  /** `Take Profit` or `Stop Loss` on a TP/SL child; absent on a standalone trigger order. */
+  triggerType?: string | null
+  /** TP/SL orders attached to this order (`normalTpsl` grouping). */
+  children?: TxflowOrder[]
   cloid?: string | null
   avgFillPrice?: string | null
   /** Open rows only. */
-  asset?: number
+  asset?: number | string
   /** History rows only. */
   instrumentId?: number
+}
+
+/** Standalone trigger (stop) order from `triggerOrders`. @public */
+export interface TxflowTriggerOrder {
+  oid: number
+  coin: string
+  asset: string
+  side: 'B' | 'A'
+  sz: string
+  limitPx: string
+  triggerPx: string
+  orderType: 'Market' | 'Limit'
+  reduceOnly: boolean
+  createTime: number
+  cloid?: string | null
+  triggerState: string
+}
+
+/** TP/SL pair on a whole position, from `tpslOrders`. An empty price means no leg. @public */
+export interface TxflowPositionTpsl {
+  coin: string
+  asset: string
+  side: 'B' | 'A'
+  quantity: string
+  slOid: string
+  tpOid: string
+  slTriggerPrice: string
+  tpTriggerPrice: string
+  slOrderPrice: string
+  tpOrderPrice: string
+  slOrderType: 'Market' | 'Limit'
+  tpOrderType: 'Market' | 'Limit'
+  reduceOnly: boolean
+  createTime: number
 }
 
 /** @public */

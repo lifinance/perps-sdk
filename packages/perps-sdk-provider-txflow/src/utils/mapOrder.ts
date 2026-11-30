@@ -32,6 +32,16 @@ const TRIGGER_TYPES: Readonly<Record<string, TriggerOrder['type']>> = {
   'Stop Limit': OrderType.STOP_LIMIT,
 }
 
+// A trigger row names its kind in `triggerType` and its execution in
+// `orderType`. A standalone stop carries no `triggerType`.
+const triggerOrderType = (row: TxflowOrder): TriggerOrder['type'] => {
+  const isMarket = row.orderType === 'Market'
+  if (row.triggerType === 'Take Profit') {
+    return isMarket ? OrderType.TAKE_PROFIT_MARKET : OrderType.TAKE_PROFIT_LIMIT
+  }
+  return isMarket ? OrderType.STOP_MARKET : OrderType.STOP_LIMIT
+}
+
 /**
  * Map a TxFlow order status. Open rows carry `Open`; history rows carry
  * lower-case statuses. An unknown `...canceled` or `...rejected` status maps by
@@ -45,6 +55,8 @@ export const mapOrderStatus = (
   const value = status.toLowerCase()
   switch (value) {
     case 'open':
+    case 'pending':
+    case 'untriggered':
       return { status: OrderStatus.OPEN }
     case 'filled':
       return { status: OrderStatus.FILLED }
@@ -119,7 +131,9 @@ export function mapOrder(
     updatedAt: timestampToIsoString(updatedAt),
   }
 
-  const triggerType = TRIGGER_TYPES[row.orderType]
+  const triggerType = row.isTrigger
+    ? triggerOrderType(row)
+    : TRIGGER_TYPES[row.orderType]
   if (triggerType !== undefined) {
     const isLimit =
       triggerType === OrderType.TAKE_PROFIT_LIMIT ||

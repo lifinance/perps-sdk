@@ -1,0 +1,26 @@
+{
+  "success": true,
+  "code": 0,
+  "data": [
+    {
+      "coin": "BTC-USDC",
+      "asset": "1",
+      "side": "A",
+      "slOrderPrice": "",
+      "tpOrderPrice": "",
+      "quantity": "0.0005",
+      "slOid": "263819236635",
+      "tpOid": "263819236636",
+      "slTriggerPrice": "41785.0",
+      "tpTriggerPrice": "77600.8",
+      "slOrderType": "Market",
+      "tpOrderType": "Market",
+      "positionMode": "OneWay",
+      "marginMode": "Cross",
+      "leverage": 10,
+      "reduceOnly": true,
+      "createTime": 1796038027755,
+      "cloid": "fx-sl-1796038027627"
+    }
+  ]
+}
