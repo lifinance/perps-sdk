@@ -8,6 +8,7 @@
     "@lifi/perps-sdk": "workspace:*",
     "@lifi/perps-sdk-provider-hyperliquid": "workspace:*",
     "@lifi/perps-sdk-provider-lighter": "workspace:*",
+    "@lifi/perps-sdk-provider-ondo": "workspace:*",
     "@lifi/sdk": "4.12.1",
     "@lifi/sdk-provider-ethereum": "4.2.12",
     "viem": "2.58.7"

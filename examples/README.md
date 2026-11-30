@@ -6,7 +6,7 @@ Use the sample values in the `settings` block as a reference. Adapt the market I
 
 The SDK supports mainnet only for all providers. Hyperliquid offers a testnet, but the SDK does not support it. The wallet examples submit real actions when you supply a key and execute them.
 
-The agent and API key examples use `LocalJSONFileAdapter` from `@lifi/perps-sdk/node`. It stores the credentials in an ignored plaintext JSON file. Use protected credential storage in production.
+The agent, API key, and session examples use `LocalJSONFileAdapter` from `@lifi/perps-sdk/node`. It stores the credentials in an ignored plaintext JSON file. Use protected credential storage in production.
 
 ## Hyperliquid
 
@@ -99,3 +99,39 @@ The account examples use the API key from Lighter RH onboarding. This folder has
 | [Isolated margin](./lighter-rh/11-isolated-margin.ts) | Add margin to an existing isolated position. |
 | [Asset transfer](./lighter-rh/12-send-asset.ts) | Transfer USDG between perps and spot on a simple trading account. |
 | [Error management and troubleshooting](./lighter-rh/13-error-management-troubleshooting.ts) | Read a `PerpsError` code from an account read. Use the [Lighter recovery table](#common-lighter-failures) with the Lighter RH setup and USDG collateral. |
+
+## Ondo
+
+A SIWE login opens the Ondo account, so the onboarding example completes setup before the first deposit. The examples use the production Ondo API.
+
+The Ondo provider keeps no session in memory. Each Ondo example that reads the account or sends an action reads the session and the trading key from the storage file. The trading key signs the orders. Thus, only the onboarding, deposit, and withdrawal examples sign with the wallet. The other Ondo account examples read `PRIVATE_KEY` only for the wallet address.
+
+| Example | What it shows |
+| --- | --- |
+| [Market data](./ondo/01-market-data.ts) | Read providers, markets, an order book, candles, funding history, and a quote. |
+| [Market stream](./ondo/02-market-stream.ts) | Subscribe to market context, order books, trades, and candles. |
+| [Onboarding](./ondo/03-onboarding.ts) | Accept terms, sign in with SIWE, and complete provider setup. Then deposit Arbitrum USDC through LI.FI to the Ondo deposit address. |
+| [Deposit](./ondo/04-deposit.ts) | Use the destination from `getDepositFlow` to deposit Arbitrum USDC to an existing account through LI.FI. The wallet needs ETH for gas. |
+| [Account data](./ondo/05-account-data.ts) | Read account state, positions, orders, fills, activity, portfolio history, and market settings. The reads need the session from onboarding. |
+| [Limit order](./ondo/06-limit-order.ts) | Place a post-only order, then read and cancel it. Ondo has no order modification. Use a buy price below the best ask. |
+| [Position lifecycle](./ondo/07-position-lifecycle.ts) | Open a cross-margin position with leverage and `MARKET` take-profit and stop-loss orders. Close it with a reduce-only order. Start with no position in that market. |
+| [TWAP order](./ondo/08-twap-order.ts) | Place and cancel a TWAP order. The duration must be from 300 to 86400 seconds. The venue can fill a slice before the cancel. |
+| [Account stream](./ondo/09-account-stream.ts) | Subscribe to orders, fills, positions, and the account summary. |
+| [Withdrawal](./ondo/10-withdraw.ts) | Add the wallet to the Ondo withdrawal address book when `getWithdrawFlow` requires it. Then withdraw USDC to the wallet on Ethereum. |
+| [Error management and troubleshooting](./ondo/14-error-management-troubleshooting.ts) | Read the `SetupRequired` and `Unauthorized` codes that a read throws without a valid session. |
+
+Ondo has no `11-isolated-margin.ts` and no `12-send-asset.ts` example, because the venue has no isolated margin and no `sendAsset`. Ondo also has no `13-revoke-agent.ts` example, because no Ondo setup step has a revoke action.
+
+### Common Ondo failures
+
+| Failure | What to do |
+| --- | --- |
+| `TermsNotAccepted` | Accept the current terms in the onboarding flow. |
+| `SetupRequired` from a read | The storage file has no session for the address. Complete the SIWE login in the onboarding flow. |
+| `Unauthorized` from a read | Ondo rejected the stored session, and the SDK removed it. Complete the SIWE login again. |
+| `getWithdrawFlow` returns `setupRequired` | Run each action in `flow.setup` with `perps.execute`. `ADD_WITHDRAWAL_ADDRESS` is not a setup step, so `executeProviderSetupAction` rejects it. |
+| `ValidationError` for an order | Check the market ID and the venue price and size increments. Ondo accepts only cross margin and `MARKET` take-profit and stop-loss orders. |
+| `InsufficientMargin` | Check the amount available to trade. Reduce the trade size or add funds. |
+| Withdrawal amount exceeds the available balance | Ondo charges the fee in addition to the amount. Use the `max` from `getWithdrawableBalances`. |
+
+For rate limits, write results, and stream failures, use the rows in the Hyperliquid table.

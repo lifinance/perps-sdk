@@ -1,5 +1,13 @@
 # @lifi/perps-sdk-provider-ondo
 
+## 40.0.0
+
+### Patch Changes
+
+- Updated dependencies [[`f8bcdf3`](https://github.com/lifinance/perps-sdk/commit/f8bcdf39ac656a40ae9fc645c29128e5c21f3b00), [`998b33c`](https://github.com/lifinance/perps-sdk/commit/998b33cb446a304176db9c23e50962e59aacc65f)]:
+  - @lifi/perps-types@31.0.0
+  - @lifi/perps-sdk@37.0.0
+
 ## 39.2.1
 
 ### Patch Changes
