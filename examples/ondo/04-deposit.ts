@@ -38,8 +38,8 @@ const flow = await perps.getDepositFlow({
   provider: settings.provider,
   address: account.address,
 })
-if (flow?.kind !== 'lifiSwap') {
-  throw new Error('Expected a LI.FI deposit route. See 03-onboarding.ts.')
+if (flow?.kind !== 'lifiSwap' || !flow.toAddress) {
+  throw new Error('No Ondo deposit address. Complete onboarding first.')
 }
 
 const lifi = createClient({
@@ -54,7 +54,7 @@ const quote = await getQuote(lifi, {
   fromAddress: account.address,
   toChain: flow.destination.chainId,
   toToken: flow.destination.address,
-  toAddress: flow.toAddress ?? account.address,
+  toAddress: flow.toAddress,
 })
 console.log(
   'Deposit route:',

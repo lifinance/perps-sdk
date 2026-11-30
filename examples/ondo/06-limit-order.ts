@@ -43,6 +43,8 @@ if (!orderId) {
   throw new Error('No order ID returned.', { cause: placed.results })
 }
 
-console.log(await perps.getOrder({ ...request, id: orderId }))
-
-console.log(await perps.cancelOrders({ ...request, ids: [orderId] }))
+try {
+  console.log(await perps.getOrder({ ...request, id: orderId }))
+} finally {
+  console.log(await perps.cancelOrders({ ...request, ids: [orderId] }))
+}

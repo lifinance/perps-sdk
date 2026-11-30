@@ -109,6 +109,7 @@ Ondo has no `11-isolated-margin.ts` and no `12-send-asset.ts` example, because t
 | `Unauthorized` from a read | Ondo rejected the stored session, and the SDK removed it. Complete the SIWE login again. |
 | `getWithdrawFlow` returns `setupRequired` | Run each action in `flow.setup` with `perps.execute`. `ADD_WITHDRAWAL_ADDRESS` is not a setup step, so `executeProviderSetupAction` rejects it. |
 | `ValidationError` for an order | Check the market ID and the venue price and size increments. Ondo accepts only cross margin and `MARKET` take-profit and stop-loss orders. |
-| `InsufficientMargin` or `InsufficientBalance` | Check the amount available to trade or withdraw. Ondo charges the withdrawal fee in addition to the amount. |
+| `InsufficientMargin` | Check the amount available to trade. Reduce the trade size or add funds. |
+| Withdrawal amount exceeds the available balance | Ondo charges the fee in addition to the amount. Use the `max` from `getWithdrawableBalances`. |
 
 For rate limits, write results, and stream failures, use the rows in the Hyperliquid table.

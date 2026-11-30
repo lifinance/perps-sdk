@@ -54,7 +54,7 @@ let setup = await perps.checkSetup(request)
 while (!setup.isReady) {
   const [step] = setup.setup
   if (!step) {
-    break
+    throw new Error('Setup is not ready. Check the account before you retry.')
   }
 
   const { results } = await perps.executeProviderSetupAction({
@@ -66,12 +66,18 @@ while (!setup.isReady) {
     throw new Error(`Setup action failed: ${step.action}`, { cause: results })
   }
   setup = await perps.checkSetup(request)
+  if (
+    !setup.isReady &&
+    setup.setup.some(({ action }) => action === step.action)
+  ) {
+    throw new Error(`${step.action} is still pending. Check the account.`)
+  }
 }
-console.log('Ready to trade:', setup.isReady)
+console.log('Ready to trade.')
 
 const flow = await perps.getDepositFlow(request)
-if (flow?.kind !== 'lifiSwap') {
-  throw new Error('Expected a LI.FI deposit route.')
+if (flow?.kind !== 'lifiSwap' || !flow.toAddress) {
+  throw new Error('Expected a LI.FI route to the Ondo deposit address.')
 }
 
 const lifi = createClient({
@@ -86,7 +92,7 @@ const quote = await getQuote(lifi, {
   fromAddress: account.address,
   toChain: flow.destination.chainId,
   toToken: flow.destination.address,
-  toAddress: flow.toAddress ?? account.address,
+  toAddress: flow.toAddress,
 })
 console.log(
   'Deposit route:',
