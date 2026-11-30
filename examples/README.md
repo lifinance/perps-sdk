@@ -77,3 +77,25 @@ The account, trading, withdrawal, and transfer examples use the API key that the
 | A write returns `Failed` | Read `result.errorCode` and `result.error`. Correct the cause before you send the action again. |
 | A write returns `Indeterminate`, or throws after submission | Read the account state before you retry. If a `PerpsExecutionError` contains known results, check `error.response.results`. |
 | A stream fails | Catch initial `subscribe` errors. Pass `onError` for errors after registration. After an `Unauthorized` stream error, subscribe again to use a new read token. |
+
+## Lighter RH
+
+Use `lighterRhProvider()` for the `lighter-rh` deployment. The WebSocket examples use the Robinhood deployment's REST endpoint. The wallet needs USDG and ETH on Robinhood Chain for deposits, including the first deposit.
+
+The account examples use the API key from Lighter RH onboarding. This folder has its own credential file. Do not reuse the Lighter credential file.
+
+| Example | What it shows |
+| --- | --- |
+| [Market data](./lighter-rh/01-market-data.ts) | Read providers, markets, an order book, candles, funding history, and a quote. |
+| [Market stream](./lighter-rh/02-market-stream.ts) | Subscribe to market context, order books, trades, and candles. |
+| [Onboarding](./lighter-rh/03-onboarding.ts) | Accept terms, make the first USDG deposit, and complete provider setup. |
+| [Deposit](./lighter-rh/04-deposit.ts) | Use `getDepositFlow` and `perps.execute` to deposit USDG on Robinhood Chain. |
+| [Account data](./lighter-rh/05-account-data.ts) | Read account state, positions, orders, fills, activity, portfolio history, and market settings. |
+| [Limit order](./lighter-rh/06-limit-order.ts) | Place a post-only order, read it by its placement reference, then modify and cancel it with its market ID. |
+| [Position lifecycle](./lighter-rh/07-position-lifecycle.ts) | Open an isolated position with leverage and take-profit and stop-loss orders. Close it with a reduce-only order. |
+| [TWAP order](./lighter-rh/08-twap-order.ts) | Place and cancel a TWAP order. The venue can fill a slice before the cancel. |
+| [Account stream](./lighter-rh/09-account-stream.ts) | Subscribe to orders, fills, positions, and the account summary. |
+| [Withdrawal](./lighter-rh/10-withdraw.ts) | Read the available withdrawal types and withdraw USDG. Select a type the venue offers. |
+| [Isolated margin](./lighter-rh/11-isolated-margin.ts) | Add margin to an existing isolated position. |
+| [Asset transfer](./lighter-rh/12-send-asset.ts) | Transfer USDG between perps and spot on a simple trading account. |
+| [Error management and troubleshooting](./lighter-rh/13-error-management-troubleshooting.ts) | Read a `PerpsError` code from an account read. Use the [Lighter recovery table](#common-lighter-failures) with the Lighter RH setup and USDG collateral. |
