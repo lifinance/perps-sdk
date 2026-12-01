@@ -3,6 +3,7 @@ import {
   PerpsError,
   PerpsExecutionError,
   type SignActionProgress,
+  unconfirmedIndeterminateErrorText,
 } from '@lifi/perps-sdk'
 import type {
   EvmTxActionStep,
@@ -20,7 +21,6 @@ import { type Address, type Chain, createWalletClient, custom } from 'viem'
 import { privateKeyToAccount } from 'viem/accounts'
 import { arbitrum, base, mainnet } from 'viem/chains'
 import { describe, expect, it, type Mock, vi } from 'vitest'
-import { unconfirmedIndeterminateErrorText } from '../copy.js'
 import { type ApiParams, LighterApiClient } from '../utils/apiClient.js'
 import { LighterKeyStore } from './LighterKeyStore.js'
 import type { LighterSigner } from './LighterSigner.js'
