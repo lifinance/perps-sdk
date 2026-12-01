@@ -1,9 +1,13 @@
-import { PerpsError, type SDKRequestOptions } from '@lifi/perps-sdk'
+import type { SDKRequestOptions } from '@lifi/perps-sdk'
 import type { Address, Order } from '@lifi/perps-types'
 import { PerpsErrorCode } from '@lifi/perps-types'
-import { TXFLOW_PROVIDER_KEY } from '../constants.js'
 import { marketRegistry, readInfo, type TxflowContext } from '../context.js'
-import type { TxflowHistoricalOrder, TxflowPage } from '../types/wire.js'
+import {
+  type TxflowHistoricalOrder,
+  TxflowOrderStatus,
+  type TxflowPage,
+} from '../types/wire.js'
+import { buildTxflowError } from '../utils/txflowError.js'
 import { mapOrderRow, readOpenOrderRows } from './getOrders.js'
 
 /** @public */
@@ -45,7 +49,7 @@ export const getOrder = async (
   )
   const [order] =
     openRow !== undefined
-      ? mapOrderRow(context, openRow, 'open')
+      ? mapOrderRow(context, openRow, TxflowOrderStatus.OPEN)
       : historyRow !== undefined
         ? mapOrderRow(
             context,
@@ -55,12 +59,10 @@ export const getOrder = async (
           )
         : []
   if (order === undefined) {
-    const error = new PerpsError(
+    throw buildTxflowError(
       PerpsErrorCode.OrderNotFound,
       `TxFlow order ${params.id} not found`
     )
-    error.tool = TXFLOW_PROVIDER_KEY
-    throw error
   }
   return order
 }

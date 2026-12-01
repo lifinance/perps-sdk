@@ -13,15 +13,19 @@ import type {
 } from '@lifi/perps-types'
 import { TXFLOW_DEFAULT_PAGE_LIMIT, TXFLOW_PROVIDER_KEY } from '../constants.js'
 import { marketRegistry, readInfo, type TxflowContext } from '../context.js'
-import type {
-  TxflowHistoricalOrder,
-  TxflowOrder,
-  TxflowPage,
-  TxflowPositionTpsl,
-  TxflowTriggerOrder,
+import {
+  type TxflowHistoricalOrder,
+  type TxflowOrder,
+  TxflowOrderStatus,
+  type TxflowPage,
+  type TxflowPositionTpsl,
+  TxflowTimeInForce,
+  type TxflowTriggerOrder,
+  TxflowTriggerType,
 } from '../types/wire.js'
 import { mapOrder } from '../utils/mapOrder.js'
 import { marketByInstrument } from '../utils/markets.js'
+import { parseOffsetCursor } from '../utils/paging.js'
 
 /** @public */
 export interface GetOrdersParams {
@@ -45,7 +49,7 @@ const fromTriggerOrder = (row: TxflowTriggerOrder): TxflowOrder => ({
   oid: row.oid,
   timestamp: row.createTime,
   orderType: row.orderType,
-  tif: 'NONE',
+  tif: TxflowTimeInForce.NONE,
   reduceOnly: row.reduceOnly,
   isTrigger: true,
   triggerPx: row.triggerPx,
@@ -56,10 +60,10 @@ const fromTriggerOrder = (row: TxflowTriggerOrder): TxflowOrder => ({
 const fromPositionTpsl = (pair: TxflowPositionTpsl): TxflowOrder[] => {
   const leg = (
     oid: string,
-    triggerType: string,
+    triggerType: TxflowTriggerType,
     triggerPx: string,
     limitPx: string,
-    orderType: string
+    orderType: TxflowPositionTpsl['slOrderType']
   ): TxflowOrder[] =>
     triggerPx === ''
       ? []
@@ -71,10 +75,10 @@ const fromPositionTpsl = (pair: TxflowPositionTpsl): TxflowOrder[] => {
             limitPx,
             sz: pair.quantity,
             origSz: pair.quantity,
-            oid: Number(oid),
+            oid,
             timestamp: pair.createTime,
             orderType,
-            tif: 'NONE',
+            tif: TxflowTimeInForce.NONE,
             reduceOnly: pair.reduceOnly,
             isTrigger: true,
             triggerType,
@@ -85,14 +89,14 @@ const fromPositionTpsl = (pair: TxflowPositionTpsl): TxflowOrder[] => {
   return [
     ...leg(
       pair.slOid,
-      'Stop Loss',
+      TxflowTriggerType.STOP_LOSS,
       pair.slTriggerPrice,
       pair.slOrderPrice,
       pair.slOrderType
     ),
     ...leg(
       pair.tpOid,
-      'Take Profit',
+      TxflowTriggerType.TAKE_PROFIT,
       pair.tpTriggerPrice,
       pair.tpOrderPrice,
       pair.tpOrderType
@@ -184,7 +188,7 @@ export const getOrders = async (
     statuses === undefined ||
     [...statuses].some((status) => !ACTIVE_ORDER_STATUSES.has(status))
   const limit = params.limit ?? TXFLOW_DEFAULT_PAGE_LIMIT
-  const offset = params.cursor === undefined ? 0 : Number(params.cursor)
+  const offset = parseOffsetCursor(params.cursor)
 
   const [open, history] = await Promise.all([
     wantsActive && params.cursor === undefined
@@ -207,10 +211,10 @@ export const getOrders = async (
   ])
 
   const orders = [
-    ...open.flatMap((row) => mapOrderRow(context, row, 'open')),
+    ...open.flatMap((row) => mapOrderRow(context, row, TxflowOrderStatus.OPEN)),
     ...history.data
       // An open order shows in both reads; the open read is the current one.
-      .filter((row) => row.status !== 'open')
+      .filter((row) => row.status.toLowerCase() !== TxflowOrderStatus.OPEN)
       .flatMap((row) =>
         mapOrderRow(context, row.order, row.status, row.statusTimestamp)
       ),

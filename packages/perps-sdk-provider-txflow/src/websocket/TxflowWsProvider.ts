@@ -10,7 +10,6 @@ import {
   type QuoteListener,
   ReconnectingWebSocket,
   resolveSubscribeQuote,
-  subtractDecimalString,
   toMarketDisplay,
   WsProviderBase,
   type WsProviderFactory,
@@ -25,6 +24,7 @@ import {
   PerpsErrorCode,
   type Subscription,
 } from '@lifi/perps-types'
+import { calculateUnrealizedPnl } from '../accountSummary.js'
 import {
   DEFAULT_TXFLOW_WS_URL,
   TXFLOW_FEE_TIER_FALLBACK,
@@ -33,11 +33,13 @@ import {
 import type { TxflowContext } from '../context.js'
 import { mapAvailableToTrade } from '../services/getAvailableToTrade.js'
 import { mapPositions } from '../services/getPositions.js'
-import type {
-  TxflowActiveAssetData,
-  TxflowClearinghouseState,
-  TxflowOrder,
-  TxflowOrderDetails,
+import {
+  type TxflowActiveAssetData,
+  type TxflowClearinghouseStateFrame,
+  type TxflowOrder,
+  type TxflowOrderDetails,
+  TxflowOrderType,
+  TxflowSide,
 } from '../types/wire.js'
 import { infoRequest, txflowInfoOptions } from '../utils/infoClient.js'
 import { mapOrder, mapOrderStatus } from '../utils/mapOrder.js'
@@ -73,7 +75,7 @@ interface BookFrame {
 
 interface TradeFrame {
   instrumentId: number
-  side: 'B' | 'A'
+  side: TxflowSide
   px: string
   sz: string
   time: number
@@ -140,6 +142,8 @@ export class TxflowWsProvider extends WsProviderBase<SubState> {
     )
     this.client = client
     this.registry = client && getMarketRegistry(client, providerKey)
+    // `wss://host/ws` serves `/info` at `https://host`: swap the scheme and
+    // drop the `/ws` path.
     this.apiUrl =
       options.apiUrl ??
       wsUrl.replace(/^ws(s?):\/\//, 'http$1://').replace(/\/ws\/?$/, '')
@@ -293,14 +297,10 @@ export class TxflowWsProvider extends WsProviderBase<SubState> {
         this.handleOrderUpdates(data as OrderUpdateFrame[])
         return
       case 'clearinghouseState':
-        this.handleClearinghouseState(
-          data as TxflowClearinghouseState & { user: string }
-        )
+        this.handleClearinghouseState(data as TxflowClearinghouseStateFrame)
         return
       case 'activeAssetData':
-        this.handleActiveAssetData(
-          data as TxflowActiveAssetData & { user: string }
-        )
+        this.handleActiveAssetData(data as TxflowActiveAssetData)
         return
     }
   }
@@ -361,7 +361,7 @@ export class TxflowWsProvider extends WsProviderBase<SubState> {
           price: trade.px,
           size: trade.sz,
           timestamp: trade.time,
-          side: trade.side === 'B' ? 'buy' : 'sell',
+          side: trade.side === TxflowSide.BUY ? 'buy' : 'sell',
           id: String(trade.tid),
         })),
       })
@@ -387,15 +387,16 @@ export class TxflowWsProvider extends WsProviderBase<SubState> {
   private async readTimesInForce(
     user: string,
     updates: OrderUpdateFrame[]
-  ): Promise<Map<number, string>> {
+  ): Promise<Map<string, string>> {
     const client = this.client
     const oids = updates
       .filter(
         (update) =>
-          !update.order.isTrigger && update.order.orderType === 'Limit'
+          !update.order.isTrigger &&
+          update.order.orderType === TxflowOrderType.LIMIT
       )
-      .map((update) => update.order.oid)
-    const timesInForce = new Map<number, string>()
+      .map((update) => String(update.order.oid))
+    const timesInForce = new Map<string, string>()
     if (oids.length === 0 || client === undefined) {
       return timesInForce
     }
@@ -409,7 +410,7 @@ export class TxflowWsProvider extends WsProviderBase<SubState> {
         )
     )
     for (const row of open ?? []) {
-      timesInForce.set(row.oid, row.tif)
+      timesInForce.set(String(row.oid), row.tif)
     }
     await Promise.all(
       oids
@@ -435,7 +436,7 @@ export class TxflowWsProvider extends WsProviderBase<SubState> {
   private emitOrderUpdates(
     address: string,
     updates: OrderUpdateFrame[],
-    timesInForce: Map<number, string>
+    timesInForce: Map<string, string>
   ): void {
     const orders: Order[] = []
     const terminated: string[] = []
@@ -449,10 +450,10 @@ export class TxflowWsProvider extends WsProviderBase<SubState> {
         if (update.order.isTrigger && update.order.triggerPx === undefined) {
           continue
         }
-        const tif = timesInForce.get(update.order.oid)
+        const tif = timesInForce.get(id)
         if (
           !update.order.isTrigger &&
-          update.order.orderType === 'Limit' &&
+          update.order.orderType === TxflowOrderType.LIMIT &&
           tif === undefined
         ) {
           wsLog.droppedRow(this.providerKey, 'order', `${id}: no time in force`)
@@ -488,9 +489,7 @@ export class TxflowWsProvider extends WsProviderBase<SubState> {
     })
   }
 
-  private handleClearinghouseState(
-    state: TxflowClearinghouseState & { user: string }
-  ): void {
+  private handleClearinghouseState(state: TxflowClearinghouseStateFrame): void {
     const context = this.context()
     if (context === undefined) {
       return
@@ -507,17 +506,12 @@ export class TxflowWsProvider extends WsProviderBase<SubState> {
         portfolioValue: summary.accountValue,
         availableMargin: state.availableToTrade,
         marginUsed: summary.totalMarginUsed,
-        unrealizedPnl: subtractDecimalString(
-          summary.accountValue,
-          summary.totalRawUsd
-        ),
+        unrealizedPnl: calculateUnrealizedPnl(summary),
       },
     })
   }
 
-  private handleActiveAssetData(
-    data: TxflowActiveAssetData & { user: string }
-  ): void {
+  private handleActiveAssetData(data: TxflowActiveAssetData): void {
     const market = this.registry?.get(data.coin)
     const available =
       market === undefined ? undefined : mapAvailableToTrade(data, market)

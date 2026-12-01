@@ -2,7 +2,6 @@ import {
   calculateTransferable,
   isDecimalStringGreaterThan,
   type SDKRequestOptions,
-  subtractDecimalString,
 } from '@lifi/perps-sdk'
 import type {
   AccountResponse,
@@ -11,14 +10,16 @@ import type {
   TxflowAccountConfig,
 } from '@lifi/perps-types'
 import { getAddress } from 'viem'
+import { calculateUnrealizedPnl } from '../accountSummary.js'
 import { TXFLOW_FEE_TIER_FALLBACK, TXFLOW_PROVIDER_KEY } from '../constants.js'
 import { marketRegistry, readInfo, type TxflowContext } from '../context.js'
-import type {
-  TxflowAccountAccessStatus,
-  TxflowApprovedAgents,
-  TxflowApprovedBuilders,
-  TxflowClearinghouseState,
-  TxflowUserFees,
+import {
+  type TxflowAccountAccessStatus,
+  type TxflowApprovedAgents,
+  type TxflowApprovedBuilders,
+  TxflowBuilderApprovalStatus,
+  type TxflowClearinghouseState,
+  type TxflowUserFees,
 } from '../types/wire.js'
 import { requireCollateralAsset } from '../utils/markets.js'
 import { mapPositions } from './getPositions.js'
@@ -29,13 +30,15 @@ export interface GetAccountParams {
 }
 
 // TxFlow publishes fee rates per instrument; every perps market shares the
-// account's VIP tier, so any listed market gives the account rates.
+// account's VIP tier, so any live market gives the account rates.
 const readFeeTier = async (
   context: TxflowContext,
   address: Address,
   opts?: SDKRequestOptions
 ): Promise<FeeTier> => {
-  const asset = marketRegistry(context).markets[0]?.id
+  const asset = marketRegistry(context).markets.find(
+    (market) => market.isDelisted !== true
+  )?.id
   if (asset === undefined) {
     return TXFLOW_FEE_TIER_FALLBACK
   }
@@ -97,6 +100,7 @@ export const getAccount = async (
   const feeTier = await readFeeTier(context, address, opts)
 
   const units = state.marginSummary.totalRawUsd
+  const unrealizedPnl = calculateUnrealizedPnl(state.marginSummary)
   const hasBalance = isDecimalStringGreaterThan(
     state.marginSummary.accountValue,
     '0'
@@ -106,10 +110,12 @@ export const getAccount = async (
     tradingAccess: access.allowExchange,
     agents: agents.agents.map((agent) => ({
       address: getAddress(agent.agentAddress),
-      name: agent.agentName ?? '',
+      name: agent.agentName,
     })),
     builderApprovals: builders.approvals
-      .filter((approval) => approval.status === 'ACTIVE')
+      .filter(
+        (approval) => approval.status === TxflowBuilderApprovalStatus.ACTIVE
+      )
       .map((approval) => ({
         builder: getAddress(approval.builder),
         maxFeeRate: approval.maxFeeRate,
@@ -124,6 +130,7 @@ export const getAccount = async (
             withdrawable: state.withdrawable,
             availableToTrade: state.availableToTrade,
             crossMaintenanceMarginUsed: state.crossMaintenanceMarginUsed,
+            unrealizedPnl,
           },
         }
       : {}),
@@ -147,10 +154,7 @@ export const getAccount = async (
       : [],
     positions,
     marginUsed: state.marginSummary.totalMarginUsed,
-    unrealizedPnl: subtractDecimalString(
-      state.marginSummary.accountValue,
-      units
-    ),
+    unrealizedPnl,
     feeTier,
     config,
   }

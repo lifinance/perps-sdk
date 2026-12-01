@@ -14,6 +14,7 @@ import {
   type SetupAction,
   SigningMethod,
   TimeInForce,
+  UserActionStatus,
 } from '@lifi/perps-types'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
@@ -134,6 +135,7 @@ describe('txflowProvider', () => {
         withdrawable: '989.653423',
         availableToTrade: '989.653423',
         crossMaintenanceMarginUsed: '0.209013',
+        unrealizedPnl: '-0.006075',
       },
     })
     expect(account.positions).toEqual([
@@ -148,6 +150,33 @@ describe('txflowProvider', () => {
       }),
     ])
     expect(account.positions[0]?.market.id).toBe('1')
+  })
+
+  it('reads the collateral asset from the backend once', async () => {
+    stubFetch(
+      recorded(
+        'clearinghouseState',
+        'accountAccessStatus',
+        'approvedAgents',
+        'approvedBuilders',
+        'userFees'
+      )
+    )
+    const provider = txflowProvider({
+      apiUrl: TXFLOW_TESTNET_API_URL,
+      storage: createMemoryStorage(),
+    })
+    provider.bind({ config: { apiUrl: BACKEND } } as PerpsSDKClient)
+
+    await provider.getAccount({ address: RECORDED_ADDRESS })
+    await provider.getAccount({ address: RECORDED_ADDRESS })
+
+    const providerReads = vi
+      .mocked(fetch)
+      .mock.calls.filter(([input]) =>
+        String(input).startsWith(`${BACKEND}/providers`)
+      )
+    expect(providerReads).toHaveLength(1)
   })
 
   it('summarizes the account from the venue balance', async () => {
@@ -329,6 +358,72 @@ describe('txflowProvider', () => {
     })
   })
 
+  it.each([
+    ['9007199254740991', 9007199254740991],
+    ['0', 0],
+  ])('reads orders from the page cursor %s', async (cursor, offset) => {
+    const bodies = stubFetch({ historicalOrders: page([]) })
+
+    await setup().getOrders({
+      address: RECORDED_ADDRESS,
+      statuses: [OrderStatus.FILLED],
+      cursor,
+    })
+
+    expect(bodies[0]?.offset).toBe(offset)
+  })
+
+  it.each([
+    '9007199254740992',
+    '-1',
+    '1.5',
+    'abc',
+  ])('refuses the page cursor %s', async (cursor) => {
+    stubFetch({})
+
+    await expect(
+      setup().getFills({ address: RECORDED_ADDRESS, cursor })
+    ).rejects.toMatchObject({ code: PerpsErrorCode.ValidationError })
+  })
+
+  it('keeps a position TP/SL leg id up to 2^53 - 1 and drops a larger one', async () => {
+    const leg = {
+      coin: 'BTC-USDC',
+      asset: '1',
+      side: 'A',
+      quantity: '0.0005',
+      slTriggerPrice: '',
+      slOrderPrice: '',
+      slOrderType: 'Market',
+      tpTriggerPrice: '77600.8',
+      tpOrderPrice: '',
+      tpOrderType: 'Market',
+      reduceOnly: true,
+      createTime: 1796035826035,
+    }
+    stubFetch({
+      frontendOpenOrders: NONE,
+      triggerOrders: NONE,
+      tpslOrders: {
+        body: JSON.stringify({
+          success: true,
+          code: 0,
+          data: [
+            { ...leg, slOid: '', tpOid: '9007199254740991' },
+            { ...leg, slOid: '', tpOid: '9007199254740992' },
+          ],
+        }),
+      },
+    })
+
+    const { orders } = await setup().getOrders({
+      address: RECORDED_ADDRESS,
+      statuses: [OrderStatus.OPEN],
+    })
+
+    expect(orders.map((order) => order.orderId)).toEqual(['9007199254740991'])
+  })
+
   it('throws OrderNotFound for an unknown order id', async () => {
     stubFetch({
       ...recorded('frontendOpenOrders', 'historicalOrders'),
@@ -433,6 +528,21 @@ describe('txflowProvider', () => {
     ])
   })
 
+  it('deposits on Arbitrum Sepolia on testnet', async () => {
+    const provider = txflowProvider({
+      network: 'testnet',
+      storage: createMemoryStorage(),
+    })
+
+    await expect(
+      provider.getDepositFlow?.({ address: RECORDED_ADDRESS })
+    ).resolves.toMatchObject({
+      chainId: 421614,
+      collateral: { chainId: 421614 },
+      gasAsset: { chainId: 421614 },
+    })
+  })
+
   it('deposits through the Bridge2 pipeline on Arbitrum', async () => {
     await expect(
       setup().getDepositFlow?.({ address: RECORDED_ADDRESS })
@@ -466,6 +576,44 @@ describe('txflowProvider', () => {
     ).resolves.toEqual({ signerAddress: agentAddress })
   })
 
+  it('revokes the stored agent by its label and then removes it', async () => {
+    const provider = setup()
+    const agent = await provider.importAgent(
+      RECORDED_ADDRESS,
+      '0x59c6995e998f97a5a0044966f0945389dc9e86dae88c7a8412f4603b6b78690d'
+    )
+
+    await expect(
+      provider.resolveActionRequest?.(
+        ActionType.REVOKE_SESSION_AGENT,
+        RECORDED_ADDRESS,
+        PerpsSigner.USER
+      )
+    ).resolves.toEqual({
+      params: {
+        agentAddress: agent.address,
+        agentName: agentNameFor(agent.address),
+      },
+    })
+    await provider.onExecuteResults?.(RECORDED_ADDRESS, [
+      {
+        action: ActionType.REVOKE_SESSION_AGENT,
+        status: UserActionStatus.Accepted,
+      },
+    ])
+    await expect(provider.hasAgent(RECORDED_ADDRESS)).resolves.toBe(false)
+  })
+
+  it('refuses a session agent revoke without a stored agent', async () => {
+    await expect(
+      setup().resolveActionRequest?.(
+        ActionType.REVOKE_SESSION_AGENT,
+        RECORDED_ADDRESS,
+        PerpsSigner.USER
+      )
+    ).rejects.toThrow(/Nothing to revoke/)
+  })
+
   it('projects the setup steps without values and refuses other types', () => {
     const provider = setup()
     const step = (type: ActionType): SetupAction =>
@@ -488,11 +636,13 @@ describe('txflowProvider', () => {
       provider.projectConfig(config, [
         step(ActionType.APPROVE_BUILDER_FEE),
         step(ActionType.APPROVE_AGENT),
+        step(ActionType.REVOKE_AGENT),
         step(ActionType.SET_REFERRAL),
       ])
     ).toEqual([
       { type: ActionType.APPROVE_BUILDER_FEE, values: [] },
       { type: ActionType.APPROVE_AGENT, values: [] },
+      { type: ActionType.REVOKE_AGENT, values: [] },
       { type: ActionType.SET_REFERRAL, values: [] },
     ])
     expect(() =>

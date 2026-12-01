@@ -10,7 +10,7 @@ import {
 import type { PerpsMarketDisplay, Position } from '@lifi/perps-types'
 import { MarginMode, PositionSide } from '@lifi/perps-types'
 import { TXFLOW_PROVIDER_KEY } from '../constants.js'
-import type { TxflowAssetPosition } from '../types/wire.js'
+import { type TxflowAssetPosition, TxflowMarginType } from '../types/wire.js'
 
 /** ROE percentage from entry notional and the venue leverage. @public */
 export const calculateRoe = (position: Position): string | undefined => {
@@ -81,7 +81,7 @@ export const mapPosition = (
     leverage: String(position.leverage.value),
     marginUsed: position.marginUsed,
     marginMode:
-      position.leverage.type === 'Isolated'
+      position.leverage.type === TxflowMarginType.ISOLATED
         ? MarginMode.ISOLATED
         : MarginMode.CROSS,
   })

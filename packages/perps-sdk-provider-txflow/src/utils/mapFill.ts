@@ -10,7 +10,7 @@ import {
   type MarketDisplay,
   OrderSide,
 } from '@lifi/perps-types'
-import type { TxflowFill } from '../types/wire.js'
+import { type TxflowFill, TxflowSide, TxflowTradeSide } from '../types/wire.js'
 
 /**
  * Map a TxFlow fill. `tradeSide` gives the liquidity role; the legacy
@@ -20,8 +20,8 @@ import type { TxflowFill } from '../types/wire.js'
  * @public
  */
 export const mapFill = (fill: TxflowFill, market: MarketDisplay): Fill => {
-  const asset = fill.feeToken || market.quoteAsset.displaySymbol
-  const side = fill.side === 'B' ? OrderSide.BUY : OrderSide.SELL
+  const asset = fill.feeToken
+  const side = fill.side === TxflowSide.BUY ? OrderSide.BUY : OrderSide.SELL
   return buildFill(
     {
       id: String(fill.tid),
@@ -31,7 +31,9 @@ export const mapFill = (fill: TxflowFill, market: MarketDisplay): Fill => {
       size: fill.sz,
       price: fill.px,
       liquidity:
-        fill.tradeSide === 'Maker' ? LiquidityRole.MAKER : LiquidityRole.TAKER,
+        fill.tradeSide === TxflowTradeSide.MAKER
+          ? LiquidityRole.MAKER
+          : LiquidityRole.TAKER,
       filledSize: fill.sz,
       fee: { amount: fill.fee, asset },
       ...(fill.builderFee === undefined

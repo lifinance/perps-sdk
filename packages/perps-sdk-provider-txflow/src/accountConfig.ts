@@ -1,9 +1,5 @@
 import { PerpsError } from '@lifi/perps-sdk'
-import type {
-  AccountConfigSetting,
-  SetupAction,
-  TxflowAccountConfig,
-} from '@lifi/perps-types'
+import type { AccountConfigSetting, SetupAction } from '@lifi/perps-types'
 import { ActionType, PerpsErrorCode } from '@lifi/perps-types'
 
 function assertNever(value: never): never {
@@ -21,11 +17,11 @@ function projectTxflowDescriptor(
 ): AccountConfigSetting {
   switch (descriptor.type) {
     case ActionType.APPROVE_AGENT:
+    case ActionType.REVOKE_AGENT:
     case ActionType.APPROVE_BUILDER_FEE:
     case ActionType.SET_REFERRAL:
       return { type: descriptor.type, values: [] }
 
-    case ActionType.REVOKE_AGENT:
     case ActionType.ACCOUNT_MODE:
     case ActionType.APPROVE_INTEGRATOR:
     case ActionType.ACCOUNT_TYPE:
@@ -77,7 +73,6 @@ function projectTxflowDescriptor(
  * @public
  */
 export function projectTxflowConfigSettings(
-  _config: TxflowAccountConfig,
   setup: SetupAction[]
 ): AccountConfigSetting[] {
   return setup.map(projectTxflowDescriptor)

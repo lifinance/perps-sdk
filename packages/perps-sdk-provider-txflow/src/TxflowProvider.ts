@@ -4,7 +4,9 @@ import {
   estimateLiquidationPriceAtMarketRate,
   isDecimalStringEqual,
   isDecimalStringGreaterThan,
+  isSubmittedOrAccepted,
   PerpsError,
+  PerpsErrorMessage,
   type PerpsProviderPlugin,
   type PerpsSDKClient,
   resolveQuote,
@@ -15,6 +17,7 @@ import {
 import {
   type AccountConfig,
   type AccountConfigSetting,
+  type ActionResult,
   type ActionStep,
   ActionType,
   type Address,
@@ -28,10 +31,11 @@ import { projectTxflowConfigSettings } from './accountConfig.js'
 import { getAccountSummary } from './accountSummary.js'
 import {
   DEFAULT_TXFLOW_API_URL,
-  TXFLOW_DEPOSIT_COLLATERAL,
-  TXFLOW_DEPOSIT_GAS,
+  TXFLOW_DEPOSIT_ASSETS,
   TXFLOW_FEE_TIER_FALLBACK,
   TXFLOW_PROVIDER_KEY,
+  TXFLOW_TESTNET_API_URL,
+  type TxflowNetwork,
 } from './constants.js'
 import { TxflowContextRef } from './context.js'
 import { getAccount } from './services/getAccount.js'
@@ -58,7 +62,9 @@ import { snapOrderPrice, snapOrderSize } from './utils/orderFormatting.js'
  * @public
  */
 export interface TxflowProviderOptions {
-  /** TxFlow host for the `/info` reads. Defaults to mainnet. */
+  /** TxFlow network. It sets the default host and the deposit chain. Defaults to `mainnet`. */
+  network?: TxflowNetwork
+  /** TxFlow host for the `/info` reads. Defaults to the host of `network`. */
   apiUrl?: string
   /** Storage for the per-address agent keypair. Defaults to browser `localStorage`. */
   storage?: StorageAdapter
@@ -85,7 +91,7 @@ export interface TxflowPerpsProvider extends PerpsProviderPlugin {
 /**
  * Label of the TxFlow agent of one device. TxFlow keys agents by label and
  * replaces the agent of a label again approved, so each device keypair takes
- * its own label.
+ * its own label: the first 8 hex digits (32 bits) of the agent address.
  *
  * @internal
  */
@@ -113,12 +119,21 @@ export const agentNameFor = (agentAddress: Address): string =>
 export function txflowProvider(
   options: TxflowProviderOptions = {}
 ): TxflowPerpsProvider {
-  const apiUrl = (options.apiUrl ?? DEFAULT_TXFLOW_API_URL).replace(/\/$/, '')
+  const network = options.network ?? 'mainnet'
+  const deposit = TXFLOW_DEPOSIT_ASSETS[network]
+  const apiUrl = (
+    options.apiUrl ??
+    (network === 'testnet' ? TXFLOW_TESTNET_API_URL : DEFAULT_TXFLOW_API_URL)
+  ).replace(/\/$/, '')
   const agentStore = new TxflowAgentStore(options.storage)
   const contextRef = new TxflowContextRef(apiUrl)
 
   return {
     type: TXFLOW_PROVIDER_KEY,
+
+    // REVOKE_AGENT stages a step only when every agent label is taken, so
+    // `checkSetup` omits it from `ProviderSetup.checklist`.
+    conditionalSetupActions: [ActionType.REVOKE_AGENT],
 
     bind: (client: PerpsSDKClient): void => contextRef.bind(client),
 
@@ -147,6 +162,30 @@ export function txflowProvider(
           },
         }
       }
+      // TxFlow revokes an agent by its label, so the label rides with the
+      // address. With no stored agent there is nothing to revoke.
+      if (action === ActionType.REVOKE_SESSION_AGENT) {
+        try {
+          const agent = await agentStore.get(address)
+          return {
+            params: {
+              agentAddress: agent.address,
+              agentName: agentNameFor(agent.address),
+            },
+          }
+        } catch (error) {
+          if (
+            error instanceof PerpsError &&
+            error.message === PerpsErrorMessage.AgentNotFound
+          ) {
+            throw new PerpsError(
+              PerpsErrorCode.SDKError,
+              `Nothing to revoke for '${action}' on '${TXFLOW_PROVIDER_KEY}': no session agent is stored for ${address}.`
+            )
+          }
+          throw error
+        }
+      }
       if (signer === PerpsSigner.SDK) {
         const agent = await agentStore.get(address)
         return { signerAddress: agent.address }
@@ -162,6 +201,23 @@ export function txflowProvider(
     ): Promise<SignActionsResult> =>
       txflowSignActions(agentStore, method, steps, address, ctx),
 
+    // A revoke that TxFlow accepted leaves the stored key unusable. An
+    // indeterminate or failed revoke keeps it.
+    onExecuteResults: async (
+      address: Address,
+      results: ActionResult[]
+    ): Promise<void> => {
+      if (
+        results.some(
+          (result) =>
+            result.action === ActionType.REVOKE_SESSION_AGENT &&
+            isSubmittedOrAccepted(result)
+        )
+      ) {
+        await agentStore.remove(address)
+      }
+    },
+
     getAccount: (params, opts) =>
       getAccount(contextRef.require(), { address: params.address }, opts),
 
@@ -172,9 +228,9 @@ export function txflowProvider(
     // must send it: a LI.FI route that paid Bridge2 would credit LI.FI.
     getDepositFlow: async (): Promise<DepositFlow> => ({
       kind: 'venueDepositPipeline',
-      chainId: TXFLOW_DEPOSIT_COLLATERAL.chainId,
-      gasAsset: TXFLOW_DEPOSIT_GAS,
-      collateral: TXFLOW_DEPOSIT_COLLATERAL,
+      chainId: deposit.collateral.chainId,
+      gasAsset: deposit.gas,
+      collateral: deposit.collateral,
       bridgeAction: ActionType.DEPOSIT,
     }),
 
@@ -307,7 +363,7 @@ export function txflowProvider(
           `txflowProvider.projectConfig received config for provider '${config.provider}'.`
         )
       }
-      return projectTxflowConfigSettings(config, setup)
+      return projectTxflowConfigSettings(setup)
     },
   }
 }

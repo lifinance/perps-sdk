@@ -7,13 +7,15 @@ import {
 } from '@lifi/perps-types'
 import { TXFLOW_DEFAULT_PAGE_LIMIT, TXFLOW_PROVIDER_KEY } from '../constants.js'
 import { marketRegistry, readInfo, type TxflowContext } from '../context.js'
-import type {
-  TxflowFunding,
-  TxflowLedgerUpdate,
-  TxflowPage,
+import {
+  type TxflowFunding,
+  TxflowLedgerDeltaType,
+  type TxflowLedgerUpdate,
+  type TxflowPage,
 } from '../types/wire.js'
 import { mapFunding, mapLedgerUpdate } from '../utils/mapActivity.js'
 import { marketByBaseName, requireCollateralAsset } from '../utils/markets.js'
+import { parseOffsetCursor } from '../utils/paging.js'
 
 /** @public */
 export interface GetActivityParams {
@@ -41,7 +43,7 @@ export const getActivity = async (
   const wanted = (type: ActivityType) =>
     params.type === undefined || params.type.includes(type)
   const limit = params.limit ?? TXFLOW_DEFAULT_PAGE_LIMIT
-  const offset = params.cursor === undefined ? 0 : Number(params.cursor)
+  const offset = parseOffsetCursor(params.cursor)
   const window = {
     limit,
     offset,
@@ -92,7 +94,13 @@ export const getActivity = async (
       context,
       'userNonFundingLedgerUpdates',
       params.address,
-      { ...window, deltaTypes: ['deposit', 'withdraw'] },
+      {
+        ...window,
+        deltaTypes: [
+          TxflowLedgerDeltaType.DEPOSIT,
+          TxflowLedgerDeltaType.WITHDRAW,
+        ],
+      },
       opts
     ),
     requireCollateralAsset(context.client, opts),

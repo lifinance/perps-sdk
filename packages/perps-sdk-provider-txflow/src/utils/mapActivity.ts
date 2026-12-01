@@ -12,7 +12,12 @@ import {
   type WithdrawalActivity,
 } from '@lifi/perps-types'
 import { TXFLOW_PROVIDER_KEY } from '../constants.js'
-import type { TxflowFunding, TxflowLedgerUpdate } from '../types/wire.js'
+import {
+  TXFLOW_LEDGER_COMPLETED_STATUS,
+  type TxflowFunding,
+  TxflowLedgerDeltaType,
+  type TxflowLedgerUpdate,
+} from '../types/wire.js'
 
 /**
  * Map a completed TxFlow deposit or withdrawal ledger row, or `null` for
@@ -27,10 +32,13 @@ export const mapLedgerUpdate = (
   collateral: Asset
 ): DepositActivity | WithdrawalActivity | null => {
   const { delta } = row
-  if (delta.type !== 'deposit' && delta.type !== 'withdraw') {
+  if (
+    delta.type !== TxflowLedgerDeltaType.DEPOSIT &&
+    delta.type !== TxflowLedgerDeltaType.WITHDRAW
+  ) {
     return null
   }
-  if (delta.status.toLowerCase() !== 'completed') {
+  if (delta.status.toLowerCase() !== TXFLOW_LEDGER_COMPLETED_STATUS) {
     return null
   }
   const base = {
@@ -40,7 +48,7 @@ export const mapLedgerUpdate = (
     asset: collateral,
     amount: absDecimalString(delta.amount),
   }
-  if (delta.type === 'deposit') {
+  if (delta.type === TxflowLedgerDeltaType.DEPOSIT) {
     return { ...base, type: ActivityType.DEPOSIT }
   }
   return {

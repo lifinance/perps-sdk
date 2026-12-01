@@ -48,17 +48,13 @@ const isTxflowAgentKey = (value: unknown): value is TxflowAgentKey => {
 }
 
 /**
- * Owns the TxFlow agent keypair lifecycle: generate, persist, look up,
- * and revoke. Keyed per user L1 address. Persisted via the injected
+ * Owns the TxFlow agent keypair lifecycle: generate, persist, look up and
+ * remove. Keyed per user address. Persisted via the injected
  * {@link StorageAdapter} (browser `localStorage` by default).
  *
- * @security The default adapter encrypts records at rest (AES-GCM-256 via
- * WebCrypto, keyed by a non-extractable key held in IndexedDB) before writing
- * ciphertext to `localStorage`, defeating generic storage/disk scanning and raw
- * key exfiltration. It does not defend against malware targeting this SDK or a
- * fully compromised page — a same-origin script can still drive this store to
- * decrypt. Blast radius is limited to agent trading: fund withdrawal still
- * requires L1 `APPROVE_AGENT` consent that the agent key alone cannot grant.
+ * @security The default adapter encrypts records at rest. A same-origin
+ * script can still drive this store to decrypt. The agent key signs trading
+ * actions only: a withdrawal needs the user's wallet signature.
  * @public
  */
 export class TxflowAgentStore {
@@ -148,10 +144,7 @@ export class TxflowAgentStore {
     }
   }
 
-  /**
-   * Remove the agent for a user address. Call when the user revokes agent
-   * authorization.
-   */
+  /** Remove the stored agent for a user address. This sends nothing to TxFlow. */
   async remove(address: Address): Promise<void> {
     const key = this.storageKey(address)
     this.cache.delete(key)

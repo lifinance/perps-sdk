@@ -14,13 +14,13 @@ export { getAccountSummary } from './accountSummary.js'
 export {
   DEFAULT_TXFLOW_API_URL,
   DEFAULT_TXFLOW_WS_URL,
-  TXFLOW_DEPOSIT_CHAIN_ID,
-  TXFLOW_DEPOSIT_COLLATERAL,
-  TXFLOW_DEPOSIT_GAS,
+  TXFLOW_DEPOSIT_ASSETS,
   TXFLOW_FEE_TIER_FALLBACK,
   TXFLOW_PROVIDER_KEY,
   TXFLOW_TESTNET_API_URL,
   TXFLOW_TESTNET_WS_URL,
+  type TxflowDepositAssets,
+  type TxflowNetwork,
 } from './constants.js'
 export { txflowSignActions } from './signers/signActions.js'
 export {

@@ -3,6 +3,89 @@
  * fields that the SDK reads are declared.
  */
 
+/** Order and fill side. @public */
+export enum TxflowSide {
+  BUY = 'B',
+  SELL = 'A',
+}
+
+/**
+ * Order status. The reads differ in case (`Open`, `filled`), so the SDK
+ * compares the lower-case form.
+ * @public
+ */
+export enum TxflowOrderStatus {
+  OPEN = 'open',
+  PENDING = 'pending',
+  UNTRIGGERED = 'untriggered',
+  PARTIAL_FILLED = 'partialfilled',
+  FILLED = 'filled',
+  TRIGGERED = 'triggered',
+  CANCELED = 'canceled',
+  REJECTED = 'rejected',
+}
+
+/** Order type. A row that names its trigger kind in `orderType` uses the long forms. @public */
+export enum TxflowOrderType {
+  MARKET = 'Market',
+  LIMIT = 'Limit',
+  TAKE_PROFIT_MARKET = 'Take Profit Market',
+  TAKE_PROFIT_LIMIT = 'Take Profit Limit',
+  STOP_MARKET = 'Stop Market',
+  STOP_LIMIT = 'Stop Limit',
+}
+
+/** Trigger kind of a TP/SL order. @public */
+export enum TxflowTriggerType {
+  TAKE_PROFIT = 'Take Profit',
+  STOP_LOSS = 'Stop Loss',
+}
+
+/**
+ * Time in force. The reads differ in case (`GTC`, `Gtc`), so the SDK compares
+ * the upper-case form. `NONE` is the value of a trigger order.
+ * @public
+ */
+export enum TxflowTimeInForce {
+  GTC = 'GTC',
+  GTD = 'GTD',
+  IOC = 'IOC',
+  ALO = 'ALO',
+  FRONTEND_MARKET = 'FRONTENDMARKET',
+  NONE = 'NONE',
+}
+
+/** Liquidity role of a fill. @public */
+export enum TxflowTradeSide {
+  MAKER = 'Maker',
+  TAKER = 'Taker',
+}
+
+/** Margin type of a position or a market setting. @public */
+export enum TxflowMarginType {
+  CROSS = 'Cross',
+  ISOLATED = 'Isolated',
+}
+
+/** Builder approval status. @public */
+export enum TxflowBuilderApprovalStatus {
+  ACTIVE = 'ACTIVE',
+  REVOKED = 'REVOKED',
+}
+
+/** Ledger update type. @public */
+export enum TxflowLedgerDeltaType {
+  DEPOSIT = 'deposit',
+  WITHDRAW = 'withdraw',
+  TOKEN_SEND = 'tokenSend',
+  VAULT_EVENT = 'vaultEvent',
+  MULTI_CHAIN_DEPOSIT = 'multiChainDeposit',
+  MULTI_CHAIN_WITHDRAW = 'multiChainWithdraw',
+}
+
+/** Status of a completed ledger update, compared in lower case (`Completed`). @public */
+export const TXFLOW_LEDGER_COMPLETED_STATUS = 'completed'
+
 /** One `/info` page: newest row first, offset paging. @public */
 export interface TxflowPage<T> {
   data: T[]
@@ -25,7 +108,7 @@ export interface TxflowAssetPosition {
     /** Instrument id (`perpMeta.index`), a numeric string here. */
     asset: string | number
     entryPx: string
-    leverage: { type: 'Cross' | 'Isolated'; value: number }
+    leverage: { type: TxflowMarginType; value: number }
     liquidationPx: string | null
     marginUsed: string
     positionValue: string
@@ -50,6 +133,12 @@ export interface TxflowClearinghouseState {
   time: number
 }
 
+/** `clearinghouseState` stream frame, which names its user. @public */
+export interface TxflowClearinghouseStateFrame
+  extends TxflowClearinghouseState {
+  user: string
+}
+
 /** @public */
 export interface TxflowAccountAccessStatus {
   user: string
@@ -62,7 +151,8 @@ export interface TxflowAccountAccessStatus {
 /** @public */
 export interface TxflowApprovedAgents {
   user: string
-  agents: { agentAddress: string; agentName: string | null }[]
+  /** An unnamed agent has the empty label. */
+  agents: { agentAddress: string; agentName: string }[]
 }
 
 /** @public */
@@ -71,7 +161,7 @@ export interface TxflowApprovedBuilders {
     builder: string
     /** Tenths of a basis point. */
     maxFeeRate: number
-    status: string
+    status: TxflowBuilderApprovalStatus
   }[]
   total: number
   limit: number
@@ -87,8 +177,9 @@ export interface TxflowUserFees {
 
 /** @public */
 export interface TxflowActiveAssetData {
+  user: string
   coin: string
-  leverage: { type: 'Cross' | 'Isolated'; value: number }
+  leverage: { type: TxflowMarginType; value: number }
   maxTradeSzs: string[]
   availableToTrade: string[]
   markPx: string
@@ -101,22 +192,22 @@ export interface TxflowActiveAssetData {
  */
 export interface TxflowOrder {
   coin: string
-  /** `B` buy, `A` sell. */
-  side: 'B' | 'A'
+  side: TxflowSide
   limitPx: string
   /** Remaining size. */
   sz: string
   origSz: string
-  oid: number
+  /** A JSON integer, or a numeric string on a `tpslOrders` leg. */
+  oid: number | string
   timestamp: number
-  orderType: string
+  orderType: TxflowOrderType
   tif: string
   reduceOnly: boolean
   isTrigger: boolean
   triggerPx: string
   isPositionTpsl: boolean
-  /** `Take Profit` or `Stop Loss` on a TP/SL child; absent on a standalone trigger order. */
-  triggerType?: string | null
+  /** Set on a TP/SL child; absent on a standalone trigger order. */
+  triggerType?: TxflowTriggerType | null
   /** TP/SL orders attached to this order (`normalTpsl` grouping). */
   children?: TxflowOrder[]
   cloid?: string | null
@@ -132,11 +223,11 @@ export interface TxflowTriggerOrder {
   oid: number
   coin: string
   asset: string
-  side: 'B' | 'A'
+  side: TxflowSide
   sz: string
   limitPx: string
   triggerPx: string
-  orderType: 'Market' | 'Limit'
+  orderType: TxflowOrderType.MARKET | TxflowOrderType.LIMIT
   reduceOnly: boolean
   createTime: number
   cloid?: string | null
@@ -147,7 +238,7 @@ export interface TxflowTriggerOrder {
 export interface TxflowPositionTpsl {
   coin: string
   asset: string
-  side: 'B' | 'A'
+  side: TxflowSide
   quantity: string
   slOid: string
   tpOid: string
@@ -155,8 +246,8 @@ export interface TxflowPositionTpsl {
   tpTriggerPrice: string
   slOrderPrice: string
   tpOrderPrice: string
-  slOrderType: 'Market' | 'Limit'
-  tpOrderType: 'Market' | 'Limit'
+  slOrderType: TxflowOrderType.MARKET | TxflowOrderType.LIMIT
+  tpOrderType: TxflowOrderType.MARKET | TxflowOrderType.LIMIT
   reduceOnly: boolean
   createTime: number
 }
@@ -179,7 +270,7 @@ export interface TxflowFill {
   coin: string
   px: string
   sz: string
-  side: 'B' | 'A'
+  side: TxflowSide
   time: number
   startPosition: string
   closedPnl: string
@@ -188,8 +279,8 @@ export interface TxflowFill {
   tid: number
   fee: string
   feeToken: string
-  /** `Maker` or `Taker`. The legacy `crossed` field is always `null`. */
-  tradeSide?: 'Maker' | 'Taker'
+  /** Absent when the venue recorded no role. The legacy `crossed` field is always `null`. */
+  tradeSide?: TxflowTradeSide
   leverage?: number
   instrumentId: number
   /** Present only when the fill paid a builder fee. */
@@ -211,13 +302,13 @@ export interface TxflowFunding {
 /** @public */
 export type TxflowLedgerDelta =
   | {
-      type: 'deposit'
+      type: TxflowLedgerDeltaType.DEPOSIT
       amount: string
       status: string
       chain: string
     }
   | {
-      type: 'withdraw'
+      type: TxflowLedgerDeltaType.WITHDRAW
       amount: string
       fee: string
       status: string
@@ -225,10 +316,10 @@ export type TxflowLedgerDelta =
     }
   | {
       type:
-        | 'tokenSend'
-        | 'vaultEvent'
-        | 'multiChainDeposit'
-        | 'multiChainWithdraw'
+        | TxflowLedgerDeltaType.TOKEN_SEND
+        | TxflowLedgerDeltaType.VAULT_EVENT
+        | TxflowLedgerDeltaType.MULTI_CHAIN_DEPOSIT
+        | TxflowLedgerDeltaType.MULTI_CHAIN_WITHDRAW
     }
 
 /** @public */

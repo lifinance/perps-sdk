@@ -1,6 +1,5 @@
 import {
   isDecimalStringGreaterThan,
-  PerpsError,
   subtractDecimalString,
   timestampToIsoString,
   triggerConditionFor,
@@ -16,27 +15,33 @@ import {
   TimeInForce,
   type TriggerOrder,
 } from '@lifi/perps-types'
-import { TXFLOW_PROVIDER_KEY } from '../constants.js'
-import type { TxflowOrder } from '../types/wire.js'
+import {
+  type TxflowOrder,
+  TxflowOrderStatus,
+  TxflowOrderType,
+  TxflowSide,
+  TxflowTimeInForce,
+  TxflowTriggerType,
+} from '../types/wire.js'
+import { buildTxflowError } from './txflowError.js'
 
-const venueError = (message: string): PerpsError => {
-  const error = new PerpsError(PerpsErrorCode.ThirdPartyError, message)
-  error.tool = TXFLOW_PROVIDER_KEY
-  return error
-}
+const venueError = (message: string) =>
+  buildTxflowError(PerpsErrorCode.ThirdPartyError, message)
 
-const TRIGGER_TYPES: Readonly<Record<string, TriggerOrder['type']>> = {
-  'Take Profit Market': OrderType.TAKE_PROFIT_MARKET,
-  'Take Profit Limit': OrderType.TAKE_PROFIT_LIMIT,
-  'Stop Market': OrderType.STOP_MARKET,
-  'Stop Limit': OrderType.STOP_LIMIT,
+const TRIGGER_TYPES: Readonly<
+  Partial<Record<TxflowOrderType, TriggerOrder['type']>>
+> = {
+  [TxflowOrderType.TAKE_PROFIT_MARKET]: OrderType.TAKE_PROFIT_MARKET,
+  [TxflowOrderType.TAKE_PROFIT_LIMIT]: OrderType.TAKE_PROFIT_LIMIT,
+  [TxflowOrderType.STOP_MARKET]: OrderType.STOP_MARKET,
+  [TxflowOrderType.STOP_LIMIT]: OrderType.STOP_LIMIT,
 }
 
 // A trigger row names its kind in `triggerType` and its execution in
 // `orderType`. A standalone stop carries no `triggerType`.
 const triggerOrderType = (row: TxflowOrder): TriggerOrder['type'] => {
-  const isMarket = row.orderType === 'Market'
-  if (row.triggerType === 'Take Profit') {
+  const isMarket = row.orderType === TxflowOrderType.MARKET
+  if (row.triggerType === TxflowTriggerType.TAKE_PROFIT) {
     return isMarket ? OrderType.TAKE_PROFIT_MARKET : OrderType.TAKE_PROFIT_LIMIT
   }
   return isMarket ? OrderType.STOP_MARKET : OrderType.STOP_LIMIT
@@ -54,26 +59,28 @@ export const mapOrderStatus = (
 ): Pick<OrderBase, 'status' | 'statusReason'> => {
   const value = status.toLowerCase()
   switch (value) {
-    case 'open':
-    case 'pending':
-    case 'untriggered':
+    case TxflowOrderStatus.OPEN:
+    case TxflowOrderStatus.PENDING:
+    case TxflowOrderStatus.UNTRIGGERED:
       return { status: OrderStatus.OPEN }
-    case 'filled':
+    case TxflowOrderStatus.PARTIAL_FILLED:
+      return { status: OrderStatus.PARTIALLY_FILLED }
+    case TxflowOrderStatus.FILLED:
       return { status: OrderStatus.FILLED }
-    case 'triggered':
+    case TxflowOrderStatus.TRIGGERED:
       return { status: OrderStatus.TRIGGERED }
-    case 'canceled':
+    case TxflowOrderStatus.CANCELED:
       return { status: OrderStatus.CANCELLED, statusReason: 'Cancelled.' }
-    case 'rejected':
+    case TxflowOrderStatus.REJECTED:
       return { status: OrderStatus.REJECTED, statusReason: 'Rejected.' }
     default:
-      if (value.endsWith('canceled')) {
+      if (value.endsWith(TxflowOrderStatus.CANCELED)) {
         return {
           status: OrderStatus.CANCELLED,
           statusReason: 'Cancelled by the venue.',
         }
       }
-      if (value.endsWith('rejected')) {
+      if (value.endsWith(TxflowOrderStatus.REJECTED)) {
         return {
           status: OrderStatus.REJECTED,
           statusReason: 'Rejected by the venue.',
@@ -85,17 +92,37 @@ export const mapOrderStatus = (
 
 const mapTimeInForce = (tif: string): TimeInForce => {
   switch (tif.toUpperCase()) {
-    case 'GTC':
-    case 'GTD':
+    case TxflowTimeInForce.GTC:
+    case TxflowTimeInForce.GTD:
       return TimeInForce.GTC
-    case 'IOC':
-    case 'FRONTENDMARKET':
+    case TxflowTimeInForce.IOC:
+    case TxflowTimeInForce.FRONTEND_MARKET:
       return TimeInForce.IOC
-    case 'ALO':
+    case TxflowTimeInForce.ALO:
       return TimeInForce.POST_ONLY
     default:
       throw venueError(`Unknown TxFlow time in force: ${tif}`)
   }
+}
+
+/**
+ * Parse a TxFlow order id. The venue sends ids as JSON integers, so an id above
+ * `Number.MAX_SAFE_INTEGER` lost its precision before the SDK read it.
+ *
+ * @throws {PerpsError} `ThirdPartyError` for an id that is not a safe
+ *   non-negative integer.
+ * @internal
+ */
+export const parseOrderId = (oid: number | string): string => {
+  const value = typeof oid === 'number' ? oid : Number(oid)
+  if (
+    (typeof oid === 'string' && !/^\d+$/.test(oid)) ||
+    !Number.isSafeInteger(value) ||
+    value < 0
+  ) {
+    throw venueError(`TxFlow order id is not a safe integer: ${oid}`)
+  }
+  return String(value)
 }
 
 /**
@@ -115,10 +142,10 @@ export function mapOrder(
 ): Order {
   const filledSize = subtractDecimalString(row.origSz, row.sz)
   const base: OrderBase = {
-    orderId: String(row.oid),
+    orderId: parseOrderId(row.oid),
     ...(row.cloid ? { clientOrderId: row.cloid } : {}),
     market,
-    side: row.side === 'B' ? OrderSide.BUY : OrderSide.SELL,
+    side: row.side === TxflowSide.BUY ? OrderSide.BUY : OrderSide.SELL,
     ...mapOrderStatus(status),
     originalSize: row.origSz,
     remainingSize: row.sz,
@@ -146,14 +173,17 @@ export function mapOrder(
       ...(isLimit ? { limitPrice: row.limitPx } : {}),
     }
   }
-  if (row.orderType !== 'Limit' && row.orderType !== 'Market') {
+  if (
+    row.orderType !== TxflowOrderType.LIMIT &&
+    row.orderType !== TxflowOrderType.MARKET
+  ) {
     throw venueError(`Unknown TxFlow order type: ${row.orderType}`)
   }
+  const isMarket = row.orderType === TxflowOrderType.MARKET
   return {
     ...base,
-    type: row.orderType === 'Market' ? OrderType.MARKET : OrderType.LIMIT,
+    type: isMarket ? OrderType.MARKET : OrderType.LIMIT,
     price: row.limitPx,
-    timeInForce:
-      row.orderType === 'Market' ? TimeInForce.IOC : mapTimeInForce(row.tif),
+    timeInForce: isMarket ? TimeInForce.IOC : mapTimeInForce(row.tif),
   }
 }

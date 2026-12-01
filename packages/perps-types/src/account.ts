@@ -920,6 +920,8 @@ export interface TxflowAccountBalance {
   /** Venue buying power. */
   availableToTrade: DecimalString
   crossMaintenanceMarginUsed: DecimalString
+  /** `accountValue` minus the collateral (`totalRawUsd`). */
+  unrealizedPnl: DecimalString
 }
 
 /**

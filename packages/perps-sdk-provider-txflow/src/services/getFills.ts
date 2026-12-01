@@ -5,6 +5,7 @@ import { marketRegistry, readInfo, type TxflowContext } from '../context.js'
 import type { TxflowFill, TxflowPage } from '../types/wire.js'
 import { mapFill } from '../utils/mapFill.js'
 import { marketByInstrument } from '../utils/markets.js'
+import { parseOffsetCursor } from '../utils/paging.js'
 
 /** @public */
 export interface GetFillsParams {
@@ -23,7 +24,7 @@ export const getFills = async (
   opts?: SDKRequestOptions
 ): Promise<FillsResponse> => {
   const limit = params.limit ?? TXFLOW_DEFAULT_PAGE_LIMIT
-  const offset = params.cursor === undefined ? 0 : Number(params.cursor)
+  const offset = parseOffsetCursor(params.cursor)
   const [page] = await Promise.all([
     readInfo<TxflowPage<TxflowFill>>(
       context,

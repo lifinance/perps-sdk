@@ -1,7 +1,18 @@
-import { PerpsError } from '@lifi/perps-sdk'
-import type { AccountResponse, AccountSummary } from '@lifi/perps-types'
+import { PerpsError, subtractDecimalString } from '@lifi/perps-sdk'
+import type {
+  AccountResponse,
+  AccountSummary,
+  DecimalString,
+} from '@lifi/perps-types'
 import { PerpsErrorCode } from '@lifi/perps-types'
 import { TXFLOW_PROVIDER_KEY } from './constants.js'
+import type { TxflowMarginSummary } from './types/wire.js'
+
+/** Unrealized PnL of a TxFlow account: equity minus the collateral. @internal */
+export const calculateUnrealizedPnl = (
+  summary: TxflowMarginSummary
+): DecimalString =>
+  subtractDecimalString(summary.accountValue, summary.totalRawUsd)
 
 const ZERO_SUMMARY: AccountSummary = {
   portfolioValue: '0',
@@ -32,6 +43,6 @@ export function getAccountSummary(account: AccountResponse): AccountSummary {
     portfolioValue: balance.accountValue,
     availableMargin: balance.availableToTrade,
     marginUsed: balance.totalMarginUsed,
-    unrealizedPnl: account.unrealizedPnl ?? '0',
+    unrealizedPnl: balance.unrealizedPnl,
   }
 }

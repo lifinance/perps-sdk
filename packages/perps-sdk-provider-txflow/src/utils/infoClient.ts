@@ -10,6 +10,7 @@ import {
 } from '@lifi/perps-sdk'
 import { PerpsErrorCode } from '@lifi/perps-types'
 import { TXFLOW_API_VERSION, TXFLOW_PROVIDER_KEY } from '../constants.js'
+import { buildTxflowError } from './txflowError.js'
 
 /** @internal */
 export const TXFLOW_RETRY_DEFAULTS: ResolvedRetryPolicy = {
@@ -54,12 +55,6 @@ export const txflowInfoOptions = (
   fetchImpl: client.config.fetch,
 })
 
-const venueError = (code: PerpsErrorCode, message: string): PerpsError => {
-  const error = new PerpsError(code, message)
-  error.tool = TXFLOW_PROVIDER_KEY
-  return error
-}
-
 interface InfoEnvelope<T> {
   success: boolean
   code: number
@@ -102,14 +97,14 @@ export async function infoRequest<T>(
       }
     )
     if (!response.ok) {
-      throw venueError(
+      throw buildTxflowError(
         errorCodeFromStatus(response.status, PerpsErrorCode.ThirdPartyError),
         `TxFlow ${type} read failed: ${response.status}`
       )
     }
     const envelope = (await response.json()) as InfoEnvelope<T>
     if (envelope.success !== true || envelope.data === undefined) {
-      throw venueError(
+      throw buildTxflowError(
         PerpsErrorCode.ThirdPartyError,
         `TxFlow ${type} read failed: ${envelope.message ?? `code ${envelope.code}`}`
       )
@@ -122,7 +117,7 @@ export async function infoRequest<T>(
     ) {
       throw error
     }
-    throw venueError(
+    throw buildTxflowError(
       PerpsErrorCode.ServerError,
       error instanceof Error ? error.message : `TxFlow ${type} read failed`
     )

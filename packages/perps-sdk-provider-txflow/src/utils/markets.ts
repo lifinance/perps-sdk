@@ -1,13 +1,14 @@
 import {
+  cachePromise,
   getProviders,
   type MarketRegistry,
-  PerpsError,
   type PerpsSDKClient,
   type SDKRequestOptions,
 } from '@lifi/perps-sdk'
 import type { Asset, Market } from '@lifi/perps-types'
 import { PerpsErrorCode } from '@lifi/perps-types'
 import { TXFLOW_PROVIDER_KEY } from '../constants.js'
+import { buildTxflowError } from './txflowError.js'
 
 /**
  * The market of a TxFlow instrument id (`perpMeta.index`). The backend market
@@ -33,13 +34,7 @@ export const marketByBaseName = (
       market.baseAsset.displaySymbol === name || market.baseAsset.id === name
   )
 
-/**
- * The collateral asset that the backend publishes for TxFlow's category.
- *
- * @throws {PerpsError} `SDKError` when the provider metadata carries none.
- * @internal
- */
-export const requireCollateralAsset = async (
+const readCollateralAsset = async (
   client: PerpsSDKClient,
   opts?: SDKRequestOptions
 ): Promise<Asset> => {
@@ -50,12 +45,35 @@ export const requireCollateralAsset = async (
       (category) => category.id === TXFLOW_PROVIDER_KEY
     )?.quoteAsset
   if (asset === null || asset === undefined) {
-    const error = new PerpsError(
+    throw buildTxflowError(
       PerpsErrorCode.SDKError,
       'TxFlow provider metadata is missing its collateral asset'
     )
-    error.tool = TXFLOW_PROVIDER_KEY
-    throw error
   }
   return asset
 }
+
+const collateralAssets = new WeakMap<PerpsSDKClient, Promise<Asset>>()
+
+/**
+ * The collateral asset that the backend publishes for TxFlow's category. The
+ * first read for a client is kept: the collateral identity does not change.
+ *
+ * @throws {PerpsError} `SDKError` when the provider metadata carries none.
+ * @internal
+ */
+export const requireCollateralAsset = (
+  client: PerpsSDKClient,
+  opts?: SDKRequestOptions
+): Promise<Asset> =>
+  cachePromise(
+    () => collateralAssets.get(client),
+    (promise) => {
+      if (promise === undefined) {
+        collateralAssets.delete(client)
+      } else {
+        collateralAssets.set(client, promise)
+      }
+    },
+    () => readCollateralAsset(client, opts)
+  )
