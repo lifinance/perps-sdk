@@ -3,8 +3,8 @@ import { zeroAddress } from 'viem'
 import type { DeclaredDepositAsset } from '../types/deposit.js'
 
 /**
- * Native USDC on Arbitrum One — the collateral of the Extended and TxFlow
- * venue-deposit pipelines.
+ * Native USDC on Arbitrum One — the collateral of the TxFlow venue-deposit
+ * pipeline.
  *
  * @public
  */
