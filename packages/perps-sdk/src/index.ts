@@ -373,6 +373,10 @@ export {
   selectUserSetupActions,
 } from './utils/setupActions.js'
 export {
+  signEvmTxActions,
+  unconfirmedIndeterminateErrorText,
+} from './utils/signEvmTxActions.js'
+export {
   signTypedData,
   signTypedDataWithSigner,
 } from './utils/signTypedData.js'

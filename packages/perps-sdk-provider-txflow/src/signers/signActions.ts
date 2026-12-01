@@ -2,6 +2,7 @@ import {
   PerpsError,
   type SignActionsContext,
   type SignActionsResult,
+  signEvmTxActions,
   signTypedData,
   signTypedDataWithSigner,
 } from '@lifi/perps-sdk'
@@ -14,7 +15,6 @@ import type {
 import { PerpsErrorCode, PerpsSigner, SigningMethod } from '@lifi/perps-types'
 import type { Address, Hex } from 'viem'
 import { TXFLOW_PROVIDER_KEY } from '../constants.js'
-import { signEvmTxActions } from './signEvmTxActions.js'
 import type { TxflowAgentStore } from './TxflowAgentStore.js'
 
 /**

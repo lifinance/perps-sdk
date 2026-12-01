@@ -1,9 +1,3 @@
-import {
-  PerpsError,
-  rethrowWithKnownResults,
-  type SignActionsContext,
-  type SignActionsResult,
-} from '@lifi/perps-sdk'
 import type {
   ActionResult,
   ActionType,
@@ -18,8 +12,15 @@ import {
 import type { Hex } from 'viem'
 import { parseAbi, WaitForTransactionReceiptTimeoutError } from 'viem'
 import { waitForTransactionReceipt } from 'viem/actions'
+import { PerpsError } from '../errors/PerpsError.js'
+import { rethrowWithKnownResults } from '../errors/PerpsExecutionError.js'
+import type {
+  SignActionsContext,
+  SignActionsResult,
+} from '../types/provider.js'
 
-const unconfirmedIndeterminateErrorText = (
+/** @internal */
+export const unconfirmedIndeterminateErrorText = (
   action: ActionType,
   providerKey: string
 ): string =>
