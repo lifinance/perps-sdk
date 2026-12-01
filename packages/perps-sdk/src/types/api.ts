@@ -138,7 +138,11 @@ export interface PlaceOrderParams {
   type: Exclude<OrderType, OrderType.TWAP>
   /** Base-asset size as a decimal wire string. */
   size: DecimalString
-  /** Limit price as a decimal wire string; required by limit-style orders. */
+  /**
+   * Price as a decimal wire string; required by limit-style orders.
+   * On a `MARKET` order, Hyperliquid and Lighter use it as the worst fill
+   * price. Ondo ignores it and sends no price to the venue.
+   */
   price: DecimalString
   /** Optional leverage multiplier; provider defaults apply when omitted. */
   leverage?: number
