@@ -1,11 +1,12 @@
 import {
   type ActionSignerContribution,
+  agentKeyMethods,
   calculatePositionRoe,
   type DepositFlow,
+  getAgentToRevoke,
   HYPERLIQUID_USDC,
   isLeverageEqualToSetting,
   isSpotCategory,
-  isSubmittedOrAccepted,
   type LiquidationEstimateParams,
   PerpsError,
   PerpsErrorMessage,
@@ -27,6 +28,7 @@ import {
   type ProviderGetWithdrawableBalancesParams,
   type ProviderWithdrawableBalance,
   remarkPositionRoe,
+  removeAgentOnRevoke,
   resolveQuote,
   type SDKRequestOptions,
   type SignActionsContext,
@@ -245,18 +247,7 @@ export function hyperliquidProvider(
 
     bind: (client: PerpsSDKClient): void => contextRef.bind(client),
 
-    getAgentAddress: async (address: Address): Promise<Address> =>
-      (await agentStore.get(address)).address,
-
-    hasAgent: (address: Address): Promise<boolean> => agentStore.has(address),
-
-    removeAgent: (address: Address): Promise<void> =>
-      agentStore.remove(address),
-
-    importAgent: (
-      address: Address,
-      privateKey: Hex
-    ): Promise<HyperliquidAgent> => agentStore.import(address, privateKey),
+    ...agentKeyMethods(agentStore),
 
     resolveActionRequest: async (
       action: ActionType,
@@ -274,21 +265,8 @@ export function hyperliquidProvider(
       // REVOKE_SESSION_AGENT targets the stored agent by address and never
       // provisions one: with no stored agent there is nothing to revoke.
       if (action === ActionType.REVOKE_SESSION_AGENT) {
-        try {
-          const agent = await agentStore.get(address)
-          return { params: { agentAddress: agent.address } }
-        } catch (error) {
-          if (
-            error instanceof PerpsError &&
-            error.message === PerpsErrorMessage.AgentNotFound
-          ) {
-            throw new PerpsError(
-              PerpsErrorCode.SDKError,
-              `Nothing to revoke for '${action}' on '${PROVIDER_KEY}': no session agent is stored for ${address}.`
-            )
-          }
-          throw error
-        }
+        const agent = await getAgentToRevoke(agentStore, address, PROVIDER_KEY)
+        return { params: { agentAddress: agent.address } }
       }
       // SDK-signed actions (trades) carry the agent as the on-wire
       // signerAddress. User-signed actions (builder-fee, account mode,
@@ -319,20 +297,10 @@ export function hyperliquidProvider(
 
     // A session-agent revoke the venue acknowledged leaves the stored key
     // unusable. An indeterminate or failed revoke keeps it.
-    onExecuteResults: async (
+    onExecuteResults: (
       address: Address,
       results: ActionResult[]
-    ): Promise<void> => {
-      if (
-        results.some(
-          (result) =>
-            result.action === ActionType.REVOKE_SESSION_AGENT &&
-            isSubmittedOrAccepted(result)
-        )
-      ) {
-        await agentStore.remove(address)
-      }
-    },
+    ): Promise<void> => removeAgentOnRevoke(agentStore, address, results),
 
     getAccount: (
       params: ProviderGetAccountParams,

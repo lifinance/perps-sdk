@@ -240,8 +240,12 @@ export {
 } from './services/resolveSubscribeQuote.js'
 export {
   type AgentKey,
+  type AgentKeyMethods,
   AgentKeyStore,
   type AgentKeyStoreOptions,
+  agentKeyMethods,
+  getAgentToRevoke,
+  removeAgentOnRevoke,
 } from './storage/AgentKeyStore.js'
 export { localStorageAdapter } from './storage/encryptedStorage.js'
 export {

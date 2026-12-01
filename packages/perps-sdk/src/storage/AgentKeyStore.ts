@@ -1,8 +1,13 @@
-import { PerpsErrorCode } from '@lifi/perps-types'
+import {
+  type ActionResult,
+  ActionType,
+  PerpsErrorCode,
+} from '@lifi/perps-types'
 import { type Address, type Hex, isAddress, isHex } from 'viem'
 import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts'
 import { PerpsErrorMessage } from '../errors/constants.js'
 import { PerpsError } from '../errors/PerpsError.js'
+import { isSubmittedOrAccepted } from '../utils/actionResult.js'
 import { localStorageAdapter } from './encryptedStorage.js'
 import { parseStoredRecord } from './parseStoredRecord.js'
 import type { StorageAdapter } from './types.js'
@@ -48,7 +53,8 @@ const isAgentKey = (value: unknown): value is AgentKey => {
  * @public
  */
 export interface AgentKeyStoreOptions {
-  prefix: string
+  /** Defaults to `lifi-perps-agent`. */
+  prefix?: string
   providerKey: string
   tool: string
 }
@@ -79,7 +85,7 @@ export class AgentKeyStore {
   }
 
   private storageKey(address: Address): string {
-    return `${this.options.prefix}:${address.toLowerCase()}:${this.options.providerKey}`
+    return `${this.options.prefix ?? 'lifi-perps-agent'}:${address.toLowerCase()}:${this.options.providerKey}`
   }
 
   /**
@@ -189,5 +195,74 @@ export class AgentKeyStore {
   /** Clear the in-memory cache. Does not remove persisted agents. */
   clearCache(): void {
     this.cache.clear()
+  }
+}
+
+/**
+ * Agent keypair methods that a provider plugin exposes over its
+ * {@link AgentKeyStore}.
+ * @public
+ */
+export interface AgentKeyMethods {
+  getAgentAddress(address: Address): Promise<Address>
+  hasAgent(address: Address): Promise<boolean>
+  removeAgent(address: Address): Promise<void>
+  importAgent(address: Address, privateKey: Hex): Promise<AgentKey>
+}
+
+/** The {@link AgentKeyMethods} of `store`. @public */
+export const agentKeyMethods = (store: AgentKeyStore): AgentKeyMethods => ({
+  getAgentAddress: async (address) => (await store.get(address)).address,
+  hasAgent: (address) => store.has(address),
+  removeAgent: (address) => store.remove(address),
+  importAgent: (address, privateKey) => store.import(address, privateKey),
+})
+
+/**
+ * The stored agent that a `REVOKE_SESSION_AGENT` action revokes. It never
+ * creates an agent.
+ *
+ * @throws {PerpsError} `SDKError` when no agent is stored for `address`.
+ * @public
+ */
+export async function getAgentToRevoke(
+  store: AgentKeyStore,
+  address: Address,
+  providerKey: string
+): Promise<AgentKey> {
+  try {
+    return await store.get(address)
+  } catch (error) {
+    if (
+      error instanceof PerpsError &&
+      error.message === PerpsErrorMessage.AgentNotFound
+    ) {
+      throw new PerpsError(
+        PerpsErrorCode.SDKError,
+        `Nothing to revoke for '${ActionType.REVOKE_SESSION_AGENT}' on '${providerKey}': no session agent is stored for ${address}.`
+      )
+    }
+    throw error
+  }
+}
+
+/**
+ * Remove the stored agent when the venue took a `REVOKE_SESSION_AGENT`
+ * action. An indeterminate or failed revoke keeps it.
+ * @public
+ */
+export async function removeAgentOnRevoke(
+  store: AgentKeyStore,
+  address: Address,
+  results: ActionResult[]
+): Promise<void> {
+  if (
+    results.some(
+      (result) =>
+        result.action === ActionType.REVOKE_SESSION_AGENT &&
+        isSubmittedOrAccepted(result)
+    )
+  ) {
+    await store.remove(address)
   }
 }
