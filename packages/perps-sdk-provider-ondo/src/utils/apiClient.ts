@@ -4,6 +4,7 @@ import {
   fetchWithRetry,
   PerpsError,
   type ResolvedRetryPolicy,
+  VENUE_RETRY_DEFAULTS,
 } from '@lifi/perps-sdk'
 import { PerpsErrorCode } from '@lifi/perps-types'
 import type { OndoGenericResponse } from '../types/auth.js'
@@ -57,24 +58,10 @@ export class OndoSessionExpiredError extends PerpsError {
 
 /** @internal */
 export const ONDO_RETRY_DEFAULTS: ResolvedRetryPolicy = {
-  enabled: true,
+  ...VENUE_RETRY_DEFAULTS,
   maxAttempts: 2,
   baseDelayMs: 1_000,
   maxDelayMs: 30_000,
-  respectRetryAfter: true,
-  classify: ({ response }) => {
-    if (response.status === 429) {
-      return 'retry-rate-limit'
-    }
-    if (
-      response.status === 502 ||
-      response.status === 503 ||
-      response.status === 504
-    ) {
-      return 'retry-server'
-    }
-    return 'fail'
-  },
 }
 
 /** @internal */
