@@ -9,6 +9,7 @@ import type {
 } from './enums.js'
 import type { FundingHistoryRange } from './funding.js'
 import type { OhlcvInterval } from './market.js'
+import type { Address } from './primitives.js'
 
 /** A fixed option value presented for a provider action parameter. @public */
 export interface ParamOption {
@@ -158,6 +159,15 @@ export interface ProviderFunding {
   payoutCadenceSeconds: number
 }
 
+/** The token that a venue deposit takes, on the EVM chain that holds it. @public */
+export interface ProviderDepositToken {
+  chainId: number
+  /** EIP-55 checksummed token contract. */
+  address: Address
+  decimals: number
+  symbol: string
+}
+
 /**
  * Provider descriptor containing capabilities, actions, categories, and
  * optional deposit/trading limits.
@@ -186,6 +196,16 @@ export interface Provider {
   actions: ProviderAction[]
   categories: ProviderCategory[]
   wsUrl?: string
+  /**
+   * Venue REST host that the SDK provider reads directly. Absent when the
+   * SDK provider does not take its host from the backend.
+   */
+  apiUrl?: string
+  /**
+   * Token that the venue deposit takes. Absent when the SDK provider does not
+   * take its deposit token from the backend.
+   */
+  depositToken?: ProviderDepositToken
   /** Global funding metadata shared by all markets at this provider. */
   funding?: ProviderFunding
   /**
