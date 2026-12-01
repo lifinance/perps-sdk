@@ -1,4 +1,8 @@
-import type { DeclaredDepositAsset } from '@lifi/perps-sdk'
+import {
+  ARBITRUM_NATIVE_GAS,
+  ARBITRUM_USDC,
+  type DeclaredDepositAsset,
+} from '@lifi/perps-sdk'
 import type { FeeTier } from '@lifi/perps-types'
 
 /** Provider key of TxFlow in the LI.FI backend's `/providers` response. @public */
@@ -56,18 +60,7 @@ export interface TxflowDepositAssets {
 export const TXFLOW_DEPOSIT_ASSETS: Readonly<
   Record<TxflowNetwork, TxflowDepositAssets>
 > = {
-  mainnet: {
-    collateral: {
-      chainId: 42161,
-      address: '0xaf88d065e77c8cC2239327C5EDb3A432268e5831',
-      decimals: 6,
-    },
-    gas: {
-      chainId: 42161,
-      address: '0x0000000000000000000000000000000000000000',
-      decimals: 18,
-    },
-  },
+  mainnet: { collateral: ARBITRUM_USDC, gas: ARBITRUM_NATIVE_GAS },
   testnet: {
     collateral: {
       chainId: 421614,

@@ -352,6 +352,8 @@ export { isSubmittedOrAccepted } from './utils/actionResult.js'
 export { paginateActivity } from './utils/activityPaging.js'
 export { createSafeFunction } from './utils/createSafeFunction.js'
 export {
+  ARBITRUM_NATIVE_GAS,
+  ARBITRUM_USDC,
   ETHEREUM_NATIVE_GAS,
   ETHEREUM_USDC,
   HYPERLIQUID_USDC,
