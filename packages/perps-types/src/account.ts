@@ -3,6 +3,7 @@ import type { DecimalString } from './decimal.js'
 import type {
   ActionType,
   ActivityType,
+  DepositStatus,
   FillClassification,
   LiquidationMethod,
   LiquidityRole,
@@ -117,7 +118,8 @@ export interface OrderBase {
   statusReason?: string
   originalSize: DecimalString
   remainingSize: DecimalString
-  filledSize: DecimalString
+  /** `null` when the venue order data does not establish the filled size. */
+  filledSize: DecimalString | null
   averagePrice?: DecimalString
   reduceOnly: boolean
   /** Parent of a placement TP/SL leg or TWAP child; absent on position-level triggers. */
@@ -162,6 +164,7 @@ export interface TriggerOrder extends OrderBase {
 /** Time-weighted execution parent. */
 export interface TwapOrder extends OrderBase {
   type: OrderType.TWAP
+  filledSize: DecimalString
   durationSeconds: number
   startedAt: string
 }
@@ -459,8 +462,8 @@ export interface BaseActivity {
 }
 
 /**
- * Account activity representing a completed deposit. `amount` is a decimal
- * string in `asset`'s units.
+ * Account activity representing a deposit. `amount` is a decimal string in
+ * `asset`'s units.
  *
  * @public
  */
@@ -475,6 +478,13 @@ export interface DepositActivity extends BaseActivity {
   counterpartyAddress?: string
   /** Fully-resolved block-explorer URL for the on-chain deposit tx. */
   explorerLink?: string
+  /**
+   * Source-chain transaction that funded the deposit, as the venue reports it.
+   * Absent when the venue reports none.
+   */
+  txHash?: string
+  /** Absent when the venue reports no status. */
+  status?: DepositStatus
 }
 
 /**
