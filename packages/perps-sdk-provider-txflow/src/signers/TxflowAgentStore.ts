@@ -15,7 +15,6 @@ export class TxflowAgentStore extends AgentKeyStore {
   constructor(storage?: StorageAdapter) {
     super(
       {
-        prefix: 'lifi-perps-txflow-agent',
         providerKey: TXFLOW_PROVIDER_KEY,
         tool: '@lifi/perps-sdk-provider-txflow',
       },
