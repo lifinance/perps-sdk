@@ -81,6 +81,9 @@ importers:
         specifier: ^1.1.19
         version: 1.1.19
     devDependencies:
+      '@lifi/sdk':
+        specifier: 4.12.1
+        version: 4.12.1
       '@types/big.js':
         specifier: ^7.0.0
         version: 7.0.0

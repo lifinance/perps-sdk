@@ -73,9 +73,16 @@
     "partysocket": "^1.1.19"
   },
   "peerDependencies": {
+    "@lifi/sdk": "^4.12.1",
     "viem": "2.57.11 || ^2.57.17"
   },
+  "peerDependenciesMeta": {
+    "@lifi/sdk": {
+      "optional": true
+    }
+  },
   "devDependencies": {
+    "@lifi/sdk": "4.12.1",
     "@types/big.js": "^7.0.0",
     "@vitest/coverage-v8": "^5.1.0",
     "madge": "^8.0.0",

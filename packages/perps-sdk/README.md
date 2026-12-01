@@ -23,11 +23,15 @@ Core of the [LI.FI Perps SDK](https://public-perps-docs.mintlify.app/) — a Typ
 Install the core SDK plus the provider plugin(s) for the DEX(es) you target:
 
 ```bash
-pnpm add @lifi/perps-sdk @lifi/perps-sdk-provider-hyperliquid viem@2.58.7
+pnpm add @lifi/perps-sdk @lifi/perps-sdk-provider-hyperliquid @lifi/sdk viem@2.58.7
 ```
 
 `viem` is a peer dependency of each SDK package. The host app supplies the
 `viem` copy that the SDK uses. The peer dependency range is `2.57.11 || ^2.57.17`.
+`@lifi/sdk` (`^4.12.1`) is an optional peer dependency of `@lifi/perps-sdk`.
+The deposit planner reads LI.FI routes and tokens through it, and loads it on
+the first `planDeposit()` call. Install it to plan a deposit. Other features do
+not need it.
 
 | Package | Install for |
 | --- | --- |
@@ -348,6 +352,67 @@ example reads the withdrawal types and withdraws with the selected type.
 read. Hyperliquid does not implement it, so the client resolves `undefined`
 for it. A `DepositActivity` row carries `txHash` and `status` when the venue
 reports them.
+
+`planDeposit()` resolves the ordered steps that fund an account from one
+source asset. Pass the `provider`, the `address`, and the `source`: its
+`chainId`, `tokenAddress`, and `amount` in base units. The result is a
+`DepositPlan` of plain data that a runner executes and can save:
+
+- `{ kind: 'setupRequired', setup }` when the venue flow needs setup first,
+  for example an Ondo login or deposit address.
+- `{ kind: 'ready', flow, createsAccount, steps }` otherwise. `createsAccount`
+  is `true` when the provider reports no account for the address before the
+  deposit.
+
+Each step carries the data that its runner needs. A `lifiSwap`, `fundingSwap`,
+or `refuel` step holds a LI.FI `Route`. A `rawTransfer` step holds the chain,
+the token, the base-unit amount, and the recipient. A `venueDeposit` step holds
+the params of the venue `DEPOSIT` action. The planner takes the route in
+`params.route` for the `lifiSwap` or `fundingSwap` step when the caller passes
+one that moves the source to the destination, else the recommended LI.FI route.
+
+The flow decides the steps:
+
+- A `lifiSwap` flow gives one `lifiSwap` step.
+- When a `lifiSwap` flow names a venue deposit address and the source is the
+  destination token itself, the plan gives a `rawTransfer` step instead. A
+  `refuel` step comes first when the wallet holds less native gas on that chain
+  than the LI.FI gas suggestion.
+- A `lifiSwap` flow without a venue deposit address rejects a source that is
+  the destination token itself with `ValidationError`, because the wallet
+  already holds the venue collateral.
+- A `venueDepositPipeline` flow gives a `venueDeposit` step of the source
+  amount when the source is the pipeline collateral.
+- For another source, a `venueDepositPipeline` flow gives a `fundingSwap` step
+  into the collateral and a `venueDeposit` step of the route `toAmountMin`.
+- A `venueDepositPipeline` flow puts a `refuel` step first when the wallet
+  holds less native gas on the pipeline chain than the requirement. The
+  planner uses the LI.FI gas suggestion when the flow does not declare
+  `gasUnits`. When the flow declares `gasUnits`, as Lighter does, the planner
+  uses the larger of the suggestion and the gas units at the live fees
+  (`2 × baseFee + max(maxPriorityFee, 2 gwei)`). If neither estimate is
+  available, the planner does not add a `refuel` step.
+
+A `refuel` step spends source tokens in addition to `source.amount`, sized by
+`calculateRefuelAmount`. A source that is the native gas token on the gas chain
+pays for the deposit out of the same balance. The planner checks the gas
+against the balance that remains after `source.amount`. It throws
+`InsufficientBalance` when that balance is too small, and when the wallet cannot
+pay a refuel beside `source.amount`. The planner reads the balances and the
+fees from the chain's RPC in the LI.FI chain list. It throws `ValidationError`
+when `source.amount` is not a positive base-unit integer, and `RouteNotFound`
+when LI.FI offers no route.
+
+```ts
+const plan = await client.planDeposit({
+  provider: 'lighter',
+  address: '0xUser',
+  source: { chainId: 42161, tokenAddress: '0xUsdc', amount: '100000000' },
+})
+if (plan.kind === 'ready') {
+  console.log(plan.createsAccount, plan.steps.map((step) => step.kind))
+}
+```
 
 ```ts
 import { PerpsClient, isTwapOrder } from '@lifi/perps-sdk'

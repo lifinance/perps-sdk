@@ -24,9 +24,11 @@ import type {
   TriggerOrderInput,
   WithdrawalParams,
 } from '@lifi/perps-types'
+import type { Route } from '@lifi/sdk'
 import type { Account, Address, WalletClient } from 'viem'
 import type { RetryConfig } from '../transport/retryPolicy.js'
 import type { RequestInterceptor, SwitchChainHook } from './config.js'
+import type { DepositSource } from './deposit.js'
 import type { PerpsProviderPlugin } from './provider.js'
 
 /**
@@ -303,6 +305,23 @@ export interface GetSetupParams {
 export interface GetDepositFlowParams {
   provider: string
   address: Address
+}
+
+/**
+ * Parameters for {@link PerpsClient.planDeposit}.
+ *
+ * @public
+ */
+export interface PlanDepositParams {
+  provider: string
+  address: Address
+  source: DepositSource
+  /**
+   * A LI.FI route from `source` to the deposit destination, for the
+   * `lifiSwap` or `fundingSwap` step. Omit it to take the recommended route.
+   * A plan without such a step ignores it.
+   */
+  route?: Route
 }
 
 /**

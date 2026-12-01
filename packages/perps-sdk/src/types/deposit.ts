@@ -1,4 +1,5 @@
-import type { ActionType } from '@lifi/perps-types'
+import type { ActionType, DecimalString } from '@lifi/perps-types'
+import type { Route } from '@lifi/sdk'
 import type { Address } from 'viem'
 
 /**
@@ -37,6 +38,21 @@ export interface DepositFlowLifiSwap {
 }
 
 /**
+ * Gas units the two venue-deposit transactions spend on the pipeline chain.
+ *
+ * @public
+ */
+export interface VenueDepositGasUnits {
+  /** `gasUsed` of the collateral approval. */
+  approve: number
+  /**
+   * Gas limit a wallet sets on the venue deposit. A wallet checks the balance
+   * against `gasLimit × maxFeePerGas`, not against `gasUsed`.
+   */
+  deposit: number
+}
+
+/**
  * Fund an address that has no venue account yet, or an existing account on a
  * venue whose collateral no LI.FI route credits directly. Collateral and the
  * native gas to broadcast with are both needed on `chainId`, where the venue's
@@ -55,6 +71,8 @@ export interface DepositFlowVenueDepositPipeline {
   collateral: DeclaredDepositAsset
   /** Action type used to stage the deposit pipeline. */
   bridgeAction: ActionType.DEPOSIT
+  /** Gas units for approval and deposit. If absent, only the LI.FI suggestion applies. */
+  gasUnits?: VenueDepositGasUnits
 }
 
 /**
@@ -80,3 +98,123 @@ export type DepositFlow =
   | DepositFlowLifiSwap
   | DepositFlowVenueDepositPipeline
   | DepositFlowSetupRequired
+
+/**
+ * The asset a deposit spends, by chain, token, and base-unit amount.
+ *
+ * @public
+ */
+export interface DepositSource {
+  chainId: number
+  /** ERC-20 address, or the zero address for the native token. */
+  tokenAddress: Address
+  /** Amount in base units of the token. */
+  amount: DecimalString
+}
+
+/**
+ * A LI.FI route that buys the native gas the venue deposit or the raw transfer
+ * needs on its chain. The route spends source tokens in addition to
+ * {@link DepositSource.amount}.
+ *
+ * @public
+ */
+export interface DepositStepRefuel {
+  kind: 'refuel'
+  route: Route
+}
+
+/**
+ * A LI.FI route that swaps the source into the pipeline collateral on the
+ * pipeline chain, ahead of the venue deposit.
+ *
+ * @public
+ */
+export interface DepositStepFundingSwap {
+  kind: 'fundingSwap'
+  route: Route
+}
+
+/**
+ * A LI.FI route that credits the venue destination directly.
+ *
+ * @public
+ */
+export interface DepositStepLifiSwap {
+  kind: 'lifiSwap'
+  route: Route
+}
+
+/**
+ * A plain ERC-20 `transfer` of the destination token to a venue-provisioned
+ * deposit address.
+ *
+ * @public
+ */
+export interface DepositStepRawTransfer {
+  kind: 'rawTransfer'
+  chainId: number
+  tokenAddress: Address
+  /** Amount in base units of the token. */
+  amount: DecimalString
+  toAddress: Address
+}
+
+/**
+ * The venue {@link ActionType.DEPOSIT} action, with the params it takes.
+ *
+ * @public
+ */
+export interface DepositStepVenueDeposit {
+  kind: 'venueDeposit'
+  chainId: number
+  tokenAddress: Address
+  /**
+   * Amount in base units of the token: the source amount, or the
+   * `toAmountMin` of the funding swap that precedes this step.
+   */
+  amount: DecimalString
+}
+
+/**
+ * One step of a {@link DepositPlan}, with the data a runner needs to execute it.
+ *
+ * @public
+ */
+export type DepositStep =
+  | DepositStepRefuel
+  | DepositStepFundingSwap
+  | DepositStepLifiSwap
+  | DepositStepRawTransfer
+  | DepositStepVenueDeposit
+
+/**
+ * The venue setup that must complete before a deposit can be planned.
+ *
+ * @public
+ */
+export interface DepositPlanSetupRequired {
+  kind: 'setupRequired'
+  /** Setup action types that must be completed, in execution order. */
+  setup: ActionType[]
+}
+
+/**
+ * The ordered steps that fund the venue account from the source asset.
+ *
+ * @public
+ */
+export interface DepositPlanReady {
+  kind: 'ready'
+  flow: DepositFlowLifiSwap | DepositFlowVenueDepositPipeline
+  /** The provider reported no account for the address before the deposit. */
+  createsAccount: boolean
+  steps: DepositStep[]
+}
+
+/**
+ * Plain serializable data that a runner executes and can save.
+ *
+ * @public
+ */
+export type DepositPlan = DepositPlanSetupRequired | DepositPlanReady
