@@ -6,6 +6,7 @@ import type {
   ActionParamsMap,
   PlaceTwapOrderParams as ActionPlaceTwapOrderParams,
   ActionStep,
+  ActionType,
   DecimalString,
   MarginMode,
   MarketRef,
@@ -14,6 +15,7 @@ import type {
   OnboardParams,
   OrderSide,
   OrderType,
+  PerpsErrorCode,
   PortfolioHistoryBounds,
   PortfolioHistoryRange,
   SetupAction,
@@ -114,6 +116,30 @@ export interface PerpsClientOptions {
    */
   switchChain?: SwitchChainHook
 }
+
+/**
+ * Event that {@link PerpsClient.onSetupStale} sends when a venue refuses a
+ * write because the trading credential is not valid. The cached `checkSetup`
+ * result of `provider` and `address` is then out of date.
+ *
+ * @public
+ */
+export interface SetupStaleEvent {
+  provider: string
+  address: Address
+  /** The action that the write asked the client to run. */
+  action: ActionType
+  /** A code in `SETUP_STALE_ERROR_CODES`. */
+  errorCode: PerpsErrorCode
+}
+
+/**
+ * Listener for {@link SetupStaleEvent}. The client does not wait for the
+ * listener. It logs a warning if the listener throws or returns a rejection.
+ *
+ * @public
+ */
+export type SetupStaleListener = (event: SetupStaleEvent) => void
 
 /**
  * Parameters for the internal `buildProviderSetup` helper that materialises

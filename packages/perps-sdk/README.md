@@ -501,6 +501,46 @@ try {
 }
 ```
 
+### Setup-stale signal
+
+`onSetupStale(listener)` registers a listener for one signal: a venue refused
+a write because the trading credential is not valid. The method returns a
+function that removes the registration. Use the signal to mark the cached
+setup result as stale in one place, not in each write path.
+
+The listener receives a `SetupStaleEvent`: `{ provider, address, action,
+errorCode }`. `action` is the action that the write asked the client to run.
+`SETUP_STALE_ERROR_CODES` holds the codes `SetupRequired`,
+`AgentUnauthorized`, `Unauthorized`, and `SignatureInvalid`.
+
+- The client calls each listener one time for each execution report that
+  holds a `Failed` result with one of these codes.
+- The client calls the listeners after the provider plugin reads the report.
+  Thus, a plugin removes a refused credential before the listener runs.
+- The client also calls each listener one time when a write throws a
+  `PerpsError` with one of these codes. A `PerpsExecutionError` whose
+  `response` holds such a result also calls the listeners.
+- An action that runs again sends one signal for each report.
+- A `Failed` result with another code, an `Indeterminate` result, and a
+  result without `errorCode` send no signal.
+- The client does not wait for listeners. If a listener throws or returns a
+  rejection, the client logs a warning without the error details.
+
+The signal covers each write wrapper, setup step, setup option, and revoke.
+Meta actions, such as `submitOnboarding()`, have no provider and send no
+signal. The SDK reads the error codes only. It does not read the venue error
+text.
+
+`checkSetup()` can send the signal when it runs an SDK-signed setup step.
+Concurrent calls for the same provider and address share one result. Read
+`checkSetup()` outside the listener, when you need the setup result.
+
+```ts
+const removeListener = client.onSetupStale(({ provider, address }) => {
+  setupCache.markStale(provider, address)
+})
+```
+
 ### Available balance reads
 
 `getAccountSummary()` rolls an account snapshot up into an `AccountSummary`.
