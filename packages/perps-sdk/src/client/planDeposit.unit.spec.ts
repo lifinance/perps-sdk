@@ -559,6 +559,44 @@ describe('PerpsClient.planDeposit', () => {
   describe('venueDepositPipeline flow', () => {
     const suggestion = { amount: '2000000000000000', amountUsd: '4' }
 
+    it('refuels an Extended deposit on the LI.FI suggestion alone', async () => {
+      const gasAsset = { chainId: 42161, address: zeroAddress, decimals: 18 }
+      const flow = {
+        kind: 'venueDepositPipeline',
+        chainId: 42161,
+        gasAsset,
+        collateral: { chainId: 42161, address: ARBITRUM_USDC, decimals: 6 },
+        bridgeAction: ActionType.DEPOSIT,
+      } satisfies DepositFlow
+      const refuelRoute = route(
+        { ...sources.arbitrumUsdc, amount: '2400000' },
+        gasAsset
+      )
+      mockLifi([refuelRoute])
+      mockGasChain(42161, {
+        suggestion,
+        balance: 1_000_000_000_000_000n,
+        baseFeePerGas: null,
+        maxPriorityFeePerGas: 0n,
+      })
+      const { client } = clientWith(flow)
+
+      await expect(plan(client, sources.arbitrumUsdc)).resolves.toEqual({
+        kind: 'ready',
+        flow,
+        createsAccount: false,
+        steps: [
+          { kind: 'refuel', route: refuelRoute },
+          {
+            kind: 'venueDeposit',
+            chainId: 42161,
+            tokenAddress: ARBITRUM_USDC,
+            amount: '100000000',
+          },
+        ],
+      })
+    })
+
     // The requirement is the 0.002 ETH suggestion: 344,195 units × (2 × 1 gwei
     // + 2 gwei floor) = 0.00137678 ETH is below it.
     it('plans no refuel when the native source leaves the gas requirement', async () => {

@@ -387,10 +387,11 @@ The flow decides the steps:
   into the collateral and a `venueDeposit` step of the route `toAmountMin`.
 - A `venueDepositPipeline` flow puts a `refuel` step first when the wallet
   holds less native gas on the pipeline chain than the requirement. The
-  requirement is the larger of the LI.FI gas suggestion and the flow's declared
-  `gasUnits` at the live fees (`2 × baseFee + max(maxPriorityFee, 2 gwei)`).
-  The Lighter provider declares the approve and deposit gas units of each
-  chain.
+  planner uses the LI.FI gas suggestion when the flow does not declare
+  `gasUnits`. When the flow declares `gasUnits`, as Lighter does, the planner
+  uses the larger of the suggestion and the gas units at the live fees
+  (`2 × baseFee + max(maxPriorityFee, 2 gwei)`). If neither estimate is
+  available, the planner does not add a `refuel` step.
 
 A `refuel` step spends source tokens in addition to `source.amount`, sized by
 `calculateRefuelAmount`. A source that is the native gas token on the gas chain

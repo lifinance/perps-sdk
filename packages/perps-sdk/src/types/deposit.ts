@@ -71,8 +71,8 @@ export interface DepositFlowVenueDepositPipeline {
   collateral: DeclaredDepositAsset
   /** Action type used to stage the deposit pipeline. */
   bridgeAction: ActionType.DEPOSIT
-  /** Gas units the approval and the venue deposit spend on `chainId`. */
-  gasUnits: VenueDepositGasUnits
+  /** Gas units for approval and deposit. If absent, only the LI.FI suggestion applies. */
+  gasUnits?: VenueDepositGasUnits
 }
 
 /**
