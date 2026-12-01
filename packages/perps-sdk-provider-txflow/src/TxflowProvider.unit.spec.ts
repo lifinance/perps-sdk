@@ -341,6 +341,45 @@ describe('txflowProvider', () => {
     })
   })
 
+  it.each([
+    ['1', ['1']],
+    ['2', []],
+  ])('filters the order history on the instrument id of market %s', async (marketId, ids) => {
+    const bodies = stubFetch({
+      historicalOrders: page([
+        {
+          order: {
+            coin: 'BTC',
+            instrumentId: 1,
+            side: 'B',
+            limitPx: '60000',
+            sz: '0',
+            origSz: '0.001',
+            oid: 1,
+            timestamp: 1720000000000,
+            orderType: 'Limit',
+            tif: 'Gtc',
+            reduceOnly: false,
+            isTrigger: false,
+            triggerPx: '0',
+            isPositionTpsl: false,
+          },
+          status: 'filled',
+          statusTimestamp: 1720000000000,
+        },
+      ]),
+    })
+
+    const { orders } = await setup().getOrders({
+      address: RECORDED_ADDRESS,
+      statuses: [OrderStatus.FILLED],
+      marketId,
+    })
+
+    expect(bodies[0]?.coin).toBe(marketId)
+    expect(orders.map((order) => order.orderId)).toEqual(ids)
+  })
+
   it('finds one order in the history by its venue id', async () => {
     stubFetch({
       ...recorded('frontendOpenOrders', 'historicalOrders'),

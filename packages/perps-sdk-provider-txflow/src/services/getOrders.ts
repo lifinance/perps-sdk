@@ -214,7 +214,12 @@ export const getOrders = async (
     ...open.flatMap((row) => mapOrderRow(context, row, TxflowOrderStatus.OPEN)),
     ...history.data
       // An open order shows in both reads; the open read is the current one.
-      .filter((row) => row.status.toLowerCase() !== TxflowOrderStatus.OPEN)
+      .filter(
+        (row) =>
+          row.status.toLowerCase() !== TxflowOrderStatus.OPEN &&
+          (params.marketId === undefined ||
+            String(row.order.instrumentId) === params.marketId)
+      )
       .flatMap((row) =>
         mapOrderRow(context, row.order, row.status, row.statusTimestamp)
       ),
