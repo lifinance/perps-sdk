@@ -328,6 +328,7 @@ const MATH_SAMPLES: Record<string, readonly unknown[]> = {
   ],
   calculateNotionalValue: ['0.5', '60000'],
   calculateOrderbookWalk: [[{ price: '100', size: '1' }], '50'],
+  calculatePositionRoe: [LONG_POSITION],
   calculateRealizedPnl: [
     { entryPrice: '100', closePrice: '150', closeSize: '1', isLong: true },
   ],

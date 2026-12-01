@@ -1,14 +1,15 @@
 import {
   ACTIVE_ORDER_STATUSES,
   type ActionSignerContribution,
+  calculatePositionRoe,
   calculateTransferable,
-  compareDecimalStrings,
   createWarnOnce,
   type DepositFlow,
   estimateLiquidationPriceAtMarketRate,
   getMarketRegistry,
   getProviders,
   isDecimalStringGreaterThan,
+  isLeverageEqualToSetting,
   localStorageAdapter,
   PerpsError,
   type PerpsProviderPlugin,
@@ -26,6 +27,7 @@ import {
   type ProviderGetWithdrawableBalancesParams,
   type ProviderGetWithdrawFlowParams,
   type ProviderWithdrawableBalance,
+  remarkPositionRoe,
   resolveQuote,
   resolveRetryPolicy,
   type SDKRequestOptions,
@@ -99,11 +101,7 @@ import { requireExtendedCollateralAsset } from './utils/collateralAsset.js'
 import { mapAssetOperation, mapFundingPayment } from './utils/mapActivity.js'
 import { mapFill } from './utils/mapFill.js'
 import { mapOrder } from './utils/mapOrder.js'
-import {
-  calculateRoe,
-  mapPosition,
-  remarkPosition,
-} from './utils/mapPosition.js'
+import { mapPosition } from './utils/mapPosition.js'
 import { snapOrderPrice, snapOrderSize } from './utils/orderFormatting.js'
 
 /**
@@ -815,22 +813,11 @@ export const extendedProvider = (
 
     snapOrderSize,
 
-    calculateRoe,
+    calculateRoe: calculatePositionRoe,
 
-    remarkPosition,
+    remarkPosition: remarkPositionRoe,
 
-    isLeverageEqual: (requested, reported) => {
-      if (
-        !isDecimalStringGreaterThan(requested, '0') ||
-        !isDecimalStringGreaterThan(reported.leverage, '0')
-      ) {
-        throw new PerpsError(
-          PerpsErrorCode.ValidationError,
-          'Leverage must be above zero'
-        )
-      }
-      return compareDecimalStrings(requested, reported.leverage) === 0
-    },
+    isLeverageEqual: isLeverageEqualToSetting,
 
     triggerOrders: { modifyCanChangeType: false },
 

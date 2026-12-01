@@ -1,14 +1,15 @@
 import {
   type ActionSignerContribution,
+  calculatePositionRoe,
   type DepositFlow,
   estimateLiquidationPriceAtMarketRate,
-  isDecimalStringEqual,
-  isDecimalStringGreaterThan,
+  isLeverageEqualToSetting,
   isSubmittedOrAccepted,
   PerpsError,
   PerpsErrorMessage,
   type PerpsProviderPlugin,
   type PerpsSDKClient,
+  remarkPositionRoe,
   resolveQuote,
   type SignActionsContext,
   type SignActionsResult,
@@ -53,7 +54,6 @@ import {
   type TxflowAgentKey,
   TxflowAgentStore,
 } from './signers/TxflowAgentStore.js'
-import { calculateRoe, remarkPosition } from './utils/mapPosition.js'
 import { snapOrderPrice, snapOrderSize } from './utils/orderFormatting.js'
 
 /**
@@ -328,22 +328,11 @@ export function txflowProvider(
 
     snapOrderSize,
 
-    calculateRoe,
+    calculateRoe: calculatePositionRoe,
 
-    remarkPosition,
+    remarkPosition: remarkPositionRoe,
 
-    isLeverageEqual: (requested, reported) => {
-      if (
-        !isDecimalStringGreaterThan(requested, '0') ||
-        !isDecimalStringGreaterThan(reported.leverage, '0')
-      ) {
-        throw new PerpsError(
-          PerpsErrorCode.ValidationError,
-          'Leverage must be above zero'
-        )
-      }
-      return isDecimalStringEqual(requested, reported.leverage)
-    },
+    isLeverageEqual: isLeverageEqualToSetting,
 
     triggerOrders: { modifyCanChangeType: true },
 

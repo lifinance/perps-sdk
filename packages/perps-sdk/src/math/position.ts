@@ -677,3 +677,44 @@ export function remarkPositionValues(
         : position.unrealizedPnl,
   })
 }
+
+/**
+ * Initial-margin ROE of a position from its venue leverage, or `undefined`
+ * when the size, entry price or leverage is missing or not above zero.
+ * @public
+ */
+export function calculatePositionRoe(position: Position): string | undefined {
+  const { unrealizedPnl, size, entryPrice, leverage } = position
+  if (
+    !isDecimalString(unrealizedPnl) ||
+    !isDecimalString(size) ||
+    !isDecimalStringGreaterThan(size, '0') ||
+    !isDecimalString(entryPrice) ||
+    !isDecimalStringGreaterThan(entryPrice, '0') ||
+    !isDecimalString(leverage) ||
+    !isDecimalStringGreaterThan(leverage, '0')
+  ) {
+    return undefined
+  }
+  return calculateInitialMarginRoe(unrealizedPnl, size, entryPrice, leverage)
+}
+
+/**
+ * {@link remarkPositionValues}, then the {@link calculatePositionRoe} of the
+ * new values. The snapshot margin does not change.
+ * @public
+ */
+export function remarkPositionRoe(
+  position: Position,
+  markPrice: string
+): Position {
+  const remarked = remarkPositionValues(position, markPrice)
+  if (remarked === position) {
+    return position
+  }
+  const roe = calculatePositionRoe(remarked)
+  if (roe !== undefined) {
+    remarked.returnOnEquity = roe
+  }
+  return remarked
+}

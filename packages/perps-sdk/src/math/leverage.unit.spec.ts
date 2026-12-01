@@ -6,6 +6,7 @@ import {
 } from '@lifi/perps-types'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
+  isLeverageEqualToSetting,
   resolveExactLeverage,
   safeResolveExactLeverage,
   validateInitialMarginFractionBps,
@@ -144,5 +145,21 @@ describe('safeResolveExactLeverage', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
     expect(safeResolveExactLeverage({})).toBeUndefined()
     expect(warn).toHaveBeenCalledOnce()
+  })
+})
+
+describe('isLeverageEqualToSetting', () => {
+  it('compares the multiples as decimals', () => {
+    expect(isLeverageEqualToSetting('10', { leverage: '10.0' })).toBe(true)
+    expect(isLeverageEqualToSetting('10', { leverage: '5' })).toBe(false)
+  })
+
+  it.each([
+    ['0', '10'],
+    ['10', '0'],
+  ])('throws ValidationError for %s and %s', (requested, leverage) => {
+    expect(() => isLeverageEqualToSetting(requested, { leverage })).toThrow(
+      expect.objectContaining({ code: PerpsErrorCode.ValidationError })
+    )
   })
 })
