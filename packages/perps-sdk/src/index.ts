@@ -50,6 +50,7 @@ export {
   decimalStringToScaledInteger,
   numberToDecimalString,
   roundDecimalString,
+  roundDecimalStringToIncrement,
   safeDecimalStringToScaledInteger,
   safeNumberToDecimalString,
   safeRoundDecimalString,
