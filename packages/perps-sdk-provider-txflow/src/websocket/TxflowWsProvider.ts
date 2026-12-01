@@ -48,6 +48,7 @@ import { mapOrder, mapOrderStatus } from '../utils/mapOrder.js'
 // nothing for about 16 s.
 const PING_PAYLOAD = '{"method":"ping"}'
 const PING_INTERVAL_MS = 10_000
+const ORDER_DETAILS_CONCURRENCY = 4
 
 /** Subscription object of one `/ws` channel; `type` names the channel. */
 interface SubState {
@@ -412,24 +413,33 @@ export class TxflowWsProvider extends WsProviderBase<SubState> {
     for (const row of open ?? []) {
       timesInForce.set(String(row.oid), row.tif)
     }
-    await Promise.all(
-      oids
-        .filter((oid) => !timesInForce.has(oid))
-        .map(async (oid) => {
-          const details = await this.readFrameEnrichment(
-            'orderDetails',
-            (signal) =>
-              infoRequest<TxflowOrderDetails>(
-                this.apiUrl,
-                { type: 'orderDetails', orderId: oid },
-                txflowInfoOptions(client, { signal })
-              )
-          )
-          if (details !== undefined) {
-            timesInForce.set(oid, details.orderDetails.order.tif)
-          }
-        })
-    )
+    // The decode chain runs one frame at a time, so a frame only needs its
+    // own order ids made unique.
+    const missing = [...new Set(oids)].filter((oid) => !timesInForce.has(oid))
+    for (
+      let start = 0;
+      start < missing.length;
+      start += ORDER_DETAILS_CONCURRENCY
+    ) {
+      await Promise.all(
+        missing
+          .slice(start, start + ORDER_DETAILS_CONCURRENCY)
+          .map(async (oid) => {
+            const details = await this.readFrameEnrichment(
+              'orderDetails',
+              (signal) =>
+                infoRequest<TxflowOrderDetails>(
+                  this.apiUrl,
+                  { type: 'orderDetails', orderId: oid },
+                  txflowInfoOptions(client, { signal })
+                )
+            )
+            if (details !== undefined) {
+              timesInForce.set(oid, details.orderDetails.order.tif)
+            }
+          })
+      )
+    }
     return timesInForce
   }
 

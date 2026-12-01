@@ -58,10 +58,14 @@ const collect = () => {
 describe('TxflowWsProvider', () => {
   let infoReads: string[]
   let openOrders: { oid: number; tif: string }[]
+  let detailsInFlight: number
+  let maxDetailsInFlight: number
 
   beforeEach(() => {
     infoReads = []
     openOrders = []
+    detailsInFlight = 0
+    maxDetailsInFlight = 0
     vi.stubGlobal(
       'fetch',
       async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -77,6 +81,12 @@ describe('TxflowWsProvider', () => {
         expect(url).toBe('https://rpc.txflow-testnet.xyz/info')
         const body = JSON.parse(String(init?.body)) as { type: string }
         infoReads.push(body.type)
+        if (body.type === 'orderDetails') {
+          detailsInFlight += 1
+          maxDetailsInFlight = Math.max(maxDetailsInFlight, detailsInFlight)
+          await new Promise((resolve) => setTimeout(resolve, 1))
+          detailsInFlight -= 1
+        }
         const data =
           body.type === 'frontendOpenOrders'
             ? openOrders
@@ -296,6 +306,29 @@ describe('TxflowWsProvider', () => {
         },
       ],
     })
+  })
+
+  it('reads the details of each off-book order once, at most four at a time', async () => {
+    const { provider, feed } = setup()
+    const { events, listener } = collect()
+    await provider.subscribe(
+      { dex: 'txflow', channel: 'orderUpdates', address: RECORDED_ADDRESS },
+      listener
+    )
+    const frame = JSON.parse(recordedFrames('orderUpdates')[1] ?? '') as {
+      data: { order: { oid: number } }[]
+    }
+    const [row] = frame.data
+    frame.data = [1, 1, 2, 3, 4, 5, 6].map((oid) => ({
+      ...row,
+      order: { ...row?.order, oid },
+    })) as typeof frame.data
+
+    feed(JSON.stringify(frame))
+    await vi.waitFor(() => expect(events).toHaveLength(1))
+
+    expect(infoReads.filter((type) => type === 'orderDetails')).toHaveLength(6)
+    expect(maxDetailsInFlight).toBe(4)
   })
 
   it('upserts open orders and evicts cancelled ones', async () => {
