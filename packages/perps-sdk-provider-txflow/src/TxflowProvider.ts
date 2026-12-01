@@ -1,20 +1,23 @@
 import {
   type ActionSignerContribution,
+  agentKeyMethods,
   calculatePositionRoe,
   type DepositFlow,
   estimateLiquidationPriceAtMarketRate,
+  getAgentToRevoke,
   isLeverageEqualToSetting,
-  isSubmittedOrAccepted,
   PerpsError,
-  PerpsErrorMessage,
   type PerpsProviderPlugin,
   type PerpsSDKClient,
   ProviderContextRef,
   remarkPositionRoe,
+  removeAgentOnRevoke,
   resolveQuote,
   type SignActionsContext,
   type SignActionsResult,
   type StorageAdapter,
+  snapPriceToMarketGrid,
+  snapSizeToMarketGrid,
 } from '@lifi/perps-sdk'
 import {
   type AccountConfig,
@@ -54,7 +57,6 @@ import {
   type TxflowAgentKey,
   TxflowAgentStore,
 } from './signers/TxflowAgentStore.js'
-import { snapOrderPrice, snapOrderSize } from './utils/orderFormatting.js'
 
 /**
  * Options for {@link txflowProvider}.
@@ -137,14 +139,7 @@ export function txflowProvider(
 
     bind: (client: PerpsSDKClient): void => contextRef.bind(client),
 
-    getAgentAddress: async (address) => (await agentStore.get(address)).address,
-
-    hasAgent: (address) => agentStore.has(address),
-
-    removeAgent: (address) => agentStore.remove(address),
-
-    importAgent: (address, privateKey) =>
-      agentStore.import(address, privateKey),
+    ...agentKeyMethods(agentStore),
 
     resolveActionRequest: async (
       action: ActionType,
@@ -165,25 +160,16 @@ export function txflowProvider(
       // TxFlow revokes an agent by its label, so the label rides with the
       // address. With no stored agent there is nothing to revoke.
       if (action === ActionType.REVOKE_SESSION_AGENT) {
-        try {
-          const agent = await agentStore.get(address)
-          return {
-            params: {
-              agentAddress: agent.address,
-              agentName: agentNameFor(agent.address),
-            },
-          }
-        } catch (error) {
-          if (
-            error instanceof PerpsError &&
-            error.message === PerpsErrorMessage.AgentNotFound
-          ) {
-            throw new PerpsError(
-              PerpsErrorCode.SDKError,
-              `Nothing to revoke for '${action}' on '${TXFLOW_PROVIDER_KEY}': no session agent is stored for ${address}.`
-            )
-          }
-          throw error
+        const agent = await getAgentToRevoke(
+          agentStore,
+          address,
+          TXFLOW_PROVIDER_KEY
+        )
+        return {
+          params: {
+            agentAddress: agent.address,
+            agentName: agentNameFor(agent.address),
+          },
         }
       }
       if (signer === PerpsSigner.SDK) {
@@ -201,22 +187,10 @@ export function txflowProvider(
     ): Promise<SignActionsResult> =>
       txflowSignActions(agentStore, method, steps, address, ctx),
 
-    // A revoke that TxFlow accepted leaves the stored key unusable. An
-    // indeterminate or failed revoke keeps it.
-    onExecuteResults: async (
+    onExecuteResults: (
       address: Address,
       results: ActionResult[]
-    ): Promise<void> => {
-      if (
-        results.some(
-          (result) =>
-            result.action === ActionType.REVOKE_SESSION_AGENT &&
-            isSubmittedOrAccepted(result)
-        )
-      ) {
-        await agentStore.remove(address)
-      }
-    },
+    ): Promise<void> => removeAgentOnRevoke(agentStore, address, results),
 
     getAccount: (params, opts) =>
       getAccount(contextRef.require(), { address: params.address }, opts),
@@ -324,9 +298,10 @@ export function txflowProvider(
 
     getAccountSummary: (account) => getAccountSummary(account),
 
-    snapOrderPrice,
+    snapOrderPrice: (market, price) =>
+      snapPriceToMarketGrid(market, price, 'TxFlow'),
 
-    snapOrderSize,
+    snapOrderSize: snapSizeToMarketGrid,
 
     calculateRoe: calculatePositionRoe,
 
