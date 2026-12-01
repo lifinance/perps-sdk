@@ -935,6 +935,8 @@ export class PerpsClient {
    *   no record of the transaction yet. Treat `undefined` as not yet credited.
    * @throws {PerpsError} When the provider plugin is not registered, or the
    *   venue read fails.
+   * @throws {PerpsError} `SetupRequired` when the venue needs a credential (a
+   *   Lighter auth token) and none is stored.
    * @public
    */
   async getDepositStatus(

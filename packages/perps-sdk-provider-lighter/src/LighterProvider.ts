@@ -1423,6 +1423,11 @@ export const createLighterProvider = (
       params: ProviderGetDepositStatusParams,
       opts?: SDKRequestOptions
     ): Promise<DepositStatus | undefined> {
+      const txHash = params.txHash.toLowerCase()
+      // Lighter writes '' for a row without an L1 hash, so '' names no deposit.
+      if (txHash === '') {
+        return undefined
+      }
       const client = apiClient(opts)
       const account = await fetchAccountIfExists(client, params.address)
       if (account === undefined) {
@@ -1432,8 +1437,8 @@ export const createLighterProvider = (
         'deposit status read',
         params.address
       )
-      const txHash = params.txHash.toLowerCase()
       const deposit = await retryOnRevoked(params.address, token, async (t) => {
+        const sentCursors = new Set<string>()
         let cursor: string | undefined
         do {
           const page = await fetchDepositHistory(
@@ -1449,7 +1454,13 @@ export const createLighterProvider = (
           if (match !== undefined) {
             return match
           }
-          cursor = page.cursor || undefined
+          const next = page.cursor || undefined
+          // A cursor the scan already sent repeats its pages without end.
+          cursor =
+            next === undefined || sentCursors.has(next) ? undefined : next
+          if (cursor !== undefined) {
+            sentCursors.add(cursor)
+          }
         } while (cursor !== undefined)
         return undefined
       })
