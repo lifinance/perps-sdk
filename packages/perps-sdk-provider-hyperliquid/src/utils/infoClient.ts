@@ -37,8 +37,9 @@ const HYPERLIQUID_STATUS_ERROR_CODES = {
 } as const
 
 /** @internal */
-export const HYPERLIQUID_RETRY_DEFAULTS: ResolvedRetryPolicy =
-  VENUE_RETRY_DEFAULTS
+export const HYPERLIQUID_RETRY_DEFAULTS: ResolvedRetryPolicy = {
+  ...VENUE_RETRY_DEFAULTS,
+}
 
 /**
  * Transport options for a direct Hyperliquid REST request. `policy`
