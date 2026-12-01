@@ -65,39 +65,41 @@ export const getAccount = async (
   opts?: SDKRequestOptions
 ): Promise<AccountResponse> => {
   const { address } = params
-  const [state, access, agents, builders, collateral] = await Promise.all([
-    readInfo<TxflowClearinghouseState>(
-      context,
-      'clearinghouseState',
-      address,
-      {},
-      opts
-    ),
-    readInfo<TxflowAccountAccessStatus>(
-      context,
-      'accountAccessStatus',
-      address,
-      {},
-      opts
-    ),
-    readInfo<TxflowApprovedAgents>(
-      context,
-      'approvedAgents',
-      address,
-      {},
-      opts
-    ),
-    readInfo<TxflowApprovedBuilders>(
-      context,
-      'approvedBuilders',
-      address,
-      {},
-      opts
-    ),
-    requireCollateralAsset(context.client, opts),
-    marketRegistry(context).sync(),
-  ])
-  const feeTier = await readFeeTier(context, address, opts)
+  const [state, access, agents, builders, collateral, feeTier] =
+    await Promise.all([
+      readInfo<TxflowClearinghouseState>(
+        context,
+        'clearinghouseState',
+        address,
+        {},
+        opts
+      ),
+      readInfo<TxflowAccountAccessStatus>(
+        context,
+        'accountAccessStatus',
+        address,
+        {},
+        opts
+      ),
+      readInfo<TxflowApprovedAgents>(
+        context,
+        'approvedAgents',
+        address,
+        {},
+        opts
+      ),
+      readInfo<TxflowApprovedBuilders>(
+        context,
+        'approvedBuilders',
+        address,
+        {},
+        opts
+      ),
+      requireCollateralAsset(context.client, opts),
+      marketRegistry(context)
+        .sync()
+        .then(() => readFeeTier(context, address, opts)),
+    ])
 
   const units = state.marginSummary.totalRawUsd
   const unrealizedPnl = calculateUnrealizedPnl(state.marginSummary)
