@@ -330,6 +330,11 @@ export interface PlaceOrderParams {
   side: OrderSide
   type?: Exclude<OrderType, OrderType.TWAP>
   size: DecimalString
+  /**
+   * Price as a decimal wire string; required by limit-style orders.
+   * On a `MARKET` order, Hyperliquid and Lighter use it as the worst fill
+   * price. Ondo ignores it and sends no price to the venue.
+   */
   price?: DecimalString
   leverage?: number
   /**
