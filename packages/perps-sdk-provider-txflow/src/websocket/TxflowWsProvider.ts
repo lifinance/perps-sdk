@@ -21,6 +21,7 @@ import {
   type MarketContext,
   type Order,
   type OrderbookLevel,
+  OrderSide,
   PerpsErrorCode,
   type Subscription,
 } from '@lifi/perps-types'
@@ -39,10 +40,11 @@ import {
   type TxflowOrder,
   type TxflowOrderDetails,
   TxflowOrderType,
-  TxflowSide,
+  type TxflowSide,
 } from '../types/wire.js'
 import { infoRequest, txflowInfoOptions } from '../utils/infoClient.js'
 import { mapOrder, mapOrderStatus } from '../utils/mapOrder.js'
+import { toOrderSide } from '../utils/side.js'
 
 // The node pings back `{"method":"PONG"}` and closes a socket that sent
 // nothing for about 16 s.
@@ -362,7 +364,7 @@ export class TxflowWsProvider extends WsProviderBase<SubState> {
           price: trade.px,
           size: trade.sz,
           timestamp: trade.time,
-          side: trade.side === TxflowSide.BUY ? 'buy' : 'sell',
+          side: toOrderSide(trade.side) === OrderSide.BUY ? 'buy' : 'sell',
           id: String(trade.tid),
         })),
       })

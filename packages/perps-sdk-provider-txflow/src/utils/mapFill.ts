@@ -4,13 +4,9 @@ import {
   isDecimalStringZero,
   timestampToIsoString,
 } from '@lifi/perps-sdk'
-import {
-  type Fill,
-  LiquidityRole,
-  type MarketDisplay,
-  OrderSide,
-} from '@lifi/perps-types'
-import { type TxflowFill, TxflowSide, TxflowTradeSide } from '../types/wire.js'
+import { type Fill, LiquidityRole, type MarketDisplay } from '@lifi/perps-types'
+import { type TxflowFill, TxflowTradeSide } from '../types/wire.js'
+import { toOrderSide } from './side.js'
 
 /**
  * Map a TxFlow fill. `tradeSide` gives the liquidity role; the legacy
@@ -21,7 +17,7 @@ import { type TxflowFill, TxflowSide, TxflowTradeSide } from '../types/wire.js'
  */
 export const mapFill = (fill: TxflowFill, market: MarketDisplay): Fill => {
   const asset = fill.feeToken
-  const side = fill.side === TxflowSide.BUY ? OrderSide.BUY : OrderSide.SELL
+  const side = toOrderSide(fill.side)
   return buildFill(
     {
       id: String(fill.tid),

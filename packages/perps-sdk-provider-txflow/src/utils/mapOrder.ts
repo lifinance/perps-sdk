@@ -9,7 +9,6 @@ import {
   type MarketDisplay,
   type Order,
   type OrderBase,
-  OrderSide,
   OrderStatus,
   OrderType,
   PerpsErrorCode,
@@ -20,10 +19,10 @@ import {
   type TxflowOrder,
   TxflowOrderStatus,
   TxflowOrderType,
-  TxflowSide,
   TxflowTimeInForce,
   TxflowTriggerType,
 } from '../types/wire.js'
+import { toOrderSide } from './side.js'
 import { buildTxflowError } from './txflowError.js'
 
 const venueError = (message: string) =>
@@ -146,7 +145,7 @@ export function mapOrder(
     orderId: parseOrderId(row.oid),
     ...(row.cloid ? { clientOrderId: row.cloid } : {}),
     market,
-    side: row.side === TxflowSide.BUY ? OrderSide.BUY : OrderSide.SELL,
+    side: toOrderSide(row.side),
     ...mapOrderStatus(status),
     originalSize: row.origSz,
     remainingSize: row.sz,
