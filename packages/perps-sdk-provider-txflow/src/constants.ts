@@ -64,7 +64,7 @@ export const TXFLOW_DEPOSIT_ASSETS: Readonly<
   testnet: {
     collateral: {
       chainId: 421614,
-      address: '0x75faf114eafb1BDbe2F0316DF893fd58CE46AA4d',
+      address: '0x1088d67f6664ecaeb64a4c45e2a9456540e39f8c',
       decimals: 6,
     },
     gas: {
