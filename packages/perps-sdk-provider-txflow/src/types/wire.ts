@@ -169,6 +169,11 @@ export interface TxflowHistoricalOrder {
   statusTimestamp: number
 }
 
+/** `orderDetails` response: one order with the `historicalOrders` row shape. @public */
+export interface TxflowOrderDetails {
+  orderDetails: TxflowHistoricalOrder
+}
+
 /** @public */
 export interface TxflowFill {
   coin: string

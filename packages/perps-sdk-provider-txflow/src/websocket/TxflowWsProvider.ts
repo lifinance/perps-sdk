@@ -1,5 +1,6 @@
 import {
   ACTIVE_ORDER_STATUSES,
+  DecodeChain,
   divideDecimalString,
   getMarketRegistry,
   type MarketRegistry,
@@ -36,6 +37,7 @@ import type {
   TxflowActiveAssetData,
   TxflowClearinghouseState,
   TxflowOrder,
+  TxflowOrderDetails,
 } from '../types/wire.js'
 import { infoRequest, txflowInfoOptions } from '../utils/infoClient.js'
 import { mapOrder, mapOrderStatus } from '../utils/mapOrder.js'
@@ -63,7 +65,8 @@ interface AssetCtxFrame {
 }
 
 interface BookFrame {
-  coin: string
+  /** Instrument id. The node sends `null` when it cannot resolve one. */
+  id: number | null
   time: number
   levels: [{ px: string; sz: string }[], { px: string; sz: string }[]]
 }
@@ -92,8 +95,8 @@ interface OrderUpdateFrame {
  */
 export interface TxflowWsProviderOptions {
   /**
-   * TxFlow host for the one `/info` read the stream needs (`perpMeta`, to name
-   * the order books). Defaults to the host of the WebSocket URL.
+   * TxFlow host for the `/info` reads of the stream: positions and the time in
+   * force of streamed orders. Defaults to the host of the WebSocket URL.
    */
   apiUrl?: string
 }
@@ -118,8 +121,9 @@ export class TxflowWsProvider extends WsProviderBase<SubState> {
   private readonly wireRefs = new Map<string, number>()
   private contexts: Record<string, MarketContext> = {}
   private orderUpdatesAddress: string | undefined
-  /** Market id by the instrument name that order book frames carry. */
-  private bookMarketIds: Promise<Map<string, string>> | undefined
+  private readonly orderUpdateChain = new DecodeChain('every', (error) =>
+    wsLog.handlerFailure(this.providerKey, error)
+  )
 
   constructor(
     wsUrl: string = DEFAULT_TXFLOW_WS_URL,
@@ -188,9 +192,6 @@ export class TxflowWsProvider extends WsProviderBase<SubState> {
     if (sub.channel === 'orderUpdates') {
       this.claimOrderUpdates(sub.address)
     }
-    if (sub.channel === 'orderbook') {
-      await this.loadBookMarketIds()
-    }
     await this.registry?.sync()
     const payload = wirePayload(sub)
     const key = JSON.stringify(payload)
@@ -235,25 +236,6 @@ export class TxflowWsProvider extends WsProviderBase<SubState> {
     this.orderUpdatesAddress = user
   }
 
-  private loadBookMarketIds(): Promise<Map<string, string>> {
-    this.bookMarketIds ??= infoRequest<{
-      universe: { name: string; index: number }[]
-    }>(
-      this.apiUrl,
-      { type: 'perpMeta', includeDelisted: false },
-      this.client && txflowInfoOptions(this.client)
-    )
-      .then(
-        ({ universe }) =>
-          new Map(universe.map((meta) => [meta.name, String(meta.index)]))
-      )
-      .catch((error: unknown) => {
-        this.bookMarketIds = undefined
-        throw error
-      })
-    return this.bookMarketIds
-  }
-
   protected sendSubscribe(state: SubState): void {
     this.send('subscribe', state.payload)
   }
@@ -268,6 +250,8 @@ export class TxflowWsProvider extends WsProviderBase<SubState> {
   }
 
   protected override onClose(): void {
+    this.orderUpdateChain.reset()
+    this.wireRefs.clear()
     this.contexts = {}
     this.orderUpdatesAddress = undefined
   }
@@ -300,7 +284,7 @@ export class TxflowWsProvider extends WsProviderBase<SubState> {
         this.emitMarketsContext(() => ({ ...this.contexts }))
         return
       case 'l2Book':
-        void this.handleBook(data as BookFrame)
+        this.handleBook(data as BookFrame)
         return
       case 'trades':
         this.handleTrades(data as TradeFrame[])
@@ -344,11 +328,11 @@ export class TxflowWsProvider extends WsProviderBase<SubState> {
     }
   }
 
-  private async handleBook(frame: BookFrame): Promise<void> {
-    const marketId = (await this.loadBookMarketIds()).get(frame.coin)
-    if (marketId === undefined) {
+  private handleBook(frame: BookFrame): void {
+    if (frame.id === null) {
       return
     }
+    const marketId = String(frame.id)
     const [bids, asks] = frame.levels
     this.emit(`orderbook:${marketId}`, {
       channel: 'orderbook',
@@ -389,6 +373,70 @@ export class TxflowWsProvider extends WsProviderBase<SubState> {
     if (address === undefined) {
       return
     }
+    this.orderUpdateChain.push(async () => {
+      const timesInForce = await this.readTimesInForce(address, updates)
+      if (this.orderUpdatesAddress !== address) {
+        return
+      }
+      this.emitOrderUpdates(address, updates, timesInForce)
+    })
+  }
+
+  // The frames carry no time in force. The open orders give it for a resting
+  // order, and `orderDetails` gives it for an order that left the book.
+  private async readTimesInForce(
+    user: string,
+    updates: OrderUpdateFrame[]
+  ): Promise<Map<number, string>> {
+    const client = this.client
+    const oids = updates
+      .filter(
+        (update) =>
+          !update.order.isTrigger && update.order.orderType === 'Limit'
+      )
+      .map((update) => update.order.oid)
+    const timesInForce = new Map<number, string>()
+    if (oids.length === 0 || client === undefined) {
+      return timesInForce
+    }
+    const open = await this.readFrameEnrichment(
+      'frontendOpenOrders',
+      (signal) =>
+        infoRequest<TxflowOrder[]>(
+          this.apiUrl,
+          { type: 'frontendOpenOrders', user },
+          txflowInfoOptions(client, { signal })
+        )
+    )
+    for (const row of open ?? []) {
+      timesInForce.set(row.oid, row.tif)
+    }
+    await Promise.all(
+      oids
+        .filter((oid) => !timesInForce.has(oid))
+        .map(async (oid) => {
+          const details = await this.readFrameEnrichment(
+            'orderDetails',
+            (signal) =>
+              infoRequest<TxflowOrderDetails>(
+                this.apiUrl,
+                { type: 'orderDetails', orderId: oid },
+                txflowInfoOptions(client, { signal })
+              )
+          )
+          if (details !== undefined) {
+            timesInForce.set(oid, details.orderDetails.order.tif)
+          }
+        })
+    )
+    return timesInForce
+  }
+
+  private emitOrderUpdates(
+    address: string,
+    updates: OrderUpdateFrame[],
+    timesInForce: Map<number, string>
+  ): void {
     const orders: Order[] = []
     const terminated: string[] = []
     for (const update of updates) {
@@ -401,14 +449,23 @@ export class TxflowWsProvider extends WsProviderBase<SubState> {
         if (update.order.isTrigger && update.order.triggerPx === undefined) {
           continue
         }
+        const tif = timesInForce.get(update.order.oid)
+        if (
+          !update.order.isTrigger &&
+          update.order.orderType === 'Limit' &&
+          tif === undefined
+        ) {
+          wsLog.droppedRow(this.providerKey, 'order', `${id}: no time in force`)
+          continue
+        }
         const found = this.registry?.get(String(update.order.asset))
         if (found !== undefined) {
           orders.push(
             mapOrder(
               {
                 ...update.order,
-                // The frame carries no time in force; a resting order is GTC.
-                tif: 'Gtc',
+                // A market or trigger order reads no time in force.
+                tif: tif ?? '',
                 isPositionTpsl: false,
                 triggerPx: update.order.triggerPx ?? '',
               },

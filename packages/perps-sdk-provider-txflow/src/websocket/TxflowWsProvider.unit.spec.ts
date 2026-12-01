@@ -5,6 +5,7 @@ import {
   OrderType,
   PositionSide,
   type SubscriptionEvent,
+  TimeInForce,
 } from '@lifi/perps-types'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
@@ -55,24 +56,34 @@ const collect = () => {
 }
 
 describe('TxflowWsProvider', () => {
+  let infoReads: string[]
+  let openOrders: { oid: number; tif: string }[]
+
   beforeEach(() => {
-    vi.stubGlobal('fetch', async (input: RequestInfo | URL) => {
-      const url = String(input)
-      if (url.startsWith(`${BACKEND}/markets`)) {
-        return new Response(JSON.stringify(MARKETS_RESPONSE))
+    infoReads = []
+    openOrders = []
+    vi.stubGlobal(
+      'fetch',
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input)
+        if (url.startsWith(`${BACKEND}/markets`)) {
+          return new Response(JSON.stringify(MARKETS_RESPONSE))
+        }
+        if (url.startsWith(`${BACKEND}/providers`)) {
+          return new Response(
+            JSON.stringify({ providers: [PROVIDER_METADATA] })
+          )
+        }
+        expect(url).toBe('https://rpc.txflow-testnet.xyz/info')
+        const body = JSON.parse(String(init?.body)) as { type: string }
+        infoReads.push(body.type)
+        const data =
+          body.type === 'frontendOpenOrders'
+            ? openOrders
+            : { orderDetails: { order: { tif: 'Gtc' } } }
+        return new Response(JSON.stringify({ success: true, code: 0, data }))
       }
-      if (url.startsWith(`${BACKEND}/providers`)) {
-        return new Response(JSON.stringify({ providers: [PROVIDER_METADATA] }))
-      }
-      expect(url).toBe('https://rpc.txflow-testnet.xyz/info')
-      return new Response(
-        JSON.stringify({
-          success: true,
-          code: 0,
-          data: { universe: [{ name: 'BTC-USDC', index: 1 }] },
-        })
-      )
-    })
+    )
   })
 
   afterEach(() => {
@@ -198,7 +209,7 @@ describe('TxflowWsProvider', () => {
     expect(Object.keys(event?.data ?? {}).sort()).toEqual(['1', '16'])
   })
 
-  it('routes the order book by the instrument name in the frame', async () => {
+  it('routes the order book by the instrument id in the frame', async () => {
     const { provider, feed } = setup()
     const { events, listener } = collect()
     await provider.subscribe(
@@ -221,6 +232,44 @@ describe('TxflowWsProvider', () => {
         asks: [{ price: '59661.4', size: '1.3490' }, {}, {}],
       },
     })
+  })
+
+  it('routes the order book of a market that the stream did not see before', async () => {
+    const { provider, feed } = setup()
+    const { events, listener } = collect()
+    await provider.subscribe(
+      { dex: 'txflow', channel: 'orderbook', marketId: '16' },
+      listener
+    )
+    const frame = JSON.parse(recordedFrames('l2Book')[0] ?? '')
+    frame.data.id = 16
+
+    feed(JSON.stringify(frame))
+
+    expect(events[0]).toMatchObject({
+      channel: 'orderbook',
+      data: { marketId: '16' },
+    })
+    expect(infoReads).toEqual([])
+  })
+
+  it('subscribes the wire again after a close', async () => {
+    const { provider, sent } = setup()
+    await provider.subscribe(
+      { dex: 'txflow', channel: 'trades', marketId: '1' },
+      () => {}
+    )
+
+    provider.close()
+    await provider.subscribe(
+      { dex: 'txflow', channel: 'trades', marketId: '1' },
+      () => {}
+    )
+
+    expect(sent.map((frame) => frame.method)).toEqual([
+      'subscribe',
+      'subscribe',
+    ])
   })
 
   it('maps public trades', async () => {
@@ -257,10 +306,19 @@ describe('TxflowWsProvider', () => {
       listener
     )
 
+    openOrders = [{ oid: 263825110300, tif: 'GTC' }]
     const [placed, cancelled] = recordedFrames('orderUpdates')
     feed(placed ?? '')
+    await vi.waitFor(() => expect(events).toHaveLength(1))
+    openOrders = []
     feed(cancelled ?? '')
+    await vi.waitFor(() => expect(events).toHaveLength(2))
 
+    expect(infoReads).toEqual([
+      'frontendOpenOrders',
+      'frontendOpenOrders',
+      'orderDetails',
+    ])
     expect(events[0]).toMatchObject({
       channel: 'orderUpdates',
       data: {
@@ -271,6 +329,7 @@ describe('TxflowWsProvider', () => {
             type: OrderType.LIMIT,
             status: OrderStatus.OPEN,
             price: '41762.9',
+            timeInForce: TimeInForce.GTC,
           },
         ],
         terminated: [],
@@ -281,6 +340,23 @@ describe('TxflowWsProvider', () => {
         orders: [{ status: OrderStatus.CANCELLED }],
         terminated: ['263825110300'],
       },
+    })
+  })
+
+  it('reads the time in force of a post-only order from the open orders', async () => {
+    const { provider, feed } = setup()
+    const { events, listener } = collect()
+    await provider.subscribe(
+      { dex: 'txflow', channel: 'orderUpdates', address: RECORDED_ADDRESS },
+      listener
+    )
+    openOrders = [{ oid: 263825110300, tif: 'ALO' }]
+
+    feed(recordedFrames('orderUpdates')[0] ?? '')
+    await vi.waitFor(() => expect(events).toHaveLength(1))
+
+    expect(events[0]).toMatchObject({
+      data: { orders: [{ timeInForce: TimeInForce.POST_ONLY }] },
     })
   })
 
