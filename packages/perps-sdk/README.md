@@ -57,6 +57,10 @@ const client = createPerpsClient({
 const { markets } = await getMarkets(client, { provider: 'hyperliquid' })
 ```
 
+The [`hyperliquid/01-market-data.ts`](https://github.com/lifinance/perps-sdk/tree/main/examples/hyperliquid/01-market-data.ts)
+example reads the providers, the markets, an order book, candles, the funding
+history, and a quote.
+
 Pass your key when you have one, or when you target `develop.li.quest` or
 `staging.li.quest`:
 
@@ -66,6 +70,20 @@ const client = createPerpsClient({
   providers: [hyperliquidProvider()],
 })
 ```
+
+### Client options
+
+`createPerpsClient()` returns a `PerpsSDKClient`. The service functions, for
+example `getMarkets`, and `PerpsWsClient` take this client. `PerpsClient`
+creates its own `PerpsSDKClient`, and its `client` property gives that client.
+The two constructors accept different options:
+
+| Option | `createPerpsClient()` | `new PerpsClient()` |
+| --- | --- | --- |
+| `integrator`, `apiKey`, `apiUrl`, `providers` | Yes | Yes |
+| `userWallet` | Yes | No. Call `setUserWallet()`. |
+| `retry`, `fetch`, `requestInterceptor` | Yes | No |
+| `switchChain` | No | Yes. You can also call `setSwitchChain()`. |
 
 ## Reference registry caching
 
@@ -157,6 +175,9 @@ rate as a signed fraction: `rate × (365 × 24 × 60 × 60 ÷ ratePeriodSeconds)
 It does not compound. Use `Provider.funding.ratePeriodSeconds` for the live
 rate and for the settled rates, because they have the same unit.
 
+The [`hyperliquid/01-market-data.ts`](https://github.com/lifinance/perps-sdk/tree/main/examples/hyperliquid/01-market-data.ts)
+example reads the funding history of one market.
+
 ## Portfolio history
 
 `getPortfolioHistory(client, { provider, address, range, bounds? })` returns
@@ -231,7 +252,11 @@ if (history.opening === undefined) {
 ```
 
 Provider plugins call the exported `buildPortfolioHistoryWindow(provider,
-points, bounds)` for the cut and the rebase. See `src/math/README.md`.
+points, bounds)` for the cut and the rebase. See
+[`src/math/README.md`](https://github.com/lifinance/perps-sdk/tree/main/packages/perps-sdk/src/math/README.md).
+
+The [`hyperliquid/05-account-data.ts`](https://github.com/lifinance/perps-sdk/tree/main/examples/hyperliquid/05-account-data.ts)
+example reads the portfolio history without `bounds`.
 
 ## High-level client
 
@@ -244,9 +269,20 @@ Use the order's opaque `market.id` for this market context, not a display symbol
 The SDK sends the value unchanged in the action parameters.
 Calls without `assetId` keep the same behavior.
 
+These examples show the trade wrappers:
+
+- [`hyperliquid/06-limit-order.ts`](https://github.com/lifinance/perps-sdk/tree/main/examples/hyperliquid/06-limit-order.ts):
+  `placeOrder()`, `modifyOrders()`, and `cancelOrders()`.
+- [`hyperliquid/07-position-lifecycle.ts`](https://github.com/lifinance/perps-sdk/tree/main/examples/hyperliquid/07-position-lifecycle.ts):
+  `placeOrder()` with take-profit and stop-loss orders.
+- [`hyperliquid/08-twap-order.ts`](https://github.com/lifinance/perps-sdk/tree/main/examples/hyperliquid/08-twap-order.ts):
+  `placeTwapOrder()` and `cancelTwapOrder()`.
+
 Account-specific reads go directly to the venue. `getOrders()` returns the
 `Order` union with regular, trigger, and TWAP rows. Its default filter includes
 PENDING, OPEN, PARTIALLY_FILLED, and TRIGGERED. Use `statuses` to read history.
+The [`hyperliquid/05-account-data.ts`](https://github.com/lifinance/perps-sdk/tree/main/examples/hyperliquid/05-account-data.ts)
+example reads the orders and the other account data.
 
 Orders and fills show a venue liquidation:
 
@@ -286,6 +322,9 @@ floored at zero. A `max` of zero funds no withdrawal. An absent
 An absent `withdrawalFee` means that no fee source is known. It does not prove
 that the venue charges no fee. `max` then equals `available`.
 
+The [`hyperliquid/10-withdraw.ts`](https://github.com/lifinance/perps-sdk/tree/main/examples/hyperliquid/10-withdraw.ts)
+example reads the withdrawable balances and withdraws USDC.
+
 `getWithdrawalTypes()` returns the withdrawal types an address can choose per
 withdrawable holding. Each row has a `source` (`categoryId` and `asset.id`) and
 one option per `WithdrawalType`. An option has its own `max` and the
@@ -298,13 +337,17 @@ fails, Lighter offers `STANDARD` only. The client removes each option whose
 `max` is below the asset's `minWithdrawalAmount`. The client resolves
 `undefined` for Hyperliquid and Ondo.
 
+The [`lighter/10-withdraw.ts`](https://github.com/lifinance/perps-sdk/tree/main/examples/lighter/10-withdraw.ts)
+example reads the withdrawal types and withdraws with the selected type.
+
 `getDepositStatus()` reads the status of one deposit as a `DepositStatus`:
 `PENDING`, `CREDITED`, or `FAILED`. Pass the `address`, and the `chainId` and
 `txHash` of the source-chain transaction that funded the deposit. The read gives
 `undefined` when the venue has no record of the transaction yet. Treat
-`undefined` as not yet credited. Ondo implements the read. Hyperliquid and
-Lighter do not implement it, so the client resolves `undefined` for them. A
-`DepositActivity` row carries `txHash` and `status` when the venue reports them.
+`undefined` as not yet credited. Lighter, Lighter RH, and Ondo implement the
+read. Hyperliquid does not implement it, so the client resolves `undefined`
+for it. A `DepositActivity` row carries `txHash` and `status` when the venue
+reports them.
 
 ```ts
 import { PerpsClient, isTwapOrder } from '@lifi/perps-sdk'
@@ -342,13 +385,18 @@ step, in step order. Each result carries a `UserActionStatus`:
 before a retry.
 
 ```ts
-const { results } = await client.executeAction(request)
+import { isSubmittedOrAccepted } from '@lifi/perps-sdk'
+
+const { results } = await client.placeOrder(params)
 for (const result of results) {
   if (!isSubmittedOrAccepted(result)) {
     console.warn(result.status, result.error)
   }
 }
 ```
+
+The [`hyperliquid/06-limit-order.ts`](https://github.com/lifinance/perps-sdk/tree/main/examples/hyperliquid/06-limit-order.ts)
+example checks each write result with `isSubmittedOrAccepted()`.
 
 A failed or indeterminate step is a result, not an exception. The SDK signs
 and sends no further client step after a step that is not `Submitted` or
@@ -440,6 +488,9 @@ const availableToTrade = await client.getAvailableToTrade({
 })
 console.log(availableToTrade.buy, availableToTrade.sell)
 ```
+
+The [`hyperliquid/05-account-data.ts`](https://github.com/lifinance/perps-sdk/tree/main/examples/hyperliquid/05-account-data.ts)
+example reads `getAccountSummary()` and `getAvailableToTrade()`.
 
 ### Margin health
 
@@ -777,8 +828,7 @@ One verb names one kind of transformation.
 
 No function in `decimal/`, `math/` or `wire/` uses a `derive`, `predict` or
 `convert` verb, or a bare noun as its name. The boundary spec checks every
-name in these tiers against this table, and lists each exception with its
-reason.
+name in these tiers against this table. It allows no exception.
 
 ## WebSocket
 
@@ -797,6 +847,13 @@ const unsubscribe = await ws.subscribe(
   (event) => console.log(event.data)
 )
 ```
+
+`PerpsWsClient` takes the `PerpsSDKClient` from `createPerpsClient()`. With a
+`PerpsClient`, pass its `client` property. The
+[`hyperliquid/02-market-stream.ts`](https://github.com/lifinance/perps-sdk/tree/main/examples/hyperliquid/02-market-stream.ts)
+example subscribes to the market channels, and the
+[`hyperliquid/09-account-stream.ts`](https://github.com/lifinance/perps-sdk/tree/main/examples/hyperliquid/09-account-stream.ts)
+example subscribes to the account channels.
 
 ### Subscription errors and account authorization
 
@@ -937,7 +994,7 @@ This required contract method is a breaking SDK change for custom providers.
 
 ### Credential storage
 
-Every provider persists its trading credentials (agent keys, API keys, session tokens) through a pluggable `StorageAdapter`. The default `localStorageAdapter` encrypts values with AES-GCM before writing to browser `localStorage`, holding the master key as a non-extractable `CryptoKey` handle in IndexedDB — key material is never stored as plaintext. Environments without WebCrypto or IndexedDB degrade to non-persistent sessions rather than plaintext writes. Pass a custom adapter to a provider's store to use another backend.
+Every provider persists its trading credentials (agent keys, API keys, session tokens) through a pluggable `StorageAdapter`. The default `localStorageAdapter` encrypts values with AES-GCM before writing to browser `localStorage`, holding the master key as a non-extractable `CryptoKey` handle in IndexedDB — key material is never stored as plaintext. Environments without WebCrypto or IndexedDB degrade to non-persistent sessions rather than plaintext writes. To use another backend, pass a custom adapter as the `storage` option of `hyperliquidProvider()`, `lighterProvider()`, `lighterRhProvider()`, or `ondoProvider()`.
 
 Node.js scripts can use `LocalJSONFileAdapter` from `@lifi/perps-sdk/node`. Pass the adapter as the provider's `storage` option.
 The adapter stores credentials in plaintext. Keep the file private and use one adapter instance to write to it.
@@ -950,9 +1007,47 @@ const storage = new LocalJSONFileAdapter('./.perps-storage.json')
 const provider = hyperliquidProvider({ storage })
 ```
 
+The [`hyperliquid/03-onboarding.ts`](https://github.com/lifinance/perps-sdk/tree/main/examples/hyperliquid/03-onboarding.ts)
+example stores the agent key with `LocalJSONFileAdapter`.
+
 ## Examples
 
-The [type-checked examples](https://github.com/lifinance/perps-sdk/tree/main/examples) show common SDK operations and how to handle failures.
+The [`examples/`](https://github.com/lifinance/perps-sdk/tree/main/examples)
+folder holds type-checked TypeScript examples. It has one folder for each
+provider:
+
+- [`hyperliquid/`](https://github.com/lifinance/perps-sdk/tree/main/examples/hyperliquid): Hyperliquid, with `hyperliquidProvider()`.
+- [`lighter/`](https://github.com/lifinance/perps-sdk/tree/main/examples/lighter): Lighter mainnet, with `lighterProvider()`.
+- [`lighter-rh/`](https://github.com/lifinance/perps-sdk/tree/main/examples/lighter-rh): Lighter on Robinhood Chain, with `lighterRhProvider()`.
+- [`ondo/`](https://github.com/lifinance/perps-sdk/tree/main/examples/ondo): Ondo, with `ondoProvider()`.
+
+Each folder uses the same numbered file set. One number shows the same
+capability in each folder. Each file stands alone.
+
+| File | Shows |
+| --- | --- |
+| `01-market-data.ts` | Public reads: providers, markets, an order book, candles, funding history, and a quote. |
+| `02-market-stream.ts` | Market WebSocket subscriptions. |
+| `03-onboarding.ts` | Terms acceptance and provider setup. |
+| `04-deposit.ts` | A deposit to an existing account. |
+| `05-account-data.ts` | Reads of the account, positions, orders, fills, activity, portfolio history, and market settings. |
+| `06-limit-order.ts` | A post-only limit order: place, read, modify, and cancel. |
+| `07-position-lifecycle.ts` | A position with take-profit and stop-loss orders, closed with a reduce-only order. |
+| `08-twap-order.ts` | A TWAP order: place and cancel. |
+| `09-account-stream.ts` | Account WebSocket subscriptions. |
+| `10-withdraw.ts` | A withdrawal to the wallet. |
+| `11-isolated-margin.ts` | Margin added to an isolated position. |
+| `12-send-asset.ts` | A transfer between perps and spot. |
+| `13-revoke-agent.ts` | Revocation of the Hyperliquid agent. |
+| `14-error-management-troubleshooting.ts` | Error codes and recovery. |
+
+Some folders do not have each number:
+
+- Lighter and Lighter RH have no revoke example. Their error example is `13-error-management-troubleshooting.ts`.
+- Ondo has no `11`, `12`, or `13` example. Its `06-limit-order.ts` does not modify the order, because Ondo has no order modification.
+
+The README of the `examples/` folder gives the prerequisites and a table of
+common failures for each provider.
 
 ## Documentation
 

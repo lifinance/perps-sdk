@@ -17,6 +17,8 @@ perps.setUserWallet(
 )
 
 const request = { provider: settings.provider, address: account.address }
+// Use the chain and token from the deposit flow.
+// The wallet needs USDG for the deposit and ETH for the transaction fee.
 const flow = await perps.getDepositFlow(request)
 if (flow?.kind !== 'venueDepositPipeline') {
   throw new Error('Expected the Lighter RH venue deposit.')

@@ -56,6 +56,8 @@ if (!terms.accepted) {
   }
 }
 
+// For a new account, deposit USDC from Ethereum.
+// Keep ETH on that chain to pay the transaction fee.
 if (!(await perps.accountExists(request.provider, request.address))) {
   const flow = await perps.getDepositFlow(request)
   if (flow?.kind !== 'venueDepositPipeline') {
@@ -89,7 +91,7 @@ if (!(await perps.accountExists(request.provider, request.address))) {
     throw new Error('First deposit failed.', { cause: results })
   }
 
-  // Lighter creates the account after it indexes the deposit.
+  // Wait until Lighter reports the account. A submitted deposit is not enough.
   for (
     let poll = 0;
     !(await perps.accountExists(request.provider, request.address));
@@ -102,6 +104,8 @@ if (!(await perps.accountExists(request.provider, request.address))) {
   }
 }
 
+// Complete the checklist to register the API key and select the account
+// mode and type.
 let setup = await perps.checkSetup(request)
 while (!setup.isReady) {
   const item = setup.checklist.find(({ satisfied }) => !satisfied)

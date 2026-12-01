@@ -33,6 +33,8 @@ await loadLighterWasm()
 const { provider, categoryId, amount, type } = settings
 const request = { provider, address }
 const collateralId = String(LIGHTER_COLLATERAL_ASSETS[provider].assetIndex)
+// Use the source that the provider returns.
+// It identifies the balance to withdraw from.
 const sources = await perps.getWithdrawalTypes(request)
 const row = sources?.find(
   ({ source }) =>

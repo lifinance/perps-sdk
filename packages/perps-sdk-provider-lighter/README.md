@@ -31,11 +31,15 @@ const client = createPerpsClient({
 
 Each factory owns its deployment's endpoints, zkLighter signing chain id and collateral asset, and creates its own WASM signer, API-key store and read-only token manager. Registering both keeps their keys, tokens and caches separate.
 
+The [`lighter/01-market-data.ts`](https://github.com/lifinance/perps-sdk/tree/main/examples/lighter/01-market-data.ts) and [`lighter-rh/01-market-data.ts`](https://github.com/lifinance/perps-sdk/tree/main/examples/lighter-rh/01-market-data.ts) examples read the public market data of each deployment.
+
 ## Portfolio value
 
 Account summaries and the current portfolio-history anchor include Lighter's settlement equity (`total_asset_value`), every spot-route holding, and the marked USD value of non-settlement margin-route holdings. Settlement margin is already included in equity and is not added again. The deployment's settlement metadata distinguishes USDC on mainnet from USDG on Robinhood chain.
 
 WebSocket account summaries retain spot and margin quantities from account snapshots and balance updates, and revalue non-settlement holdings on spot-market price updates. Assets without a matching spot price retain a zero USD value. These holdings do not change available margin or trading capacity.
+
+The [`05-account-data.ts`](https://github.com/lifinance/perps-sdk/tree/main/examples/lighter/05-account-data.ts) example reads the account summary over REST. The [`09-account-stream.ts`](https://github.com/lifinance/perps-sdk/tree/main/examples/lighter/09-account-stream.ts) example subscribes to it over WebSocket.
 
 ## Bounded portfolio history
 
@@ -50,6 +54,8 @@ Setup registers an API key user-side; the bundled WASM signer uses it to sign or
 ```ts
 lighterProvider({ storage: myStorageAdapter })
 ```
+
+The [`lighter/03-onboarding.ts`](https://github.com/lifinance/perps-sdk/tree/main/examples/lighter/03-onboarding.ts) and [`lighter-rh/03-onboarding.ts`](https://github.com/lifinance/perps-sdk/tree/main/examples/lighter-rh/03-onboarding.ts) examples register the API key and store it with `LocalJSONFileAdapter`. Each deployment uses its own storage file.
 
 ## Referral and read authentication
 
@@ -84,6 +90,28 @@ Activity cursors with overflow rows use format version `2`. The provider rejects
 older overflow formats instead of treating a display symbol as asset identity.
 Restart pagination when the SDK reports this `ValidationError`.
 
+## Deposit status
+
+A deposit row from `getActivity` carries `txHash` from the venue `l1_tx_hash` and `status` from the venue `status`.
+An empty `l1_tx_hash` gives no `txHash`. A status that Lighter does not document gives no `status`.
+
+| Lighter status | `DepositStatus` |
+| --- | --- |
+| `pending` | `PENDING` |
+| `completed` | `CREDITED` |
+| `failed` | `FAILED` |
+| `claimable` | `FAILED` |
+
+Lighter does not define `claimable` for a deposit. The zkLighter contract returns a cancelled deposit to the L1 pending balance (`cancelOutstandingDepositsForDesertMode`), and the owner claims it with `withdrawPendingBalance`.
+Lighter `withdraw_history` also uses `claimable` for funds in that pending balance. The deposit does not credit the account, so the provider reports `FAILED`.
+
+`getDepositStatus` reads `/api/v1/deposit/history` with the account index, the L1 address, and the auth token.
+It reads the next page with `cursor` until a row matches or the history ends.
+A row matches when its `l1_tx_hash` equals `txHash` in any letter case. The read does not filter by `chainId`.
+The read gives `undefined` when no row matches, and when Lighter has no account for the address.
+For an account without an auth token, the read throws `SetupRequired`.
+Both deployments (`lighterProvider` and `lighterRhProvider`) share this read.
+
 ## WASM signer loading
 
 The package vendors Lighter's `web-wasm/main.wasm`, not the separate `wasm/` build. Market IDs retain the upstream integer range. The SDK passes order IDs as decimal strings. It also uses decimal strings for the create-order amount, price, and trigger price.
@@ -105,6 +133,8 @@ import { loadLighterWasm } from '@lifi/perps-sdk-provider-lighter'
 
 await loadLighterWasm()
 ```
+
+Each example with a signed action calls `loadLighterWasm()` first, for example [`06-limit-order.ts`](https://github.com/lifinance/perps-sdk/tree/main/examples/lighter/06-limit-order.ts).
 
 ## Consumer verification
 
@@ -151,13 +181,16 @@ Cancelled rows give a short display text for the venue status in `statusReason`,
 Only an unknown status throws `PerpsError`.
 
 ```ts
-import { OrderStatus } from '@lifi/perps-types'
+import { getOrders, OrderStatus } from '@lifi/perps-sdk'
 
-const history = await client.getOrders({
+const history = await getOrders(client, {
+  provider: 'lighter',
   address,
   statuses: [OrderStatus.FILLED, OrderStatus.CANCELLED, OrderStatus.EXPIRED],
 })
 ```
+
+The [`05-account-data.ts`](https://github.com/lifinance/perps-sdk/tree/main/examples/lighter/05-account-data.ts) example reads the orders. The [`06-limit-order.ts`](https://github.com/lifinance/perps-sdk/tree/main/examples/lighter/06-limit-order.ts) example reads one order by its placement reference.
 
 Without `statuses`, the provider requests `PENDING`, `OPEN`, `PARTIALLY_FILLED`, and `TRIGGERED`.
 An empty status list returns no orders.
@@ -198,6 +231,8 @@ For IMF `'700'`, display leverage is `'14.3'`. A position with size `'1'` and en
 | --- | --- | --- |
 | 107 | 7 | 100 |
 | 114 | 14 | 200 |
+
+The [`07-position-lifecycle.ts`](https://github.com/lifinance/perps-sdk/tree/main/examples/lighter/07-position-lifecycle.ts) example opens an isolated position with a leverage setting.
 
 ## Fill and trade prices
 
@@ -245,6 +280,8 @@ Send the result as the `limitPrice` of a `MARKET` trigger leg.
 
 A Lighter modify cannot change the order type, so `triggerOrders.modifyCanChangeType` is `false`.
 
+The [`07-position-lifecycle.ts`](https://github.com/lifinance/perps-sdk/tree/main/examples/lighter/07-position-lifecycle.ts) example sends a `limitPrice` on each market TP/SL leg.
+
 ## Grouped orders
 
 A TP/SL that the user attaches to a new entry order goes to Lighter as one grouped transaction.
@@ -276,7 +313,18 @@ A `PLACE_ORDER` step without `grouping_type` keeps the transaction type `LT_TX_T
 
 Lighter reports a child of a grouped order as its own order row with `parent_order_id`.
 While the parent rests, the child has `trigger_status` `parent-order` and an `initial_base_amount` of `0`.
-`getOrders` and the WebSocket `orders` channel map such a row to a `TriggerOrder` with `parentOrderId` and the status `PENDING`.
+`getOrders` and the WebSocket `orderUpdates` channel map such a row to a `TriggerOrder` with `parentOrderId` and the status `PENDING`.
+
+The [`07-position-lifecycle.ts`](https://github.com/lifinance/perps-sdk/tree/main/examples/lighter/07-position-lifecycle.ts) example attaches a take-profit and a stop-loss to the entry order.
+
+## Examples
+
+Two folders hold type-checked examples for this package:
+
+- [`examples/lighter/`](https://github.com/lifinance/perps-sdk/tree/main/examples/lighter) uses `lighterProvider()` on Lighter mainnet.
+- [`examples/lighter-rh/`](https://github.com/lifinance/perps-sdk/tree/main/examples/lighter-rh) uses `lighterRhProvider()` on Robinhood Chain, with USDG collateral.
+
+Each folder has the files `01-market-data.ts` to `13-error-management-troubleshooting.ts`. The `@lifi/perps-sdk` README § Examples describes the numbered file set.
 
 ## Documentation
 

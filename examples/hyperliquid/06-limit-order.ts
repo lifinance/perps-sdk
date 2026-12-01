@@ -34,6 +34,8 @@ perps.setUserWallet(
 
 const request = { provider: settings.provider, address: account.address }
 const { market, price, size, newPrice } = settings
+// Set the buy price below the best ask.
+// A post-only order must not trade immediately.
 const placed = await perps.placeOrder({
   ...request,
   market,

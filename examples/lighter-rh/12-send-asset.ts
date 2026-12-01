@@ -34,6 +34,8 @@ if (!market) {
   throw new Error(`Unknown market: ${marketId}`)
 }
 
+// Use an account with separate perps and spot balances.
+// This transfer does not send funds to a wallet.
 console.log(
   await perps.sendAsset({
     provider,

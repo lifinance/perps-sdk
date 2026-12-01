@@ -19,6 +19,7 @@ const client = createPerpsClient({
 })
 const ws = new PerpsWsClient(client, {
   wsProviders: {
+    // Use the Lighter RH endpoint to match the provider in the client.
     'lighter-rh': lighterWsProvider({ restUrl: LIGHTER_RH_REST_URL }),
   },
 })
@@ -39,7 +40,9 @@ try {
       ({ data }) => console.log('Candle close:', data.c)
     ),
   ])
+  // Keep the connection open so the callbacks can receive updates.
   await sleep(settings.durationSeconds * 1_000)
 } finally {
+  // Close the connection even if a subscription fails.
   ws.close()
 }

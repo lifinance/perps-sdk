@@ -30,6 +30,8 @@ if (!step) {
   throw new Error('Hyperliquid does not list an agent approval step.')
 }
 
+// Use the agent approval step to revoke access.
+// The agent cannot trade for this wallet after revocation.
 console.log(
   await perps.executeProviderRevoke({
     provider,

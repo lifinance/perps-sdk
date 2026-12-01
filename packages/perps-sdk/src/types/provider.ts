@@ -473,7 +473,9 @@ export interface PerpsProviderPlugin {
    * own existence signal: Hyperliquid probes `preTransferCheck.userExists` (an
    * account exists once it has been funded, paying the one-time creation fee),
    * whereas Lighter resolves it from its `getAccount` → `AccountNotFound`
-   * semantics. Used by `PerpsClient.checkSetup` to gate the deposit-first flow.
+   * semantics. Used by `PerpsClient.checkSetup` to gate the deposit-first flow,
+   * except for a venue that opens the account in setup (SIWE or
+   * `CREATE_ACCOUNT`), where `checkSetup` does not call it.
    */
   accountExists(
     params: ProviderAccountExistsParams,
@@ -499,6 +501,9 @@ export interface PerpsProviderPlugin {
    * Resolves `undefined` when the venue has no record of the transaction yet,
    * and a caller treats that as not yet credited. Optional: a provider that
    * cannot report a deposit status omits it.
+   *
+   * @throws {PerpsError} `SetupRequired` when the venue needs a credential for
+   *   the read and none is stored.
    */
   getDepositStatus?(
     params: ProviderGetDepositStatusParams,
