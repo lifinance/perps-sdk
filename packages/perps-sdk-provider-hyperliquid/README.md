@@ -14,7 +14,7 @@ Hyperliquid provider plugin for the [LI.FI Perps SDK](https://public-perps-docs.
 ## Installation
 
 ```bash
-pnpm add @lifi/perps-sdk @lifi/perps-sdk-provider-hyperliquid viem@2.57.11
+pnpm add @lifi/perps-sdk @lifi/perps-sdk-provider-hyperliquid viem@2.58.7
 ```
 
 ## Quick start
@@ -28,6 +28,9 @@ const client = createPerpsClient({
   providers: [hyperliquidProvider()],
 })
 ```
+
+The [`01-market-data.ts`](https://github.com/lifinance/perps-sdk/tree/main/examples/hyperliquid/01-market-data.ts)
+example reads the public market data with this provider.
 
 ## Account boundary
 
@@ -43,6 +46,11 @@ opening a venue channel.
 Public market reads and the deposit flow remain available before account
 creation. Existing accounts with no positions, orders, fills, or activity
 return their normal empty data.
+
+The [`03-onboarding.ts`](https://github.com/lifinance/perps-sdk/tree/main/examples/hyperliquid/03-onboarding.ts)
+example stops setup until the account exists. The
+[`04-deposit.ts`](https://github.com/lifinance/perps-sdk/tree/main/examples/hyperliquid/04-deposit.ts)
+example makes the deposit.
 
 ## Bounded portfolio history
 
@@ -69,9 +77,14 @@ native preset total. A sample after `bounds.end` is never a point. The
 
 Setup registers an agent keypair whose private key signs orders locally, so trading needs no per-order wallet popups. The agent key authorizes trading only — it cannot withdraw funds.
 
-The keypair is persisted through a `StorageAdapter`. The default adapter encrypts values with AES-GCM before writing to browser `localStorage`, holding the master key as a non-extractable `CryptoKey` handle in IndexedDB, so key material is never stored as plaintext. Pass your own `StorageAdapter` to the `HyperliquidAgentStore` constructor to use a different backend — a custom adapter bypasses this encryption and is responsible for protecting the key at rest.
+The keypair is persisted through a `StorageAdapter`. The default adapter encrypts values with AES-GCM before writing to browser `localStorage`, holding the master key as a non-extractable `CryptoKey` handle in IndexedDB, so key material is never stored as plaintext. Pass your own `StorageAdapter` as the `storage` option of `hyperliquidProvider()` to use a different backend — a custom adapter bypasses this encryption and is responsible for protecting the key at rest.
 
 After a `REVOKE_SESSION_AGENT` result is `Submitted` or `Accepted`, the provider removes the local agent key so it is no longer used for signing. `Submitted` is an acknowledgement, not proof of venue revocation. An `Indeterminate` or `Failed` revoke keeps the key; a refused revoke does not mean the credential itself was refused.
+
+The [`03-onboarding.ts`](https://github.com/lifinance/perps-sdk/tree/main/examples/hyperliquid/03-onboarding.ts)
+example approves the agent and stores its key with `LocalJSONFileAdapter`. The
+[`13-revoke-agent.ts`](https://github.com/lifinance/perps-sdk/tree/main/examples/hyperliquid/13-revoke-agent.ts)
+example revokes the agent.
 
 ## Live portfolio valuation
 
@@ -85,6 +98,9 @@ for its first price rather than reporting a zero USD value. Tokens without a
 listed market retain their unpriced balances. Unified and portfolio-margin
 summaries also wait for clearinghouse state and venue-reported buying power.
 
+The [`09-account-stream.ts`](https://github.com/lifinance/perps-sdk/tree/main/examples/hyperliquid/09-account-stream.ts)
+example subscribes to the `accountSummary` and the other account channels.
+
 ## Ledger asset identity
 
 Transfers, fees, and rewards carry the backend registry `Asset`, including its logo, numeric `id`,
@@ -92,9 +108,9 @@ and optional `l1Address`. A Hyperliquid ledger row moves a spot asset, and its
 `token` field holds the bare spot symbol. The mapper resolves that symbol in
 the spot asset registry, which the HIP-1 ticker auction keeps unique. The
 registry holds only the tokens of listed spot pairs. The mapper skips a row
-whose symbol is not in the registry and writes one warning. The mapper never
-fabricates an asset. Missing collateral raises a stale or mis-keyed registry
-error.
+whose symbol is not in the registry. It warns once per provider key while the
+warning remains in the cache. The mapper never fabricates an asset. Missing
+collateral raises a stale or mis-keyed registry error.
 
 The fixed-USDC `deposit` and `withdraw` deltas resolve the registry `Asset`
 by reserved spot token index `0`. Their `usdc` field identifies the venue's
@@ -114,7 +130,7 @@ defines token indices and `tokenId`.
 | Delta | Activity or explicit exclusion |
 | --- | --- |
 | `spotTransfer` | Transfer between distinct accounts. Resolve the bare token symbol. |
-| `send` | Transfer between distinct accounts. Resolve the bare token symbol. |
+| `send` | Transfer between distinct accounts. Resolve the bare token symbol. A same-account move between spot and perps is an `INTERNAL_TRANSFER`. |
 | `internalTransfer` | USDC transfer between distinct accounts; resolve token index `0`. |
 | `subAccountTransfer` | USDC transfer between master and subaccount addresses; resolve token index `0`. |
 | `deposit` | Deposit with the USDC registry asset at token index `0`. |
@@ -122,7 +138,7 @@ defines token indices and `tokenId`.
 | `liquidation` | Liquidation with resolved positions. |
 | `accountClassTransfer` | `INTERNAL_TRANSFER` between spot and perps. Resolve collateral token index `0` and retain `usdc`. |
 | `vaultCreate` | Excluded: vault creation and capital allocation require a vault activity model. |
-| `vaultDeposit` | Outbound USDC transfer to the vault; resolve token index `0` and use `usdc`. |
+| `vaultDeposit` | Outbound USDC transfer to the vault; resolve token index `0` and use `usdc`. For a query of the vault account, the mapper skips the row. |
 | `vaultDistribution` | Excluded: a vault distribution requires vault identity and investment semantics. |
 | `vaultWithdraw` | USDC transfer from the vault to the user; use `netWithdrawnUsd` and preserve accounting fields in `meta`. |
 | `vaultLeaderCommission` | Excluded: commission income is not a transfer instruction and lacks a source counterparty. |
@@ -146,11 +162,14 @@ The mapper excludes a fee or reward row without a string `token` and a string
 
 Vault withdrawal direction follows the queried account: inbound for the user,
 outbound for the vault. The documented `vaultDeposit` payload has no depositor
-field. A query for the vault account therefore raises `ValidationError` for that
-row instead of inventing a counterparty. Depositor-account queries map normally.
+field. For a query of the vault account, the mapper skips that row and retains
+the other rows. It warns about the missing depositor once per provider key
+while the warning remains in the cache. Depositor-account queries map normally.
+Portfolio transfer history keeps unavailable coverage for the vault-side row.
 
 `TRANSFER` describes movements between distinct accounts and requires a counterparty.
-The mapper excludes same-account `send` and `spotTransfer` rows.
+The mapper excludes same-account `spotTransfer` rows.
+It also excludes a same-account `send` row unless the row moves value between spot and perps.
 `INTERNAL_TRANSFER` describes movements between balances of the queried account, without a counterparty or `IN`/`OUT` direction.
 Its balance identifiers are not trading-category identifiers.
 
@@ -164,6 +183,12 @@ Its balance identifiers are not trading-category identifiers.
 | `borrowLend`, `operation: 'repay'` | `spot` | `borrowLend` |
 | `accountClassTransfer`, `toPerp: true` | `spot` | `perps` |
 | `accountClassTransfer`, `toPerp: false` | `perps` | `spot` |
+| Same-account `send`, `sourceDex: 'spot'`, any other `destinationDex` | `spot` | `perps` |
+| Same-account `send`, `destinationDex: 'spot'`, any other `sourceDex` | `perps` | `spot` |
+
+A `send` names the main perp dex `""`, spot `"spot"`, and another perp dex by its name.
+Thus, a move between two perp dexes, a move from spot to spot, and a row without a string dex produce no row.
+A same-account `send` row keeps `meta.sourceDex` and `meta.destinationDex`.
 
 All internal rows preserve `meta.transferType`.
 The balance pair determines direction. The amount retains the venue decimal string, including its sign and precision.
@@ -221,6 +246,9 @@ liquidation fills, independently of the current SDK page. Their cursors retain
 the original upper time bound, preventing subsequent pages from regrouping an
 order using newly arriving fills. Funding/ledger-only activity and ordinary fill
 pages use bounded newest-first windows instead of repeatedly downloading full history.
+
+The [`05-account-data.ts`](https://github.com/lifinance/perps-sdk/tree/main/examples/hyperliquid/05-account-data.ts)
+example reads the first page of fills and of activity.
 
 ### TWAP slice fills
 
@@ -283,8 +311,7 @@ venue status code. An unknown status that ends with `Canceled` gives
 `Rejected by the venue.`. All other unknown status strings throw `PerpsError`.
 
 ```ts
-import { getOrders } from '@lifi/perps-sdk'
-import { OrderStatus } from '@lifi/perps-types'
+import { getOrders, OrderStatus } from '@lifi/perps-sdk'
 
 const { orders } = await getOrders(client, {
   provider: 'hyperliquid',
@@ -292,6 +319,11 @@ const { orders } = await getOrders(client, {
   statuses: [OrderStatus.FILLED, OrderStatus.CANCELLED],
 })
 ```
+
+The [`05-account-data.ts`](https://github.com/lifinance/perps-sdk/tree/main/examples/hyperliquid/05-account-data.ts)
+example reads the orders. The
+[`06-limit-order.ts`](https://github.com/lifinance/perps-sdk/tree/main/examples/hyperliquid/06-limit-order.ts)
+example reads one order with `getOrder`.
 
 The default filter is `ACTIVE_ORDER_STATUSES`: PENDING, OPEN,
 PARTIALLY_FILLED, and TRIGGERED. Active filters read `frontendOpenOrders`.
@@ -315,6 +347,12 @@ the read.
 An `activated` TWAP maps to FILLED when its filled size reaches its original
 size. The remaining size never falls below zero. The filled size preserves the
 actual execution, even when it exceeds the original size.
+
+Hyperliquid can reduce the remaining size of a reduce-only order without a
+trade. When `sz` is below `origSz`, `getOrders`, `getOrder`, and `orderUpdates`
+report `filledSize: null` and do not infer a partial fill from the difference.
+They preserve `originalSize` as `origSz` and `remainingSize` as `sz`.
+These order reads do not query the account fills to calculate this value.
 
 The venue returns at most 2,000 historical orders. The provider returns the
 available matching rows in one response; it does not expose older pages.
@@ -340,6 +378,14 @@ with a backstop takeover.
   execution price.
 - A fill of the liquidated account has no `type`. A backstop takeover fills
   that account as the maker, but no resting limit order exists.
+
+## Examples
+
+The [`examples/hyperliquid/`](https://github.com/lifinance/perps-sdk/tree/main/examples/hyperliquid)
+folder holds type-checked examples for this provider. It has the files
+`01-market-data.ts` to `14-error-management-troubleshooting.ts`. The
+`@lifi/perps-sdk` README §
+Examples describes the numbered file set.
 
 ## Documentation
 
