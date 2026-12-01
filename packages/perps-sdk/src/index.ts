@@ -99,6 +99,7 @@ export {
 } from './math/funding.js'
 export type { LeverageSource } from './math/leverage.js'
 export {
+  isLeverageEqualToSetting,
   resolveExactLeverage,
   safeResolveExactLeverage,
   validateInitialMarginFractionBps,
@@ -137,6 +138,7 @@ export {
   calculateInitialMarginRoe,
   calculateLiquidationDistance,
   calculateNotionalValue,
+  calculatePositionRoe,
   calculateRealizedPnl,
   calculateRequiredMargin,
   calculateRoe,
@@ -149,6 +151,7 @@ export {
   estimateUnrealizedPnl,
   isPositionMarginAdjustable,
   isPositionMarginRemovable,
+  remarkPositionRoe,
   remarkPositionValues,
   safeCalculateEffectiveLeverage,
   safeCalculateInitialMarginRoe,

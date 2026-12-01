@@ -15,6 +15,7 @@ import {
   calculateInitialMarginRoe,
   calculateLiquidationDistance,
   calculateNotionalValue,
+  calculatePositionRoe,
   calculateRealizedPnl,
   calculateRequiredMargin,
   calculateRoe,
@@ -27,6 +28,7 @@ import {
   estimateUnrealizedPnl,
   isPositionMarginAdjustable,
   isPositionMarginRemovable,
+  remarkPositionRoe,
   remarkPositionValues,
   safeCalculateEffectiveLeverage,
   safeCalculateInitialMarginRoe,
@@ -1787,5 +1789,36 @@ describe('remarkPositionValues', () => {
     const input = buildPosition(isolatedPosition())
 
     expect(remarkPositionValues(input, markPrice)).toBe(input)
+  })
+})
+
+describe('calculatePositionRoe', () => {
+  it('gives the initial-margin ROE from the venue leverage', () => {
+    expect(
+      calculatePositionRoe(isolatedPosition({ unrealizedPnl: '500' }))
+    ).toBe('5')
+  })
+
+  it.each([
+    { leverage: undefined },
+    { leverage: '0' },
+    { size: '0' },
+    { entryPrice: 'n/a' },
+  ])('gives undefined for %o', (overrides) => {
+    expect(calculatePositionRoe(isolatedPosition(overrides))).toBeUndefined()
+  })
+})
+
+describe('remarkPositionRoe', () => {
+  it('recalculates the ROE at the new mark', () => {
+    expect(remarkPositionRoe(isolatedPosition(), '101000').returnOnEquity).toBe(
+      '10'
+    )
+  })
+
+  it('gives the input for an invalid mark', () => {
+    const input = isolatedPosition()
+
+    expect(remarkPositionRoe(input, '0')).toBe(input)
   })
 })

@@ -1,9 +1,7 @@
 import {
   buildPosition,
-  calculateInitialMarginRoe,
-  isDecimalString,
+  calculatePositionRoe,
   isDecimalStringGreaterThan,
-  remarkPositionValues,
   unknownToDecimalString,
   warnSkippedVenueRow,
 } from '@lifi/perps-sdk'
@@ -11,38 +9,6 @@ import type { PerpsMarketDisplay, Position } from '@lifi/perps-types'
 import { MarginMode, PositionSide } from '@lifi/perps-types'
 import { EXTENDED_PROVIDER_KEY } from '../constants.js'
 import type { ExtendedPosition } from '../types/wire.js'
-
-/** ROE percentage from entry notional and the venue leverage. @public */
-export const calculateRoe = (position: Position): string | undefined => {
-  const { unrealizedPnl, size, entryPrice, leverage } = position
-  if (
-    !isDecimalString(unrealizedPnl) ||
-    !isDecimalStringGreaterThan(size, '0') ||
-    !isDecimalStringGreaterThan(entryPrice, '0') ||
-    leverage === undefined ||
-    !isDecimalString(leverage) ||
-    !isDecimalStringGreaterThan(leverage, '0')
-  ) {
-    return undefined
-  }
-  return calculateInitialMarginRoe(unrealizedPnl, size, entryPrice, leverage)
-}
-
-/** Recalculate mark fields and ROE without changing the snapshot margin. @public */
-export const remarkPosition = (
-  position: Position,
-  markPrice: string
-): Position => {
-  const remarked = remarkPositionValues(position, markPrice)
-  if (remarked === position) {
-    return position
-  }
-  const roe = calculateRoe(remarked)
-  if (roe !== undefined) {
-    remarked.returnOnEquity = roe
-  }
-  return remarked
-}
 
 /**
  * Map an Extended position. Extended margins the whole account together, so
@@ -83,6 +49,6 @@ export const mapPosition = (
     marginUsed: position.margin,
     marginMode: MarginMode.CROSS,
   })
-  const roe = calculateRoe(mapped)
+  const roe = calculatePositionRoe(mapped)
   return roe === undefined ? mapped : { ...mapped, returnOnEquity: roe }
 }

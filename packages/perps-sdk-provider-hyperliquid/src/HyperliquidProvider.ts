@@ -1,9 +1,9 @@
 import {
   type ActionSignerContribution,
+  calculatePositionRoe,
   type DepositFlow,
   HYPERLIQUID_USDC,
-  isDecimalStringEqual,
-  isDecimalStringGreaterThan,
+  isLeverageEqualToSetting,
   isSpotCategory,
   isSubmittedOrAccepted,
   type LiquidationEstimateParams,
@@ -25,6 +25,7 @@ import {
   type ProviderGetQuoteParams,
   type ProviderGetWithdrawableBalancesParams,
   type ProviderWithdrawableBalance,
+  remarkPositionRoe,
   resolveQuote,
   type SDKRequestOptions,
   type SignActionsContext,
@@ -87,7 +88,6 @@ import { hyperliquidSignActions } from './signers/signActions.js'
 import type { HlExtraAgents } from './types/index.js'
 import { hlInfoOptions, infoRequest } from './utils/infoClient.js'
 import { calculateLiquidationPrice } from './utils/liquidation.js'
-import { calculateRoe, remarkPosition } from './utils/mapPosition.js'
 import { snapOrderPrice, snapOrderSize } from './utils/orderFormatting.js'
 import { positionRemovableMargin } from './utils/transferMargin.js'
 
@@ -499,22 +499,11 @@ export function hyperliquidProvider(
     snapOrderSize: (market: Market, size: DecimalString): DecimalString =>
       snapOrderSize(size, market.szDecimals),
 
-    calculateRoe,
+    calculateRoe: calculatePositionRoe,
 
-    remarkPosition,
+    remarkPosition: remarkPositionRoe,
 
-    isLeverageEqual: (requested, reported) => {
-      if (
-        !isDecimalStringGreaterThan(requested, '0') ||
-        !isDecimalStringGreaterThan(reported.leverage, '0')
-      ) {
-        throw new PerpsError(
-          PerpsErrorCode.ValidationError,
-          'Leverage must be above zero'
-        )
-      }
-      return isDecimalStringEqual(requested, reported.leverage)
-    },
+    isLeverageEqual: isLeverageEqualToSetting,
 
     triggerOrders: { modifyCanChangeType: true },
 
