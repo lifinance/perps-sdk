@@ -377,6 +377,10 @@ export {
 } from './utils/explorer.js'
 export { isSpotCategory } from './utils/marketCategory.js'
 export {
+  snapPriceToMarketGrid,
+  snapSizeToMarketGrid,
+} from './utils/marketGrid.js'
+export {
   ACTIVE_ORDER_STATUSES,
   isActiveOrderStatus,
   isRegularOrder,
