@@ -1,5 +1,21 @@
 # @lifi/perps-sdk
 
+## 37.1.0
+
+### Minor Changes
+
+- [#764](https://github.com/lifinance/perps-sdk/pull/764) [`2cf13e4`](https://github.com/lifinance/perps-sdk/commit/2cf13e47eeb76c1ce9983a4f5bfa709fc065ecdf) Thanks [@Kayanski](https://github.com/Kayanski)! - A WebSocket channel open that fails no longer leaves a wire subscription that each reconnect sends again.
+
+  - **perps-sdk**: add `WsProviderBase.openWires`. It registers the wire subscriptions of a channel and waits for the socket. If one of these steps fails, it runs the release of the channel and rethrows the error.
+  - **perps-sdk-provider-hyperliquid**: the `positions` and `accountSummary` channels, and the channels with one wire subscription, use `openWires`. Before this change, a failed `rws.ready()` kept the subscription and the `clearinghouseRefs` count, so the SDK never sent the unsubscribe frame.
+
+### Patch Changes
+
+- [#752](https://github.com/lifinance/perps-sdk/pull/752) [`104abef`](https://github.com/lifinance/perps-sdk/commit/104abefd5adcc911c6ddc6109846908763c9d870) Thanks [@Kayanski](https://github.com/Kayanski)! - `checkSetup` stages the setup of a provider that declares a `CREATE_ACCOUNT` step even when `accountExists` reports `false`, as it does for SIWE providers. Such a provider (Extended) opens the account during setup, before any deposit, so the deposit-first gate would leave a new user with no way to create the account.
+
+- Updated dependencies [[`774aafb`](https://github.com/lifinance/perps-sdk/commit/774aafbb6efe9d1ceaee105457fb982fe6c66f56), [`fdfa5da`](https://github.com/lifinance/perps-sdk/commit/fdfa5da8941d5d08e502f1fe3e967931994822a5), [`e8cc8b1`](https://github.com/lifinance/perps-sdk/commit/e8cc8b183d5c414d8fa5b625b0355832c6b70c57)]:
+  - @lifi/perps-types@31.1.0
+
 ## 37.0.0
 
 ### Major Changes

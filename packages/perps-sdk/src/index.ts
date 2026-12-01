@@ -240,8 +240,12 @@ export {
 } from './services/resolveSubscribeQuote.js'
 export {
   type AgentKey,
+  type AgentKeyMethods,
   AgentKeyStore,
   type AgentKeyStoreOptions,
+  agentKeyMethods,
+  getAgentToRevoke,
+  removeAgentOnRevoke,
 } from './storage/AgentKeyStore.js'
 export { localStorageAdapter } from './storage/encryptedStorage.js'
 export {
@@ -372,6 +376,10 @@ export {
   explorerTxUrlFromBase,
 } from './utils/explorer.js'
 export { isSpotCategory } from './utils/marketCategory.js'
+export {
+  snapPriceToMarketGrid,
+  snapSizeToMarketGrid,
+} from './utils/marketGrid.js'
 export {
   ACTIVE_ORDER_STATUSES,
   isActiveOrderStatus,

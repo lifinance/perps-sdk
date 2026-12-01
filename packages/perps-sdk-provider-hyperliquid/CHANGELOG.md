@@ -1,5 +1,30 @@
 # @lifi/perps-sdk-provider-hyperliquid
 
+## 40.0.1
+
+### Patch Changes
+
+- [#749](https://github.com/lifinance/perps-sdk/pull/749) [`fdfa5da`](https://github.com/lifinance/perps-sdk/commit/fdfa5da8941d5d08e502f1fe3e967931994822a5) Thanks [@Kayanski](https://github.com/Kayanski)! - Add the API key revoke action.
+
+  - **perps-types**: add `ActionType.REVOKE_API_KEY`, which takes no params. It deletes the venue API keys that the SDK created (Extended first).
+  - **perps-sdk-provider-ondo**, **perps-sdk-provider-lighter**, **perps-sdk-provider-hyperliquid**: the account-config projection refuses `REVOKE_API_KEY` as a setup descriptor, like other actions that the venue does not use.
+
+- [#748](https://github.com/lifinance/perps-sdk/pull/748) [`e8cc8b1`](https://github.com/lifinance/perps-sdk/commit/e8cc8b183d5c414d8fa5b625b0355832c6b70c57) Thanks [@Kayanski](https://github.com/Kayanski)! - Add the Stark signing step for venues that settle on Starknet (Extended first).
+
+  - **perps-types**: add `SigningMethod.STARK`, `StarkActionStep` and `StarkSignedActionStep`.
+    - `StarkActionStep`: the `stark` key holds a backend-built venue request and a list of `StarkMessage` items. Each venue defines its message `type` and `fields`, and its provider package exports the exact shapes. The provider signs each message with the account's Stark key and writes the signature into the request body at `signaturePath`. An empty message list marks a request that the API key alone authorizes, for example a cancel.
+    - `StarkSignedActionStep`: the signed request for `executeAction`. When the provider already sent the request to the venue with its client-held API key, `clientSent` carries the venue order id, and the backend only records the request. Without `clientSent`, the backend sends the request.
+  - **perps-types**: add `ActionType.CREATE_ACCOUNT`, for a venue that opens the account in a separate step (Extended onboarding).
+  - **perps-sdk-provider-ondo**, **perps-sdk-provider-lighter**, **perps-sdk-provider-hyperliquid**: the account-config projection refuses `CREATE_ACCOUNT` as a setup descriptor, like other actions that the venue does not use.
+
+- [#764](https://github.com/lifinance/perps-sdk/pull/764) [`2cf13e4`](https://github.com/lifinance/perps-sdk/commit/2cf13e47eeb76c1ce9983a4f5bfa709fc065ecdf) Thanks [@Kayanski](https://github.com/Kayanski)! - A WebSocket channel open that fails no longer leaves a wire subscription that each reconnect sends again.
+
+  - **perps-sdk**: add `WsProviderBase.openWires`. It registers the wire subscriptions of a channel and waits for the socket. If one of these steps fails, it runs the release of the channel and rethrows the error.
+  - **perps-sdk-provider-hyperliquid**: the `positions` and `accountSummary` channels, and the channels with one wire subscription, use `openWires`. Before this change, a failed `rws.ready()` kept the subscription and the `clearinghouseRefs` count, so the SDK never sent the unsubscribe frame.
+
+- Updated dependencies [[`774aafb`](https://github.com/lifinance/perps-sdk/commit/774aafbb6efe9d1ceaee105457fb982fe6c66f56), [`fdfa5da`](https://github.com/lifinance/perps-sdk/commit/fdfa5da8941d5d08e502f1fe3e967931994822a5), [`e8cc8b1`](https://github.com/lifinance/perps-sdk/commit/e8cc8b183d5c414d8fa5b625b0355832c6b70c57)]:
+  - @lifi/perps-types@31.1.0
+
 ## 40.0.0
 
 ### Major Changes
