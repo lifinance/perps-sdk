@@ -28,8 +28,10 @@ pnpm add @lifi/perps-sdk @lifi/perps-sdk-provider-hyperliquid @lifi/sdk viem@2.5
 
 `viem` is a peer dependency of each SDK package. The host app supplies the
 `viem` copy that the SDK uses. The peer dependency range is `2.57.11 || ^2.57.17`.
-`@lifi/sdk` (`^4.12.1`) is a peer dependency of `@lifi/perps-sdk`. The deposit
-planner reads LI.FI routes and tokens through it.
+`@lifi/sdk` (`^4.12.1`) is an optional peer dependency of `@lifi/perps-sdk`.
+The deposit planner reads LI.FI routes and tokens through it, and loads it on
+the first `planDeposit()` call. Install it to plan a deposit. Other features do
+not need it.
 
 | Package | Install for |
 | --- | --- |
@@ -328,23 +330,34 @@ one that moves the source to the destination, else the recommended LI.FI route.
 
 The flow decides the steps:
 
-- A `lifiSwap` flow gives one `lifiSwap` step. When the flow names a venue
-  deposit address and the source is the destination token itself, the plan
-  gives a `rawTransfer` step instead, after a `refuel` step when the wallet
-  holds less native gas on that chain than the LI.FI gas suggestion.
+- A `lifiSwap` flow gives one `lifiSwap` step.
+- When a `lifiSwap` flow names a venue deposit address and the source is the
+  destination token itself, the plan gives a `rawTransfer` step instead. A
+  `refuel` step comes first when the wallet holds less native gas on that chain
+  than the LI.FI gas suggestion.
+- A `lifiSwap` flow without a venue deposit address rejects a source that is
+  the destination token itself with `ValidationError`, because the wallet
+  already holds the venue collateral.
 - A `venueDepositPipeline` flow gives a `venueDeposit` step of the source
-  amount when the source is the pipeline collateral. Another source gives a
-  `fundingSwap` step into the collateral and a `venueDeposit` step of the
-  route `toAmountMin`. A `refuel` step comes first when the wallet holds less
-  native gas on the pipeline chain than the requirement: the larger of the
-  LI.FI gas suggestion and the flow's declared `gasUnits` at the live fees
-  (`2 × baseFee + max(maxPriorityFee, 2 gwei)`). The Lighter provider
-  declares the approve and deposit gas units of each chain.
+  amount when the source is the pipeline collateral.
+- For another source, a `venueDepositPipeline` flow gives a `fundingSwap` step
+  into the collateral and a `venueDeposit` step of the route `toAmountMin`.
+- A `venueDepositPipeline` flow puts a `refuel` step first when the wallet
+  holds less native gas on the pipeline chain than the requirement. The
+  requirement is the larger of the LI.FI gas suggestion and the flow's declared
+  `gasUnits` at the live fees (`2 × baseFee + max(maxPriorityFee, 2 gwei)`).
+  The Lighter provider declares the approve and deposit gas units of each
+  chain.
 
 A `refuel` step spends source tokens in addition to `source.amount`, sized by
-`calculateRefuelAmount`. The planner reads the native balance and the fees
-from the chain's RPC in the LI.FI chain list, and throws `RouteNotFound` when
-LI.FI offers no route.
+`calculateRefuelAmount`. A source that is the native gas token on the gas chain
+pays for the deposit out of the same balance. The planner checks the gas
+against the balance that remains after `source.amount`. It throws
+`InsufficientBalance` when that balance is too small, and when the wallet cannot
+pay a refuel beside `source.amount`. The planner reads the balances and the
+fees from the chain's RPC in the LI.FI chain list. It throws `ValidationError`
+when `source.amount` is not a positive base-unit integer, and `RouteNotFound`
+when LI.FI offers no route.
 
 ```ts
 const plan = await client.planDeposit({

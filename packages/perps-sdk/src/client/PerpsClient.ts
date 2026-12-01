@@ -34,7 +34,7 @@ import {
   SigningMethod,
   UserActionStatus,
 } from '@lifi/perps-types'
-import { createClient, type SDKClient } from '@lifi/sdk'
+import type { SDKClient } from '@lifi/sdk'
 import type { Address } from 'viem'
 import { isDecimalStringGreaterThan } from '../decimal/compare.js'
 import { unknownToDecimalString } from '../decimal/parse.js'
@@ -110,7 +110,6 @@ import {
   userEip712TargetChainId,
 } from '../utils/switchChain.js'
 import { createPerpsClient } from './createPerpsClient.js'
-import { buildDepositPlan } from './planDeposit.js'
 import { requireProvider as resolveProvider } from './requireProvider.js'
 
 /** LI.FI integrator of a client built without an `integrator`. */
@@ -315,7 +314,7 @@ export class PerpsClient {
   private providerMetadataCache: Map<string, Provider> = new Map()
   private _userWallet: PerpsSDKClient['userWallet'] | undefined
   private _switchChain: SwitchChainHook | undefined
-  private lifiClient: SDKClient | undefined
+  private lifiClient: Promise<SDKClient> | undefined
 
   constructor(options: PerpsClientOptions) {
     this.sdkClient = createPerpsClient({
@@ -364,15 +363,18 @@ export class PerpsClient {
 
   /**
    * The LI.FI SDK client for route and token reads, built once with this
-   * client's integrator and API key.
+   * client's integrator and API key. `@lifi/sdk` is an optional peer, so it
+   * loads on first use and a client that never plans a deposit does not need it.
    */
-  private getLifiClient(): SDKClient {
-    this.lifiClient ??= createClient({
-      integrator: this.sdkClient.config.integrator ?? DEFAULT_LIFI_INTEGRATOR,
-      apiKey: this.sdkClient.config.apiKey || undefined,
-      apiUrl: LIFI_API_URL,
-      disableVersionCheck: true,
-    })
+  private getLifiClient(): Promise<SDKClient> {
+    this.lifiClient ??= import('@lifi/sdk').then(({ createClient }) =>
+      createClient({
+        integrator: this.sdkClient.config.integrator ?? DEFAULT_LIFI_INTEGRATOR,
+        apiKey: this.sdkClient.config.apiKey || undefined,
+        apiUrl: LIFI_API_URL,
+        disableVersionCheck: true,
+      })
+    )
     return this.lifiClient
   }
 
@@ -985,21 +987,25 @@ export class PerpsClient {
    *   no account for the address.
    * @throws {PerpsError} When the provider plugin is not registered or
    *   declares no deposit flow, when a venue read fails, when LI.FI offers no
-   *   route (`RouteNotFound`), or when `params.route` moves another asset
-   *   (`ValidationError`). A LI.FI SDK or RPC read failure throws that
-   *   library's own error.
+   *   route (`RouteNotFound`), when `params.route` moves another asset or
+   *   `source.amount` is not a positive base-unit integer (`ValidationError`),
+   *   or when the wallet cannot pay the deposit gas or a refuel beside
+   *   `source.amount` (`InsufficientBalance`). A LI.FI SDK or RPC read failure throws that
+   *   library's own error. Without the optional `@lifi/sdk` peer, the import
+   *   of that package rejects.
    * @public
    */
   async planDeposit(
     params: PlanDepositParams,
     options?: SDKRequestOptions
   ): Promise<DepositPlan> {
+    const plugin = this.requireProvider(params.provider)
+    const [{ buildDepositPlan }, lifi] = await Promise.all([
+      import('./planDeposit.js'),
+      this.getLifiClient(),
+    ])
     return buildDepositPlan(
-      {
-        sdk: this.sdkClient,
-        lifi: this.getLifiClient(),
-        plugin: this.requireProvider(params.provider),
-      },
+      { sdk: this.sdkClient, lifi, plugin },
       params,
       options
     )

@@ -69,6 +69,16 @@ const sources = {
     tokenAddress: ROBINHOOD_USDG.address,
     amount: '100000000',
   },
+  ethereumNative: {
+    chainId: ETHEREUM_NATIVE_GAS.chainId,
+    tokenAddress: zeroAddress,
+    amount: '1000000000000000000',
+  },
+  hyperliquidUsdc: {
+    chainId: HYPERLIQUID_USDC.chainId,
+    tokenAddress: HYPERLIQUID_USDC.address,
+    amount: '100000000',
+  },
 } satisfies Record<string, DepositSource>
 
 const token = (chainId: number, tokenAddress: string): Token => ({
@@ -109,9 +119,38 @@ interface GasFixture {
   balance: bigint
   baseFeePerGas: bigint | null
   maxPriorityFeePerGas: bigint
+  /** The ERC-20 `balanceOf` answer on this chain. Defaults to {@link AMPLE}. */
+  tokenBalance?: bigint
 }
 
+/** A balance no test spends. */
+const AMPLE = 10n ** 30n
+
 const hex = (value: bigint): Hex => `0x${value.toString(16)}`
+
+/** A `uint256` as an `eth_call` returns it. */
+const uint256 = (value: bigint): Hex =>
+  `0x${value.toString(16).padStart(64, '0')}`
+
+/** The RPC of a source chain that is no gas chain: its native and token balances. */
+function mockSourceChain(
+  chainId: number,
+  balances: { native?: bigint; token?: bigint } = {}
+): void {
+  server.use(
+    http.post(RPC_URL(chainId), async ({ request }) => {
+      const { id, method } = (await request.json()) as {
+        id: number
+        method: string
+      }
+      const result = {
+        eth_getBalance: hex(balances.native ?? AMPLE),
+        eth_call: uint256(balances.token ?? AMPLE),
+      }[method]
+      return HttpResponse.json({ jsonrpc: '2.0', id, result })
+    })
+  )
+}
 
 /** The LI.FI and RPC boundaries of one gas chain. */
 function mockGasChain(chainId: number, gas: GasFixture): void {
@@ -136,6 +175,7 @@ function mockGasChain(chainId: number, gas: GasFixture): void {
       }
       const result = {
         eth_getBalance: hex(gas.balance),
+        eth_call: uint256(gas.tokenBalance ?? AMPLE),
         eth_maxPriorityFeePerGas: hex(gas.maxPriorityFeePerGas),
         eth_getBlockByNumber: {
           number: '0x10',
@@ -153,6 +193,7 @@ function mockGasChain(chainId: number, gas: GasFixture): void {
 /** The LI.FI boundaries every plan can reach: chains, tokens, and routes. */
 function mockLifi(routes: Route[] = []): { routeRequests: unknown[] } {
   const routeRequests: unknown[] = []
+  mockSourceChain(42161)
   server.use(
     http.get(`${LIFI_API_URL}/chains`, () =>
       HttpResponse.json({
@@ -326,6 +367,7 @@ describe('PerpsClient.planDeposit', () => {
         { toToken: token(HYPERLIQUID_USDC.chainId, zeroAddress) },
       ],
       ['recipient', { toAddress: ondoDepositAddress }],
+      ['sender', { fromAddress: ondoDepositAddress }],
     ])('rejects a caller route with another %s', async (_, overrides) => {
       mockLifi()
       const { client } = clientWith(flows.hyperliquid)
@@ -460,13 +502,128 @@ describe('PerpsClient.planDeposit', () => {
     })
   })
 
+  describe('input checks', () => {
+    it.each([
+      [''],
+      ['0'],
+      ['-1'],
+      ['1.5'],
+    ])("rejects the source amount '%s'", async (amount) => {
+      const { client, plugin } = clientWith(flows.hyperliquid)
+      await expect(
+        plan(client, { ...sources.arbitrumUsdc, amount })
+      ).rejects.toMatchObject({ code: PerpsErrorCode.ValidationError })
+      expect(plugin.getDepositFlow).not.toHaveBeenCalled()
+    })
+
+    it('rejects a source that is the venue collateral of a lifiSwap flow without a deposit address', async () => {
+      const { routeRequests } = mockLifi()
+      const { client } = clientWith(flows.hyperliquid)
+      await expect(plan(client, sources.hyperliquidUsdc)).rejects.toMatchObject(
+        { code: PerpsErrorCode.ValidationError }
+      )
+      expect(routeRequests).toEqual([])
+    })
+
+    it('lets the LI.FI SDK reject a gas chain without an RPC', async () => {
+      mockLifi()
+      server.use(
+        http.get(`${LIFI_API_URL}/chains`, () =>
+          HttpResponse.json({
+            chains: [
+              {
+                id: 1,
+                key: 'chain-1',
+                chainType: 'EVM',
+                name: 'Chain 1',
+                coin: 'ETH',
+                mainnet: true,
+                logoURI: '',
+                metamask: { rpcUrls: [] },
+                nativeToken: token(1, zeroAddress),
+              },
+            ],
+          })
+        ),
+        http.get(`${LIFI_API_URL}/gas/suggestion/1`, () =>
+          HttpResponse.json({ available: false, message: 'none' })
+        )
+      )
+      const { client } = clientWith(flows.lighterPipeline, false)
+      await expect(plan(client, sources.ethereumUsdc)).rejects.toThrow(
+        'RPC URL not found for chainId: 1'
+      )
+    })
+  })
+
   describe('venueDepositPipeline flow', () => {
     const suggestion = { amount: '2000000000000000', amountUsd: '4' }
 
-    it.each([
-      ['with', true],
-      ['without', false],
-    ])('deposits held Ethereum USDC through the Lighter venue %s an account', async (_, accountExists) => {
+    // The requirement is the 0.002 ETH suggestion: 344,195 units × (2 × 1 gwei
+    // + 2 gwei floor) = 0.00137678 ETH is below it.
+    it('plans no refuel when the native source leaves the gas requirement', async () => {
+      const fundingRoute = route(sources.ethereumNative, ETHEREUM_USDC)
+      const { routeRequests } = mockLifi([fundingRoute])
+      mockGasChain(1, {
+        suggestion,
+        balance: 1_002_000_000_000_000_000n,
+        baseFeePerGas: 1_000_000_000n,
+        maxPriorityFeePerGas: 0n,
+      })
+      const { client } = clientWith(flows.lighterPipeline, false)
+      await expect(plan(client, sources.ethereumNative)).resolves.toMatchObject(
+        {
+          steps: [
+            { kind: 'fundingSwap', route: fundingRoute },
+            { kind: 'venueDeposit', amount: '99000000' },
+          ],
+        }
+      )
+      expect(routeRequests).toMatchObject([
+        {
+          fromTokenAddress: zeroAddress,
+          toTokenAddress: ETHEREUM_USDC.address,
+        },
+      ])
+    })
+
+    it('throws InsufficientBalance when the native source leaves less than the gas requirement', async () => {
+      const { routeRequests } = mockLifi()
+      mockGasChain(1, {
+        suggestion,
+        balance: 1_001_000_000_000_000_000n,
+        baseFeePerGas: 1_000_000_000n,
+        maxPriorityFeePerGas: 0n,
+      })
+      const { client } = clientWith(flows.lighterPipeline, false)
+      await expect(plan(client, sources.ethereumNative)).rejects.toMatchObject({
+        code: PerpsErrorCode.InsufficientBalance,
+      })
+      expect(routeRequests).toEqual([])
+    })
+
+    it('throws InsufficientBalance when the wallet cannot pay the refuel beside the source amount', async () => {
+      // The refuel needs 2.4 USDC beside the 100 USDC deposited (see the
+      // suggestion case below); the wallet holds 0.000001 USDC less.
+      const { routeRequests } = mockLifi()
+      mockSourceChain(42161, { token: 102_399_999n })
+      mockGasChain(1, {
+        suggestion,
+        balance: 1_000_000_000_000_000n,
+        baseFeePerGas: 1_000_000_000n,
+        maxPriorityFeePerGas: 0n,
+      })
+      const { client } = clientWith(flows.lighterPipeline, false)
+      await expect(plan(client, sources.arbitrumUsdc)).rejects.toMatchObject({
+        code: PerpsErrorCode.InsufficientBalance,
+      })
+      expect(routeRequests).toEqual([])
+    })
+
+    // `lighterDepositFlow` gives `lighter` this flow only without an account;
+    // `lighter-rh` takes it in both cases, as the Robinhood cases below show.
+    it('deposits held Ethereum USDC through the Lighter venue without an account', async () => {
+      const accountExists = false
       mockLifi()
       mockGasChain(1, {
         suggestion,

@@ -9,6 +9,7 @@ import {
 import {
   type Address,
   createPublicClient,
+  erc20Abi,
   fallback,
   http,
   parseUnits,
@@ -18,9 +19,16 @@ import {
   addDecimalString,
   divideDecimalString,
   multiplyDecimalString,
+  subtractDecimalString,
 } from '../decimal/arithmetic.js'
-import { isDecimalStringGreaterThan } from '../decimal/compare.js'
-import { scaledIntegerToDecimalString } from '../decimal/convert.js'
+import {
+  isDecimalStringGreaterThan,
+  isDecimalStringZero,
+} from '../decimal/compare.js'
+import {
+  BASE_UNITS_PATTERN,
+  scaledIntegerToDecimalString,
+} from '../decimal/convert.js'
 import { PerpsError } from '../errors/PerpsError.js'
 import { getGasRecommendation } from '../services/getGasRecommendation.js'
 import type { PlanDepositParams } from '../types/api.js'
@@ -122,6 +130,24 @@ async function getNativeBalance(
   return (await client.getBalance({ address })).toString()
 }
 
+async function getSourceBalance(
+  context: DepositPlanContext,
+  source: DepositSource,
+  address: Address
+): Promise<DecimalString> {
+  if (source.tokenAddress.toLowerCase() === zeroAddress) {
+    return getNativeBalance(context, source.chainId, address)
+  }
+  const client = await buildPublicClient(context, source.chainId)
+  const balance = await client.readContract({
+    address: source.tokenAddress as Address,
+    abi: erc20Abi,
+    functionName: 'balanceOf',
+    args: [address],
+  })
+  return balance.toString()
+}
+
 /**
  * The larger of the LI.FI gas suggestion and the declared venue-deposit gas
  * at the live fees, valued at the suggestion's native price or at the LI.FI
@@ -210,7 +236,7 @@ const buildRouteRequest = (
  * the recommended route.
  *
  * @throws {PerpsError} `ValidationError` when the caller's route moves another
- *   asset, amount, or recipient.
+ *   asset or amount, or names another sender or recipient.
  */
 async function resolveDepositRoute(
   context: DepositPlanContext,
@@ -230,7 +256,9 @@ async function resolveDepositRoute(
     route.toToken.address.toLowerCase() ===
       request.toTokenAddress.toLowerCase() &&
     (route.toAddress ?? route.fromAddress)?.toLowerCase() ===
-      request.toAddress?.toLowerCase()
+      request.toAddress?.toLowerCase() &&
+    (route.fromAddress === undefined ||
+      route.fromAddress.toLowerCase() === request.fromAddress?.toLowerCase())
   if (!matches) {
     throw new PerpsError(
       PerpsErrorCode.ValidationError,
@@ -242,9 +270,12 @@ async function resolveDepositRoute(
 
 /**
  * A refuel step when the wallet holds less native gas on `gas.chainId` than
- * the requirement, sized to the deficit in the source token.
+ * the requirement, sized to the deficit in the source token. A source that is
+ * the gas token itself spends `source.amount` out of that native balance.
  *
- * @throws {PerpsError} `SDKError` when the deficit cannot be valued.
+ * @throws {PerpsError} `InsufficientBalance` when a gas-token source leaves too
+ *   little gas, or when the wallet cannot pay the refuel beside
+ *   `source.amount`. `SDKError` when the deficit cannot be valued.
  */
 async function resolveRefuelStep(
   context: DepositPlanContext,
@@ -262,11 +293,27 @@ async function resolveRefuelStep(
   if (requirement === undefined) {
     return undefined
   }
-  const balance = await getNativeBalance(context, gas.chainId, params.address)
+  const { source } = params
+  const sourceIsGas = sameAsset(source, gas)
+  const nativeBalance = await getNativeBalance(
+    context,
+    gas.chainId,
+    params.address
+  )
+  const balance = sourceIsGas
+    ? subtractDecimalString(nativeBalance, source.amount)
+    : nativeBalance
   if (!isDecimalStringGreaterThan(requirement.amount, balance)) {
     return undefined
   }
-  const { source } = params
+  if (sourceIsGas) {
+    throw new PerpsError(
+      PerpsErrorCode.InsufficientBalance,
+      `Depositing ${source.amount} of the native token on chain ${gas.chainId} ` +
+        `leaves less than the ${requirement.amount} the deposit needs for gas. ` +
+        'Deposit a smaller amount.'
+    )
+  }
   const token = await getToken(
     context.lifi,
     source.chainId,
@@ -286,10 +333,24 @@ async function resolveRefuelStep(
       `The gas deficit on chain ${gas.chainId} cannot be valued in ${token.symbol}.`
     )
   }
+  const refuelAmount = parseUnits(amount, token.decimals).toString()
+  const sourceBalance = await getSourceBalance(context, source, params.address)
+  if (
+    isDecimalStringGreaterThan(
+      addDecimalString(source.amount, refuelAmount),
+      sourceBalance
+    )
+  ) {
+    throw new PerpsError(
+      PerpsErrorCode.InsufficientBalance,
+      `The refuel needs ${refuelAmount} of ${token.symbol} beside the ` +
+        `${source.amount} deposited, and the wallet holds ${sourceBalance}.`
+    )
+  }
   const route = await getRecommendedRoute(
     context,
     buildRouteRequest(
-      { ...source, amount: parseUnits(amount, token.decimals).toString() },
+      { ...source, amount: refuelAmount },
       gas,
       params.address,
       params.address
@@ -306,6 +367,12 @@ async function buildLifiSwapSteps(
   options?: SDKRequestOptions
 ): Promise<DepositStep[]> {
   const { source, address } = params
+  if (flow.toAddress === undefined && sameAsset(source, flow.destination)) {
+    throw new PerpsError(
+      PerpsErrorCode.ValidationError,
+      'The source is the venue collateral itself, so there is nothing to deposit.'
+    )
+  }
   if (flow.toAddress === undefined || !sameAsset(source, flow.destination)) {
     const route = await resolveDepositRoute(
       context,
@@ -378,13 +445,25 @@ async function buildVenueDepositSteps(
  * `params.source`, from the venue's deposit flow, its account state, the
  * wallet's native gas, and LI.FI.
  *
- * @throws {PerpsError} `SDKError` when the plugin declares no deposit flow.
+ * @throws {PerpsError} `ValidationError` when `source.amount` is not a positive
+ *   base-unit integer. `SDKError` when the plugin declares no deposit flow.
  */
 export async function buildDepositPlan(
   context: DepositPlanContext,
   params: PlanDepositParams,
   options?: SDKRequestOptions
 ): Promise<DepositPlan> {
+  const { amount } = params.source
+  if (
+    !BASE_UNITS_PATTERN.test(amount) ||
+    amount.startsWith('-') ||
+    isDecimalStringZero(amount)
+  ) {
+    throw new PerpsError(
+      PerpsErrorCode.ValidationError,
+      `Invalid \`source.amount\`: '${amount}' is not a positive base-unit integer.`
+    )
+  }
   const { plugin } = context
   const flow = await plugin.getDepositFlow?.(
     { address: params.address },

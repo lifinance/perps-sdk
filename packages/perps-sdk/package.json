@@ -76,6 +76,11 @@
     "@lifi/sdk": "^4.12.1",
     "viem": "2.57.11 || ^2.57.17"
   },
+  "peerDependenciesMeta": {
+    "@lifi/sdk": {
+      "optional": true
+    }
+  },
   "devDependencies": {
     "@lifi/sdk": "4.12.1",
     "@types/big.js": "^7.0.0",
