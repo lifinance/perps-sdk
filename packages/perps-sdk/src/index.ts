@@ -76,6 +76,8 @@ export {
 export {
   decimalStringToNumber,
   isDecimalString,
+  isUnsignedDecimalString,
+  isUnsignedIntegerString,
   safeDecimalStringToNumber,
   safeUnknownToDecimalString,
   unknownToDecimalString,

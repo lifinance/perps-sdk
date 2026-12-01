@@ -4,6 +4,8 @@ import { PerpsError } from '../errors/PerpsError.js'
 import {
   decimalStringToNumber,
   isDecimalString,
+  isUnsignedDecimalString,
+  isUnsignedIntegerString,
   safeDecimalStringToNumber,
   safeUnknownToDecimalString,
   unknownToDecimalString,
@@ -170,5 +172,49 @@ describe('isDecimalString', () => {
 
   it('accepts the signed zero that the backend pattern also accepts', () => {
     expect(isDecimalString('-0')).toBe(true)
+  })
+})
+
+describe('isUnsignedIntegerString', () => {
+  it.each(['0', '007', '42', '18446744073709551616'])('accepts %s', (value) => {
+    expect(isUnsignedIntegerString(value)).toBe(true)
+  })
+
+  it.each([
+    '',
+    '-1',
+    '1.0',
+    '1e3',
+    ' 1',
+    '0x1',
+    1,
+    null,
+  ])('refuses %s', (value) => {
+    expect(isUnsignedIntegerString(value)).toBe(false)
+  })
+})
+
+describe('isUnsignedDecimalString', () => {
+  it.each(['0', '5', '5.25', '007.5'])('accepts %s', (value) => {
+    expect(isUnsignedDecimalString(value)).toBe(true)
+  })
+
+  it.each([
+    '',
+    '.5',
+    '5.',
+    '-5',
+    '1.2.3',
+    '1e3',
+    5,
+    undefined,
+  ])('refuses %s', (value) => {
+    expect(isUnsignedDecimalString(value)).toBe(false)
+  })
+
+  it('bounds the fraction length', () => {
+    expect(isUnsignedDecimalString('1.23', 2)).toBe(true)
+    expect(isUnsignedDecimalString('1.234', 2)).toBe(false)
+    expect(isUnsignedDecimalString('1', 0)).toBe(true)
   })
 })

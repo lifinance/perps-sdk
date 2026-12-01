@@ -1,5 +1,6 @@
 import {
   isDecimalStringGreaterThan,
+  isUnsignedIntegerString,
   subtractDecimalString,
   timestampToIsoString,
   triggerConditionFor,
@@ -116,7 +117,7 @@ const mapTimeInForce = (tif: string): TimeInForce => {
 export const parseOrderId = (oid: number | string): string => {
   const value = typeof oid === 'number' ? oid : Number(oid)
   if (
-    (typeof oid === 'string' && !/^\d+$/.test(oid)) ||
+    (typeof oid === 'string' && !isUnsignedIntegerString(oid)) ||
     !Number.isSafeInteger(value) ||
     value < 0
   ) {

@@ -1,3 +1,4 @@
+import { isUnsignedIntegerString } from '@lifi/perps-sdk'
 import { PerpsErrorCode } from '@lifi/perps-types'
 import { buildTxflowError } from './txflowError.js'
 
@@ -13,7 +14,7 @@ export const parseOffsetCursor = (cursor: string | undefined): number => {
     return 0
   }
   const offset = Number(cursor)
-  if (!/^\d+$/.test(cursor) || !Number.isSafeInteger(offset)) {
+  if (!isUnsignedIntegerString(cursor) || !Number.isSafeInteger(offset)) {
     throw buildTxflowError(
       PerpsErrorCode.ValidationError,
       `TxFlow page cursor is not a valid offset: ${cursor}`

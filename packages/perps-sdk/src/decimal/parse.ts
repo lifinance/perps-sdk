@@ -106,3 +106,38 @@ export const safeUnknownToDecimalString = createSafeFunction(
   'unknownToDecimalString',
   unknownToDecimalString
 )
+
+/**
+ * Narrows `value` to a string of digits only, such as `'0'`, `'007'` or
+ * `'42'`: no sign, no fraction. Use it for venue ids, cursors and amounts in
+ * base units.
+ *
+ * @public
+ */
+export function isUnsignedIntegerString(value: unknown): value is string {
+  return typeof value === 'string' && /^\d+$/.test(value)
+}
+
+/**
+ * Narrows `value` to an unsigned decimal string, such as `'5'` or `'5.25'`: no
+ * sign and no exponent. With `maxDecimals`, refuses a fraction longer than
+ * that, so `isUnsignedDecimalString('1.234', 2)` is `false`.
+ *
+ * @public
+ */
+export function isUnsignedDecimalString(
+  value: unknown,
+  maxDecimals?: number
+): value is string {
+  if (typeof value !== 'string') {
+    return false
+  }
+  const [whole, fraction, ...rest] = value.split('.')
+  return (
+    rest.length === 0 &&
+    isUnsignedIntegerString(whole) &&
+    (fraction === undefined ||
+      (isUnsignedIntegerString(fraction) &&
+        (maxDecimals === undefined || fraction.length <= maxDecimals)))
+  )
+}
