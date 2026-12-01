@@ -14,7 +14,7 @@ Lighter provider plugin for the [LI.FI Perps SDK](https://public-perps-docs.mint
 ## Installation
 
 ```bash
-pnpm add @lifi/perps-sdk @lifi/perps-sdk-provider-lighter viem@2.57.11
+pnpm add @lifi/perps-sdk @lifi/perps-sdk-provider-lighter viem@2.58.7
 ```
 
 ## Quick start
@@ -31,11 +31,15 @@ const client = createPerpsClient({
 
 Each factory owns its deployment's endpoints, zkLighter signing chain id and collateral asset, and creates its own WASM signer, API-key store and read-only token manager. Registering both keeps their keys, tokens and caches separate.
 
+The [`lighter/01-market-data.ts`](https://github.com/lifinance/perps-sdk/tree/main/examples/lighter/01-market-data.ts) and [`lighter-rh/01-market-data.ts`](https://github.com/lifinance/perps-sdk/tree/main/examples/lighter-rh/01-market-data.ts) examples read the public market data of each deployment.
+
 ## Portfolio value
 
 Account summaries and the current portfolio-history anchor include Lighter's settlement equity (`total_asset_value`), every spot-route holding, and the marked USD value of non-settlement margin-route holdings. Settlement margin is already included in equity and is not added again. The deployment's settlement metadata distinguishes USDC on mainnet from USDG on Robinhood chain.
 
 WebSocket account summaries retain spot and margin quantities from account snapshots and balance updates, and revalue non-settlement holdings on spot-market price updates. Assets without a matching spot price retain a zero USD value. These holdings do not change available margin or trading capacity.
+
+The [`05-account-data.ts`](https://github.com/lifinance/perps-sdk/tree/main/examples/lighter/05-account-data.ts) example reads the account summary over REST. The [`09-account-stream.ts`](https://github.com/lifinance/perps-sdk/tree/main/examples/lighter/09-account-stream.ts) example subscribes to it over WebSocket.
 
 ## Bounded portfolio history
 
@@ -50,6 +54,8 @@ Setup registers an API key user-side; the bundled WASM signer uses it to sign or
 ```ts
 lighterProvider({ storage: myStorageAdapter })
 ```
+
+The [`lighter/03-onboarding.ts`](https://github.com/lifinance/perps-sdk/tree/main/examples/lighter/03-onboarding.ts) and [`lighter-rh/03-onboarding.ts`](https://github.com/lifinance/perps-sdk/tree/main/examples/lighter-rh/03-onboarding.ts) examples register the API key and store it with `LocalJSONFileAdapter`. Each deployment uses its own storage file.
 
 ## Referral and read authentication
 
@@ -106,6 +112,8 @@ import { loadLighterWasm } from '@lifi/perps-sdk-provider-lighter'
 await loadLighterWasm()
 ```
 
+Each example with a signed action calls `loadLighterWasm()` first, for example [`06-limit-order.ts`](https://github.com/lifinance/perps-sdk/tree/main/examples/lighter/06-limit-order.ts).
+
 ## Consumer verification
 
 Run these commands from the repository root:
@@ -151,13 +159,16 @@ Cancelled rows give a short display text for the venue status in `statusReason`,
 Only an unknown status throws `PerpsError`.
 
 ```ts
-import { OrderStatus } from '@lifi/perps-types'
+import { getOrders, OrderStatus } from '@lifi/perps-sdk'
 
-const history = await client.getOrders({
+const history = await getOrders(client, {
+  provider: 'lighter',
   address,
   statuses: [OrderStatus.FILLED, OrderStatus.CANCELLED, OrderStatus.EXPIRED],
 })
 ```
+
+The [`05-account-data.ts`](https://github.com/lifinance/perps-sdk/tree/main/examples/lighter/05-account-data.ts) example reads the orders. The [`06-limit-order.ts`](https://github.com/lifinance/perps-sdk/tree/main/examples/lighter/06-limit-order.ts) example reads one order by its placement reference.
 
 Without `statuses`, the provider requests `PENDING`, `OPEN`, `PARTIALLY_FILLED`, and `TRIGGERED`.
 An empty status list returns no orders.
@@ -198,6 +209,8 @@ For IMF `'700'`, display leverage is `'14.3'`. A position with size `'1'` and en
 | --- | --- | --- |
 | 107 | 7 | 100 |
 | 114 | 14 | 200 |
+
+The [`07-position-lifecycle.ts`](https://github.com/lifinance/perps-sdk/tree/main/examples/lighter/07-position-lifecycle.ts) example opens an isolated position with a leverage setting.
 
 ## Fill and trade prices
 
@@ -245,6 +258,8 @@ Send the result as the `limitPrice` of a `MARKET` trigger leg.
 
 A Lighter modify cannot change the order type, so `triggerOrders.modifyCanChangeType` is `false`.
 
+The [`07-position-lifecycle.ts`](https://github.com/lifinance/perps-sdk/tree/main/examples/lighter/07-position-lifecycle.ts) example sends a `limitPrice` on each market TP/SL leg.
+
 ## Grouped orders
 
 A TP/SL that the user attaches to a new entry order goes to Lighter as one grouped transaction.
@@ -276,7 +291,18 @@ A `PLACE_ORDER` step without `grouping_type` keeps the transaction type `LT_TX_T
 
 Lighter reports a child of a grouped order as its own order row with `parent_order_id`.
 While the parent rests, the child has `trigger_status` `parent-order` and an `initial_base_amount` of `0`.
-`getOrders` and the WebSocket `orders` channel map such a row to a `TriggerOrder` with `parentOrderId` and the status `PENDING`.
+`getOrders` and the WebSocket `orderUpdates` channel map such a row to a `TriggerOrder` with `parentOrderId` and the status `PENDING`.
+
+The [`07-position-lifecycle.ts`](https://github.com/lifinance/perps-sdk/tree/main/examples/lighter/07-position-lifecycle.ts) example attaches a take-profit and a stop-loss to the entry order.
+
+## Examples
+
+Two folders hold type-checked examples for this package:
+
+- [`examples/lighter/`](https://github.com/lifinance/perps-sdk/tree/main/examples/lighter) uses `lighterProvider()` on Lighter mainnet.
+- [`examples/lighter-rh/`](https://github.com/lifinance/perps-sdk/tree/main/examples/lighter-rh) uses `lighterRhProvider()` on Robinhood Chain, with USDG collateral.
+
+Each folder has the files `01-market-data.ts` to `13-error-management-troubleshooting.ts`. The `@lifi/perps-sdk` README § Examples describes the numbered file set.
 
 ## Documentation
 
