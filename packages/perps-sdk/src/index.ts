@@ -235,6 +235,11 @@ export {
   QUOTE_THROTTLE_MS,
   resolveSubscribeQuote,
 } from './services/resolveSubscribeQuote.js'
+export {
+  type AgentKey,
+  AgentKeyStore,
+  type AgentKeyStoreOptions,
+} from './storage/AgentKeyStore.js'
 export { localStorageAdapter } from './storage/encryptedStorage.js'
 export {
   parseStoredRecord,
