@@ -26,6 +26,7 @@ import {
   type ProviderGetActivityParams,
   type ProviderGetAvailableToTradeParams,
   type ProviderGetDepositFlowParams,
+  type ProviderGetDepositStatusParams,
   type ProviderGetFillsParams,
   type ProviderGetMarginHealthParams,
   type ProviderGetMarketSettingsParams,
@@ -66,6 +67,7 @@ import type {
   Asset,
   AvailableToTrade,
   Balance,
+  DepositStatus,
   Fill,
   FillsResponse,
   LighterAccountConfig,
@@ -165,6 +167,7 @@ import {
   LighterTokenRevokedError,
 } from './utils/apiClient.js'
 import { isAssetMarginEnabled } from './utils/assetCollateral.js'
+import { parseDepositStatus } from './utils/depositStatus.js'
 import { fundingPercentToFraction } from './utils/fundingRate.js'
 import {
   fetchDetailedAccount,
@@ -834,6 +837,27 @@ export const createLighterProvider = (
     return wireList(response.orders)
   }
 
+  const fetchDepositHistory = async (
+    client: LighterApiClient,
+    token: string,
+    accountIndex: number,
+    l1Address: string,
+    cursor: string | undefined
+  ): Promise<
+    LtDepositHistoryResponse & { deposits: LtDepositHistoryItem[] }
+  > => {
+    const response = await client.getAuthed<LtDepositHistoryResponse>(
+      '/api/v1/deposit/history',
+      token,
+      {
+        account_index: accountIndex,
+        l1_address: l1Address,
+        ...(cursor === undefined ? {} : { cursor }),
+      }
+    )
+    return { ...response, deposits: wireList(response.deposits) }
+  }
+
   const fetchAllHistory = async (
     client: LighterApiClient,
     token: string,
@@ -881,14 +905,12 @@ export const createLighterProvider = (
     const [deposits, withdraws, fundings, liquidations, transfers] =
       await Promise.all([
         shouldFetch(ActivityType.DEPOSIT, 'deposits')
-          ? client.getAuthed<LtDepositHistoryResponse>(
-              '/api/v1/deposit/history',
+          ? fetchDepositHistory(
+              client,
               token,
-              {
-                account_index: accountIndex,
-                l1_address: l1Address,
-                ...cursorParam('deposits'),
-              }
+              accountIndex,
+              l1Address,
+              inputCursor?.deposits
             )
           : Promise.resolve(empty({ code: 0, deposits: [] })),
         shouldFetch(ActivityType.WITHDRAWAL, 'withdraws')
@@ -931,10 +953,7 @@ export const createLighterProvider = (
       ])
 
     return {
-      deposits: {
-        ...deposits,
-        deposits: wireList<LtDepositHistoryItem>(deposits.deposits),
-      },
+      deposits,
       withdraws: {
         ...withdraws,
         withdraws: wireList<LtWithdrawHistoryItem>(withdraws.withdraws),
@@ -1398,6 +1417,56 @@ export const createLighterProvider = (
         providerKey,
         await resolveAccountExists(params.address, opts)
       )
+    },
+
+    async getDepositStatus(
+      params: ProviderGetDepositStatusParams,
+      opts?: SDKRequestOptions
+    ): Promise<DepositStatus | undefined> {
+      const txHash = params.txHash.toLowerCase()
+      // Lighter writes '' for a row without an L1 hash, so '' names no deposit.
+      if (txHash === '') {
+        return undefined
+      }
+      const client = apiClient(opts)
+      const account = await fetchAccountIfExists(client, params.address)
+      if (account === undefined) {
+        return undefined
+      }
+      const token = await requireAuthToken(
+        'deposit status read',
+        params.address
+      )
+      const deposit = await retryOnRevoked(params.address, token, async (t) => {
+        const sentCursors = new Set<string>()
+        let cursor: string | undefined
+        do {
+          const page = await fetchDepositHistory(
+            client,
+            t,
+            account.index,
+            params.address,
+            cursor
+          )
+          const match = page.deposits.find(
+            (d) => d.l1_tx_hash.toLowerCase() === txHash
+          )
+          if (match !== undefined) {
+            return match
+          }
+          const next = page.cursor || undefined
+          // A cursor the scan already sent repeats its pages without end.
+          cursor =
+            next === undefined || sentCursors.has(next) ? undefined : next
+          if (cursor !== undefined) {
+            sentCursors.add(cursor)
+          }
+        } while (cursor !== undefined)
+        return undefined
+      })
+      return deposit === undefined
+        ? undefined
+        : parseDepositStatus(deposit.status)
     },
 
     async getWithdrawableBalances(
@@ -1909,8 +1978,9 @@ export const createLighterProvider = (
       ])
 
       const items: ActivityItem[] = [
-        ...history.deposits.deposits.map(
-          (d): ActivityItem => ({
+        ...history.deposits.deposits.map((d): ActivityItem => {
+          const status = parseDepositStatus(d.status)
+          return {
             id: d.id,
             provider: providerKey,
             timestamp: toIsoFromMs(d.timestamp),
@@ -1918,8 +1988,10 @@ export const createLighterProvider = (
             asset: assetRegistry.require(String(d.asset_id)),
             amount: d.amount,
             explorerLink: explorerTxUrl(bridgeChainId, d.l1_tx_hash),
-          })
-        ),
+            ...(d.l1_tx_hash === '' ? {} : { txHash: d.l1_tx_hash }),
+            ...(status === undefined ? {} : { status }),
+          }
+        }),
         // `/withdraw/history` carries no fee field, so `fee` stays absent
         // rather than claiming a zero fee the venue never reported.
         ...history.withdraws.withdraws.map(

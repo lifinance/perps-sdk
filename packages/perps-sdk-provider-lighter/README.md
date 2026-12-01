@@ -90,6 +90,28 @@ Activity cursors with overflow rows use format version `2`. The provider rejects
 older overflow formats instead of treating a display symbol as asset identity.
 Restart pagination when the SDK reports this `ValidationError`.
 
+## Deposit status
+
+A deposit row from `getActivity` carries `txHash` from the venue `l1_tx_hash` and `status` from the venue `status`.
+An empty `l1_tx_hash` gives no `txHash`. A status that Lighter does not document gives no `status`.
+
+| Lighter status | `DepositStatus` |
+| --- | --- |
+| `pending` | `PENDING` |
+| `completed` | `CREDITED` |
+| `failed` | `FAILED` |
+| `claimable` | `FAILED` |
+
+Lighter does not define `claimable` for a deposit. The zkLighter contract returns a cancelled deposit to the L1 pending balance (`cancelOutstandingDepositsForDesertMode`), and the owner claims it with `withdrawPendingBalance`.
+Lighter `withdraw_history` also uses `claimable` for funds in that pending balance. The deposit does not credit the account, so the provider reports `FAILED`.
+
+`getDepositStatus` reads `/api/v1/deposit/history` with the account index, the L1 address, and the auth token.
+It reads the next page with `cursor` until a row matches or the history ends.
+A row matches when its `l1_tx_hash` equals `txHash` in any letter case. The read does not filter by `chainId`.
+The read gives `undefined` when no row matches, and when Lighter has no account for the address.
+For an account without an auth token, the read throws `SetupRequired`.
+Both deployments (`lighterProvider` and `lighterRhProvider`) share this read.
+
 ## WASM signer loading
 
 The package vendors Lighter's `web-wasm/main.wasm`, not the separate `wasm/` build. Market IDs retain the upstream integer range. The SDK passes order IDs as decimal strings. It also uses decimal strings for the create-order amount, price, and trigger price.
