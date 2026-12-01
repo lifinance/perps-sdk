@@ -1,5 +1,6 @@
 ---
 "@lifi/perps-sdk": minor
+"@lifi/perps-sdk-provider-extended": patch
 "@lifi/perps-sdk-provider-hyperliquid": patch
 "@lifi/perps-sdk-provider-lighter": patch
 "@lifi/perps-sdk-provider-ondo": patch
