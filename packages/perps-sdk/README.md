@@ -344,9 +344,9 @@ example reads the withdrawal types and withdraws with the selected type.
 `PENDING`, `CREDITED`, or `FAILED`. Pass the `address`, and the `chainId` and
 `txHash` of the source-chain transaction that funded the deposit. The read gives
 `undefined` when the venue has no record of the transaction yet. Treat
-`undefined` as not yet credited. Lighter and Lighter RH implement the read.
-Hyperliquid and Ondo do not implement it, so the client resolves `undefined`
-for them. A `DepositActivity` row carries `txHash` and `status` when the venue
+`undefined` as not yet credited. Lighter, Lighter RH, and Ondo implement the
+read. Hyperliquid does not implement it, so the client resolves `undefined`
+for it. A `DepositActivity` row carries `txHash` and `status` when the venue
 reports them.
 
 ```ts

@@ -26,6 +26,7 @@ import {
   ActionRelay,
   ActionType,
   ActivityType,
+  DepositStatus,
   FillClassification,
   LiquidityRole,
   MarginMode,
@@ -404,6 +405,8 @@ let accountInfoResult: typeof ACCOUNT_INFO_RESULT
 let depositAddressResult: unknown
 /** `GET /v1/wallet/address_book` result. */
 let addressBookResult: unknown
+/** `GET /v1/wallet/deposits` result; `null` mirrors an empty venue collection. */
+let depositsResult: OndoWalletDeposit[] | null
 /** `GET /v1/perps/positions` result; `null` mirrors an empty venue collection. */
 let positionsResult: OndoPosition[] | null
 let orderDetailResult: OndoOrder
@@ -468,6 +471,7 @@ beforeEach(() => {
   accountInfoResult = { ...ACCOUNT_INFO_RESULT }
   depositAddressResult = []
   addressBookResult = { addressBook: [] }
+  depositsResult = [DEPOSIT_RESULT]
   positionsResult = [POSITION_RESULT]
   orderDetailResult = ORDER_OPEN
   providersResult = [ACCOUNT_PROVIDER_METADATA]
@@ -556,7 +560,7 @@ beforeEach(() => {
       return respond(envelope(PORTFOLIO_SUMMARY_RESULT))
     }
     if (u.includes('/v1/wallet/deposits')) {
-      return respond({ success: true, result: [DEPOSIT_RESULT] })
+      return respond({ success: true, result: depositsResult })
     }
     if (u.includes('/v1/wallet/withdrawals')) {
       return respond({ success: true, result: [WITHDRAWAL_RESULT] })
@@ -1765,6 +1769,98 @@ describe('OndoProvider — getDepositFlow', () => {
   })
 })
 
+describe('OndoProvider — getDepositStatus', () => {
+  const PENDING_DEPOSIT: OndoWalletDeposit = {
+    ...DEPOSIT_RESULT,
+    status: 'pending',
+    txid: '0xdef789',
+    currentConfirmations: 3,
+    requiredConfirmations: 64,
+  }
+
+  it('reports a pending deposit as PENDING', async () => {
+    depositsResult = [DEPOSIT_RESULT, PENDING_DEPOSIT]
+    const { provider } = await loggedInProvider()
+
+    await expect(
+      provider.getDepositStatus!({
+        address: ADDRESS,
+        chainId: 1,
+        txHash: '0xDEF789',
+      })
+    ).resolves.toBe(DepositStatus.PENDING)
+    expect(recorded.map((r) => r.url)).toEqual([
+      `${API_URL}/v1/wallet/deposits`,
+    ])
+    expect(authHeaderOf(recorded[0]!)).toBe(`Bearer ${AUTH_TOKEN.token}`)
+  })
+
+  it('reports a confirmed deposit as CREDITED', async () => {
+    depositsResult = [DEPOSIT_RESULT, PENDING_DEPOSIT]
+    const { provider } = await loggedInProvider()
+
+    await expect(
+      provider.getDepositStatus!({
+        address: ADDRESS,
+        chainId: 1,
+        txHash: '0xabc123',
+      })
+    ).resolves.toBe(DepositStatus.CREDITED)
+  })
+
+  it('resolves undefined when no deposit matches the transaction', async () => {
+    const { provider } = await loggedInProvider()
+
+    await expect(
+      provider.getDepositStatus!({
+        address: ADDRESS,
+        chainId: 1,
+        txHash: '0x999',
+      })
+    ).resolves.toBeUndefined()
+  })
+
+  it('resolves undefined on a null deposit list', async () => {
+    depositsResult = null
+    const { provider } = await loggedInProvider()
+
+    await expect(
+      provider.getDepositStatus!({
+        address: ADDRESS,
+        chainId: 1,
+        txHash: '0xabc123',
+      })
+    ).resolves.toBeUndefined()
+  })
+
+  it('resolves undefined without a session and calls no venue endpoint', async () => {
+    await expect(
+      loggedOutProvider().getDepositStatus!({
+        address: ADDRESS,
+        chainId: 1,
+        txHash: '0xabc123',
+      })
+    ).resolves.toBeUndefined()
+    expect(recorded).toHaveLength(0)
+  })
+
+  it('resolves undefined and evicts the token when the venue rejects it', async () => {
+    const { provider, store } = await loggedInProvider()
+    fetchMock.mockImplementation(async () =>
+      respond({ success: false, error: 'token expired' }, 401)
+    )
+
+    await expect(
+      provider.getDepositStatus!({
+        address: ADDRESS,
+        chainId: 1,
+        txHash: '0xabc123',
+      })
+    ).resolves.toBeUndefined()
+    await expect(store.get(ADDRESS)).resolves.toBeNull()
+  })
+})
+
 describe('OndoProvider — getWithdrawFlow', () => {
   const MIXED_CASE_ADDRESS = '0x70997970C51812dc3A010C7d01b50e0d17dc79C8'
 
@@ -2613,6 +2709,8 @@ describe('OndoProvider — getActivity surface coverage', () => {
         amount: '1000.00',
         counterpartyAddress: '0x054A94b753CBf65D1Bc484F6D41897b48251fbfF',
         explorerLink: 'https://etherscan.io/tx/0xabc123',
+        txHash: '0xabc123',
+        status: DepositStatus.CREDITED,
       },
     ])
     expect(urls.some((u) => u.includes('backend.test/v1/perps/markets'))).toBe(
