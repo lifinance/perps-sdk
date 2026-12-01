@@ -1,7 +1,6 @@
 import {
   ACTIVE_ORDER_STATUSES,
   type ActionSignerContribution,
-  calculatePositionRoe,
   calculateTransferable,
   createWarnOnce,
   type DepositFlow,
@@ -27,7 +26,6 @@ import {
   type ProviderGetWithdrawableBalancesParams,
   type ProviderGetWithdrawFlowParams,
   type ProviderWithdrawableBalance,
-  remarkPositionRoe,
   requireProviderCollateralAsset,
   resolveQuote,
   resolveRetryPolicy,
@@ -101,7 +99,11 @@ import {
 import { mapAssetOperation, mapFundingPayment } from './utils/mapActivity.js'
 import { mapFill } from './utils/mapFill.js'
 import { mapOrder } from './utils/mapOrder.js'
-import { mapPosition } from './utils/mapPosition.js'
+import {
+  calculateRoe,
+  mapPosition,
+  remarkPosition,
+} from './utils/mapPosition.js'
 import { snapOrderPrice, snapOrderSize } from './utils/orderFormatting.js'
 
 /**
@@ -825,9 +827,9 @@ export const extendedProvider = (
 
     snapOrderSize,
 
-    calculateRoe: calculatePositionRoe,
+    calculateRoe,
 
-    remarkPosition: remarkPositionRoe,
+    remarkPosition,
 
     isLeverageEqual: isLeverageEqualToSetting,
 
