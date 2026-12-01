@@ -245,6 +245,24 @@ const UNLINKED_ONDO_CHAIN_IDS = [
 ]
 
 describe('mapDepositActivity', () => {
+  it('omits the status of a deposit whose status is outside the REST spec', () => {
+    const drifted: OndoWalletDeposit = JSON.parse(
+      JSON.stringify({ ...DEPOSIT, status: 'refunded' })
+    )
+
+    const activity = mapDepositActivity(drifted, assetRegistry)
+
+    expect(activity).not.toHaveProperty('status')
+    expect(activity?.txHash).toBe('0xabc123')
+  })
+
+  it('links a deposit with the numeric Ondo wire chain id to its explorer', () => {
+    expect(
+      mapDepositActivity({ ...DEPOSIT, chainId: '1' }, assetRegistry)
+        ?.explorerLink
+    ).toBe('https://etherscan.io/tx/0xabc123')
+  })
+
   it('maps an Ondo deposit to the public deposit shape', () => {
     expect(mapDepositActivity(DEPOSIT, assetRegistry)).toEqual({
       id: 'deposit:0xabc123',
@@ -385,6 +403,62 @@ describe('resolveDepositStatus', () => {
   it('resolves undefined when no deposit carries the hash', () => {
     expect(
       resolveDepositStatus([DEPOSIT], { chainId: 1, txHash: '0x999' })
+    ).toBeUndefined()
+  })
+
+  it('resolves undefined for an empty hash, also beside a deposit without a txid', () => {
+    expect(
+      resolveDepositStatus([{ ...DEPOSIT, txid: '' }], {
+        chainId: 1,
+        txHash: '',
+      })
+    ).toBeUndefined()
+  })
+
+  it.each([
+    ['1', 1],
+    ['43114', 43114],
+    ['56', 56],
+  ])('matches the numeric Ondo wire chain id %s', (wireChainId, chainId) => {
+    expect(
+      resolveDepositStatus([{ ...DEPOSIT, chainId: wireChainId }], {
+        chainId,
+        txHash: '0xabc123',
+      })
+    ).toBe(DepositStatus.CREDITED)
+  })
+
+  it('reports a transaction as PENDING while any of its deposits is pending', () => {
+    expect(
+      resolveDepositStatus(
+        [
+          { ...DEPOSIT, logIndex: '0' },
+          { ...DEPOSIT, logIndex: '1', status: 'pending' },
+        ],
+        { chainId: 1, txHash: '0xabc123' }
+      )
+    ).toBe(DepositStatus.PENDING)
+  })
+
+  it('reports a transaction as CREDITED when all of its deposits are confirmed', () => {
+    expect(
+      resolveDepositStatus(
+        [
+          { ...DEPOSIT, logIndex: '0' },
+          { ...DEPOSIT, logIndex: '1' },
+        ],
+        { chainId: 1, txHash: '0xabc123' }
+      )
+    ).toBe(DepositStatus.CREDITED)
+  })
+
+  it('resolves undefined for a status outside the REST spec', () => {
+    const drifted: OndoWalletDeposit = JSON.parse(
+      JSON.stringify({ ...DEPOSIT, status: 'refunded' })
+    )
+
+    expect(
+      resolveDepositStatus([drifted], { chainId: 1, txHash: '0xabc123' })
     ).toBeUndefined()
   })
 })
