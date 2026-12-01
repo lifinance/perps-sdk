@@ -1,5 +1,8 @@
 {
   "workspaces": {
+    "examples": {
+      "entry": ["*/*.ts"]
+    },
     "packages/perps-sdk-provider-lighter": {
       "entry": ["src/index.ts", "scripts/verify-consumer-bundlers.mjs"]
     },
@@ -9,7 +12,6 @@
   },
   "ignore": [
     "scripts/**",
-    "examples/**",
     "**/version.ts",
     "packages/*/wasm/**",
     "packages/*/src/**",
