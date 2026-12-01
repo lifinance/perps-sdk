@@ -350,6 +350,7 @@ export type {
 } from './types/withdrawal.js'
 export { isSubmittedOrAccepted } from './utils/actionResult.js'
 export { paginateActivity } from './utils/activityPaging.js'
+export { requireProviderCollateralAsset } from './utils/collateralAsset.js'
 export { createSafeFunction } from './utils/createSafeFunction.js'
 export {
   ARBITRUM_NATIVE_GAS,

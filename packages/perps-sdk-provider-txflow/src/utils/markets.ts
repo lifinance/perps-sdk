@@ -3,12 +3,11 @@ import {
   getProviders,
   type MarketRegistry,
   type PerpsSDKClient,
+  requireProviderCollateralAsset,
   type SDKRequestOptions,
 } from '@lifi/perps-sdk'
 import type { Asset, Market } from '@lifi/perps-types'
-import { PerpsErrorCode } from '@lifi/perps-types'
 import { TXFLOW_PROVIDER_KEY } from '../constants.js'
-import { buildTxflowError } from './txflowError.js'
 
 /**
  * The market of a TxFlow instrument id (`perpMeta.index`). The backend market
@@ -39,18 +38,11 @@ const readCollateralAsset = async (
   opts?: SDKRequestOptions
 ): Promise<Asset> => {
   const { providers } = await getProviders(client, opts)
-  const asset = providers
-    .find((provider) => provider.key === TXFLOW_PROVIDER_KEY)
-    ?.categories.find(
-      (category) => category.id === TXFLOW_PROVIDER_KEY
-    )?.quoteAsset
-  if (asset === null || asset === undefined) {
-    throw buildTxflowError(
-      PerpsErrorCode.SDKError,
-      'TxFlow provider metadata is missing its collateral asset'
-    )
-  }
-  return asset
+  return requireProviderCollateralAsset(
+    providers,
+    TXFLOW_PROVIDER_KEY,
+    'TxFlow'
+  )
 }
 
 const collateralAssets = new WeakMap<PerpsSDKClient, Promise<Asset>>()
