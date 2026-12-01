@@ -3,6 +3,29 @@ import { zeroAddress } from 'viem'
 import type { DeclaredDepositAsset } from '../types/deposit.js'
 
 /**
+ * Native USDC on Arbitrum One — the collateral of the Extended and TxFlow
+ * venue-deposit pipelines.
+ *
+ * @public
+ */
+export const ARBITRUM_USDC: DeclaredDepositAsset = {
+  chainId: ChainId.ARB,
+  address: '0xaf88d065e77c8cC2239327C5EDb3A432268e5831',
+  decimals: 6,
+}
+
+/**
+ * Ether on Arbitrum One, to broadcast the venue-deposit pipeline's legs with.
+ *
+ * @public
+ */
+export const ARBITRUM_NATIVE_GAS: DeclaredDepositAsset = {
+  chainId: ChainId.ARB,
+  address: zeroAddress,
+  decimals: 18,
+}
+
+/**
  * USDC on Ethereum mainnet — the collateral leg of Lighter's venue-deposit
  * pipeline, and the token Ondo's provisioned deposit address is funded in.
  *
