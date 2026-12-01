@@ -508,6 +508,7 @@ const CONVERT_SAMPLES: Record<string, readonly unknown[]> = {
   decimalStringToScaledInteger: ['0.29', 2, 'truncate'],
   numberToDecimalString: [1e-8],
   roundDecimalString: ['1.001', 2, 'up'],
+  roundDecimalStringToIncrement: ['1.07', '0.05', 'round'],
   safeDecimalStringToScaledInteger: ['0.29', 2, 'truncate'],
   safeNumberToDecimalString: [1e-8],
   safeRoundDecimalString: ['1.001', 2, 'up'],

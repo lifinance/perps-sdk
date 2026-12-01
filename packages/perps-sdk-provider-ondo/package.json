@@ -59,8 +59,7 @@
     "test:unit": "vitest --run .unit.spec.ts --passWithNoTests"
   },
   "dependencies": {
-    "@lifi/perps-types": "workspace:^",
-    "big.js": "^7.0.1"
+    "@lifi/perps-types": "workspace:^"
   },
   "peerDependencies": {
     "@lifi/perps-sdk": "workspace:^",
@@ -68,7 +67,6 @@
   },
   "devDependencies": {
     "@lifi/perps-sdk": "workspace:^",
-    "@types/big.js": "^7.0.0",
     "@vitest/coverage-v8": "^5.1.0",
     "madge": "^8.0.0",
     "typescript": "^5.9.2",
