@@ -14,7 +14,9 @@ import { TXFLOW_API_VERSION, TXFLOW_PROVIDER_KEY } from '../constants.js'
 import { buildTxflowError } from './txflowError.js'
 
 /** @internal */
-export const TXFLOW_RETRY_DEFAULTS: ResolvedRetryPolicy = VENUE_RETRY_DEFAULTS
+export const TXFLOW_RETRY_DEFAULTS: ResolvedRetryPolicy = {
+  ...VENUE_RETRY_DEFAULTS,
+}
 
 /** Transport options for a TxFlow `/info` request. @public */
 export interface InfoRequestOptions {
