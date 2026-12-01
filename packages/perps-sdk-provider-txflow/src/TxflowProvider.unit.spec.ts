@@ -456,7 +456,10 @@ describe('txflowProvider', () => {
   it('maps a completed withdrawal with its fee and skips other ledger rows', async () => {
     const bodies = stubFetch(recorded('userNonFundingLedgerUpdates'))
 
-    const { items } = await setup().getActivity({ address: RECORDED_ADDRESS })
+    const { items } = await setup().getActivity({
+      address: RECORDED_ADDRESS,
+      type: [ActivityType.DEPOSIT, ActivityType.WITHDRAWAL],
+    })
 
     expect(bodies[0]?.deltaTypes).toEqual(['deposit', 'withdraw'])
     expect(items).toEqual([
@@ -485,6 +488,66 @@ describe('txflowProvider', () => {
         fundingRate: '0.002',
       }),
     ])
+  })
+
+  it('merges funding and ledger rows newest-first in the default feed', async () => {
+    const bodies = stubFetch(
+      recorded('userFundings', 'userNonFundingLedgerUpdates')
+    )
+
+    const { items, pagination } = await setup().getActivity({
+      address: RECORDED_ADDRESS,
+    })
+
+    expect(bodies.map((body) => body.type).sort()).toEqual([
+      'userFundings',
+      'userNonFundingLedgerUpdates',
+    ])
+    expect(items.map((item) => item.type)).toEqual([
+      ActivityType.FUNDING,
+      ActivityType.WITHDRAWAL,
+    ])
+    expect(pagination).toEqual({ limit: 100, hasMore: false })
+  })
+
+  it('pages the merged feed with one offset for each read', async () => {
+    const bodies = stubFetch(
+      recorded('userFundings', 'userNonFundingLedgerUpdates')
+    )
+    const provider = setup()
+
+    const first = await provider.getActivity({
+      address: RECORDED_ADDRESS,
+      limit: 1,
+    })
+    await provider.getActivity({
+      address: RECORDED_ADDRESS,
+      limit: 1,
+      cursor: first.pagination.cursor,
+    })
+
+    expect(first.items.map((item) => item.type)).toEqual([ActivityType.FUNDING])
+    expect(first.pagination).toEqual({ limit: 1, hasMore: true, cursor: '1:0' })
+    const secondReads = bodies.slice(2)
+    expect(
+      secondReads.find((body) => body.type === 'userFundings')?.offset
+    ).toBe(1)
+    expect(
+      secondReads.find((body) => body.type === 'userNonFundingLedgerUpdates')
+        ?.offset
+    ).toBe(0)
+  })
+
+  it.each([
+    '1',
+    '1:2:3',
+    'a:0',
+  ])('refuses the activity cursor %s', async (cursor) => {
+    stubFetch({})
+
+    await expect(
+      setup().getActivity({ address: RECORDED_ADDRESS, cursor })
+    ).rejects.toMatchObject({ code: PerpsErrorCode.ValidationError })
   })
 
   it('treats an address without ledger rows as no account', async () => {
