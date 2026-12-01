@@ -19,7 +19,7 @@ import type {
   SignActionsResult,
 } from '../types/provider.js'
 
-/** @internal */
+/** Error text of an `EVM_TX` leg whose receipt did not arrive. @public */
 export const unconfirmedIndeterminateErrorText = (
   action: ActionType,
   providerKey: string
@@ -50,7 +50,7 @@ const revertedFailedErrorText = (action: ActionType, txHash: string): string =>
  * `switchChain` hook configured) a leg whose target chain differs from the
  * wallet's active chain throws before broadcasting, so a token approve/deposit
  * can never land on an unintended chain.
- * @internal
+ * @public
  */
 export async function signEvmTxActions(
   providerKey: string,
