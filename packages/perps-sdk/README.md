@@ -392,8 +392,8 @@ try {
 
 `onSetupStale(listener)` registers a listener for one signal: a venue refused
 a write because the trading credential is not valid. The method returns a
-function that removes the registration. Use the signal to read `checkSetup()`
-again in one place, not in each write path.
+function that removes the registration. Use the signal to mark the cached
+setup result as stale in one place, not in each write path.
 
 The listener receives a `SetupStaleEvent`: `{ provider, address, action,
 errorCode }`. `action` is the action that the write asked the client to run.
@@ -410,17 +410,17 @@ errorCode }`. `action` is the action that the write asked the client to run.
 - An action that runs again sends one signal for each report.
 - A `Failed` result with another code, an `Indeterminate` result, and a
   result without `errorCode` send no signal.
-- A listener that throws does not change the report or the thrown error. The
-  client logs the error of the listener.
+- The client does not wait for listeners. If a listener throws or returns a
+  rejection, the client logs a warning without the error details.
 
 The signal covers each write wrapper, setup step, setup option, and revoke.
 Meta actions, such as `submitOnboarding()`, have no provider and send no
 signal. The SDK reads the error codes only. It does not read the venue error
 text.
 
-`checkSetup()` runs the SDK-signed setup steps, so it can also send the
-signal. Thus, a listener that calls `checkSetup()` directly can run again.
-Mark the cached result as stale, and let the consumer read it one time.
+`checkSetup()` can send the signal when it runs an SDK-signed setup step.
+Concurrent calls for the same provider and address share one result. Read
+`checkSetup()` outside the listener, when you need the setup result.
 
 ```ts
 const removeListener = client.onSetupStale(({ provider, address }) => {

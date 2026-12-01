@@ -132,8 +132,8 @@ export interface SetupStaleEvent {
 }
 
 /**
- * Listener for {@link SetupStaleEvent}. The client ignores its return value
- * and logs an error that it throws.
+ * Listener for {@link SetupStaleEvent}. The client does not wait for the
+ * listener. It logs a warning if the listener throws or returns a rejection.
  *
  * @public
  */

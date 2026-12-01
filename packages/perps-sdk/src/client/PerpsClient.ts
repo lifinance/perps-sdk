@@ -161,6 +161,10 @@ function resolveThrownSetupStaleCode(
     : undefined
 }
 
+function reportSetupStaleListenerFailure(): void {
+  console.warn('[perps-sdk] A setup-stale listener failed.')
+}
+
 /**
  * Reject provider metadata whose steps the SDK cannot classify. A step with no
  * known `signer`, `relay`, `options` or `revoke` would otherwise read as
@@ -353,6 +357,10 @@ export class PerpsClient {
   private _userWallet: PerpsSDKClient['userWallet'] | undefined
   private _switchChain: SwitchChainHook | undefined
   private readonly setupStaleListeners = new Set<SetupStaleListener>()
+  private readonly pendingSetupChecks = new Map<
+    string,
+    Promise<ProviderSetup>
+  >()
 
   constructor(options: PerpsClientOptions) {
     this.sdkClient = createPerpsClient({
@@ -393,8 +401,8 @@ export class PerpsClient {
    * Register `listener` for the setup-stale signal. The client calls it when
    * a venue refuses a write with a code in {@link SETUP_STALE_ERROR_CODES}:
    * one time for each execution report, and one time for each thrown error.
-   * Read {@link checkSetup} again when the listener runs. `checkSetup` runs
-   * the SDK-signed setup steps, so it can also send the signal.
+   * Mark the cached setup result as stale. Read {@link checkSetup} outside
+   * the listener because it can run setup steps that send the signal.
    *
    * @returns A function that removes this registration.
    * @public
@@ -421,9 +429,16 @@ export class PerpsClient {
     const event = { provider, address, action, errorCode }
     for (const listener of this.setupStaleListeners) {
       try {
-        listener(event)
-      } catch (error) {
-        console.warn('[perps-sdk] A setup-stale listener threw.', error)
+        const result: unknown = listener(event)
+        if (
+          ((typeof result === 'object' && result !== null) ||
+            typeof result === 'function') &&
+          'then' in result
+        ) {
+          void Promise.resolve(result).catch(reportSetupStaleListenerFailure)
+        }
+      } catch {
+        reportSetupStaleListenerFailure()
       }
     }
   }
@@ -1277,12 +1292,30 @@ export class PerpsClient {
    * or executed, whatever its `signer`: the user picks an option through
    * {@link executeProviderOption}, and `isReady` stays `false` until every
    * choice on `checklist` is satisfied.
+   * Concurrent calls for the same provider and address share one result.
    *
    * @public
    */
   async checkSetup(params: GetSetupParams): Promise<ProviderSetup> {
-    const { provider, address } = params
+    const key = `${params.provider}:${params.address.toLowerCase()}`
+    const pending = this.pendingSetupChecks.get(key)
+    if (pending !== undefined) {
+      return pending
+    }
 
+    const check = this.resolveSetup(params)
+    this.pendingSetupChecks.set(key, check)
+    try {
+      return await check
+    } finally {
+      this.pendingSetupChecks.delete(key)
+    }
+  }
+
+  private async resolveSetup({
+    provider,
+    address,
+  }: GetSetupParams): Promise<ProviderSetup> {
     const metadata = await this.getProviderMetadata(provider)
     const hasSiweSetup = metadata.setup.some(
       (descriptor) => descriptor.signingMethod === SigningMethod.SIWE

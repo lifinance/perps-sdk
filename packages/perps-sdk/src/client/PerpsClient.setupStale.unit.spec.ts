@@ -7,7 +7,12 @@ import type {
 } from '@lifi/perps-types'
 import { HttpResponse, http } from 'msw'
 import { beforeEach, describe, expect, it, type Mock, vi } from 'vitest'
-import { mockCreateOrderResponse, server } from '../../test/handlers.js'
+import {
+  mockAccount,
+  mockCreateOrderResponse,
+  mockProviders,
+  server,
+} from '../../test/handlers.js'
 import {
   ActionType,
   DEFAULT_API_URL,
@@ -18,6 +23,8 @@ import {
   PerpsErrorCode,
   PerpsExecutionError,
   type PerpsProviderPlugin,
+  PerpsSigner,
+  type ProviderSetup,
   SETUP_STALE_ERROR_CODES,
   type SetupStaleEvent,
   type SignActionsResult,
@@ -123,6 +130,8 @@ describe('PerpsClient.onSetupStale', () => {
       ...venueProviderPlugin(),
       type: PROVIDER,
       resolveActionRequest: async () => ({}),
+      accountExists: async () => true,
+      getAccount: async () => mockAccount,
       signActions,
       onExecuteResults,
     }
@@ -271,6 +280,50 @@ describe('PerpsClient.onSetupStale', () => {
     )
   })
 
+  it('shares a setup check with a listener recheck for the same account', async () => {
+    const step = builderFeeStep()
+    server.use(
+      http.get(`${DEFAULT_API_URL}/providers`, () =>
+        HttpResponse.json({
+          providers: mockProviders.providers
+            .filter(({ key }) => key === PROVIDER)
+            .map((provider) => ({
+              ...provider,
+              setup: provider.setup
+                .filter(({ type }) => type === step.action)
+                .map((descriptor) => ({
+                  ...descriptor,
+                  signer: PerpsSigner.SDK,
+                })),
+            })),
+        })
+      )
+    )
+    signActions.mockResolvedValue({
+      signed: [{ ...signedOrderStep, action: step.action }],
+      executed: [],
+    })
+    respond({ actions: [step] }, [
+      { ...failed(PerpsErrorCode.Unauthorized), action: step.action },
+    ])
+    let recheck: Promise<ProviderSetup> | undefined
+    const remove = client.onSetupStale(({ provider, address }) => {
+      recheck ??= client.checkSetup({ provider, address })
+    })
+
+    const setup = await client.checkSetup({
+      provider: PROVIDER,
+      address: ADDRESS,
+    })
+
+    await expect(recheck).resolves.toEqual(setup)
+    expect(executeCount).toBe(1)
+
+    remove()
+    await client.checkSetup({ provider: PROVIDER, address: ADDRESS })
+    expect(executeCount).toBe(2)
+  })
+
   it('does not signal a Failed result with another code', async () => {
     respond({ actions: [orderStep] }, [failed(PerpsErrorCode.ExchangeRejected)])
 
@@ -335,12 +388,38 @@ describe('PerpsClient.onSetupStale', () => {
     client.onSetupStale(after)
     respond({ actions: [orderStep] }, [failed(PerpsErrorCode.Unauthorized)])
 
-    const response = await client.placeOrder(ORDER)
+    try {
+      const response = await client.placeOrder(ORDER)
 
-    expect(response.results).toEqual([failed(PerpsErrorCode.Unauthorized)])
-    expect(after).toHaveBeenCalledTimes(1)
-    expect(warn).toHaveBeenCalledWith(expect.any(String), listenerError)
-    warn.mockRestore()
+      expect(response.results).toEqual([failed(PerpsErrorCode.Unauthorized)])
+      expect(after).toHaveBeenCalledTimes(1)
+      expect(warn).toHaveBeenCalledExactlyOnceWith(expect.any(String))
+    } finally {
+      warn.mockRestore()
+    }
+  })
+
+  it('logs a rejecting listener without waiting for it or logging its error', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    let rejectListener!: (error: Error) => void
+    const promise = new Promise<void>((_resolve, reject) => {
+      rejectListener = reject
+    })
+    const settled = promise.catch(() => {})
+    client.onSetupStale(() => promise)
+    respond({ actions: [orderStep] }, [failed(PerpsErrorCode.Unauthorized)])
+
+    try {
+      const response = await client.placeOrder(ORDER)
+      expect(response.results).toEqual([failed(PerpsErrorCode.Unauthorized)])
+
+      rejectListener(new Error('listener failure with consumer data'))
+      await settled
+
+      expect(warn).toHaveBeenCalledExactlyOnceWith(expect.any(String))
+    } finally {
+      warn.mockRestore()
+    }
   })
 
   it('keeps the thrown error when a listener throws', async () => {
