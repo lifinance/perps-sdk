@@ -9,10 +9,10 @@ import {
   PerpsError,
   type PerpsProviderPlugin,
   type PerpsSDKClient,
-  ProviderContextRef,
   remarkPositionRoe,
   removeAgentOnRevoke,
   resolveQuote,
+  type SDKRequestOptions,
   type SignActionsContext,
   type SignActionsResult,
   type StorageAdapter,
@@ -34,14 +34,8 @@ import {
 import type { Hex } from 'viem'
 import { projectTxflowConfigSettings } from './accountConfig.js'
 import { getAccountSummary } from './accountSummary.js'
-import {
-  DEFAULT_TXFLOW_API_URL,
-  TXFLOW_DEPOSIT_ASSETS,
-  TXFLOW_FEE_TIER_FALLBACK,
-  TXFLOW_PROVIDER_KEY,
-  TXFLOW_TESTNET_API_URL,
-  type TxflowNetwork,
-} from './constants.js'
+import { TXFLOW_FEE_TIER_FALLBACK, TXFLOW_PROVIDER_KEY } from './constants.js'
+import type { TxflowContext } from './context.js'
 import { getAccount } from './services/getAccount.js'
 import { getAccountExists } from './services/getAccountExists.js'
 import { getActivity } from './services/getActivity.js'
@@ -57,6 +51,7 @@ import {
   type TxflowAgentKey,
   TxflowAgentStore,
 } from './signers/TxflowAgentStore.js'
+import { requireVenue } from './utils/venue.js'
 
 /**
  * Options for {@link txflowProvider}.
@@ -64,10 +59,6 @@ import {
  * @public
  */
 export interface TxflowProviderOptions {
-  /** TxFlow network. It sets the default host and the deposit chain. Defaults to `mainnet`. */
-  network?: TxflowNetwork
-  /** TxFlow host for the `/info` reads. Defaults to the host of `network`. */
-  apiUrl?: string
   /** Storage for the per-address agent keypair. Defaults to browser `localStorage`. */
   storage?: StorageAdapter
 }
@@ -103,7 +94,8 @@ export const agentNameFor = (agentAddress: Address): string =>
 /**
  * Factory for the TxFlow {@link PerpsProviderPlugin}.
  *
- * Account reads go directly to TxFlow's `/info`. Write actions are EIP-712
+ * Account reads go directly to TxFlow's `/info`, on the host and network that
+ * the backend publishes in its provider metadata. Write actions are EIP-712
  * typed data that the LI.FI backend builds: the user's agent keypair signs
  * trading actions, and the wallet signs approvals and withdrawals. The
  * backend sends every signed action to TxFlow. A deposit is a USDC transfer
@@ -121,14 +113,24 @@ export const agentNameFor = (agentAddress: Address): string =>
 export function txflowProvider(
   options: TxflowProviderOptions = {}
 ): TxflowPerpsProvider {
-  const network = options.network ?? 'mainnet'
-  const deposit = TXFLOW_DEPOSIT_ASSETS[network]
-  const apiUrl = (
-    options.apiUrl ??
-    (network === 'testnet' ? TXFLOW_TESTNET_API_URL : DEFAULT_TXFLOW_API_URL)
-  ).replace(/\/$/, '')
   const agentStore = new TxflowAgentStore(options.storage)
-  const contextRef = new ProviderContextRef(apiUrl, 'txflowProvider')
+  let boundClient: PerpsSDKClient | undefined
+
+  const requireClient = (): PerpsSDKClient => {
+    if (boundClient === undefined) {
+      throw new PerpsError(
+        PerpsErrorCode.SDKError,
+        'txflowProvider used before binding. Register it via ' +
+          'createPerpsClient({ providers: [txflowProvider()] }).'
+      )
+    }
+    return boundClient
+  }
+
+  const context = async (opts?: SDKRequestOptions): Promise<TxflowContext> => {
+    const client = requireClient()
+    return { client, apiUrl: (await requireVenue(client, opts)).apiUrl }
+  }
 
   return {
     type: TXFLOW_PROVIDER_KEY,
@@ -137,7 +139,9 @@ export function txflowProvider(
     // `checkSetup` omits it from `ProviderSetup.checklist`.
     conditionalSetupActions: [ActionType.REVOKE_AGENT],
 
-    bind: (client: PerpsSDKClient): void => contextRef.bind(client),
+    bind: (client: PerpsSDKClient): void => {
+      boundClient = client
+    },
 
     ...agentKeyMethods(agentStore),
 
@@ -198,32 +202,35 @@ export function txflowProvider(
       results: ActionResult[]
     ): Promise<void> => removeAgentOnRevoke(agentStore, address, results),
 
-    getAccount: (params, opts) =>
-      getAccount(contextRef.require(), { address: params.address }, opts),
+    getAccount: async (params, opts) =>
+      getAccount(await context(opts), { address: params.address }, opts),
 
-    accountExists: (params, opts) =>
-      getAccountExists(contextRef.require(), { address: params.address }, opts),
+    accountExists: async (params, opts) =>
+      getAccountExists(await context(opts), { address: params.address }, opts),
 
     // Bridge2 credits the address that sends the USDC, so the user's wallet
     // must send it: a LI.FI route that paid Bridge2 would credit LI.FI.
-    getDepositFlow: async (): Promise<DepositFlow> => ({
-      kind: 'venueDepositPipeline',
-      chainId: deposit.collateral.chainId,
-      gasAsset: deposit.gas,
-      collateral: deposit.collateral,
-      bridgeAction: ActionType.DEPOSIT,
-    }),
+    getDepositFlow: async (_params, opts): Promise<DepositFlow> => {
+      const { deposit } = await requireVenue(requireClient(), opts)
+      return {
+        kind: 'venueDepositPipeline',
+        chainId: deposit.collateral.chainId,
+        gasAsset: deposit.gas,
+        collateral: deposit.collateral,
+        bridgeAction: ActionType.DEPOSIT,
+      }
+    },
 
-    getWithdrawableBalances: (params, opts) =>
+    getWithdrawableBalances: async (params, opts) =>
       getWithdrawableBalances(
-        contextRef.require(),
+        await context(opts),
         { address: params.address },
         opts
       ),
 
-    getPositions: (params, opts) =>
+    getPositions: async (params, opts) =>
       getPositions(
-        contextRef.require(),
+        await context(opts),
         {
           address: params.address,
           marketId: params.marketId,
@@ -232,23 +239,23 @@ export function txflowProvider(
         opts
       ),
 
-    getMarketSettings: (params, opts) =>
+    getMarketSettings: async (params, opts) =>
       getMarketSettings(
-        contextRef.require(),
+        await context(opts),
         { address: params.address, market: params.market },
         opts
       ),
 
-    getAvailableToTrade: (params, opts) =>
+    getAvailableToTrade: async (params, opts) =>
       getAvailableToTrade(
-        contextRef.require(),
+        await context(opts),
         { address: params.address, marketId: params.marketId },
         opts
       ),
 
-    getOrders: (params, opts) =>
+    getOrders: async (params, opts) =>
       getOrders(
-        contextRef.require(),
+        await context(opts),
         {
           address: params.address,
           statuses: params.statuses,
@@ -259,16 +266,16 @@ export function txflowProvider(
         opts
       ),
 
-    getOrder: (params, opts) =>
+    getOrder: async (params, opts) =>
       getOrder(
-        contextRef.require(),
+        await context(opts),
         { address: params.address, id: params.id },
         opts
       ),
 
-    getFills: (params, opts) =>
+    getFills: async (params, opts) =>
       getFills(
-        contextRef.require(),
+        await context(opts),
         {
           address: params.address,
           limit: params.limit,
@@ -279,9 +286,9 @@ export function txflowProvider(
         opts
       ),
 
-    getActivity: (params, opts) =>
+    getActivity: async (params, opts) =>
       getActivity(
-        contextRef.require(),
+        await context(opts),
         {
           address: params.address,
           limit: params.limit,
@@ -295,7 +302,7 @@ export function txflowProvider(
 
     getQuote: (params, opts) =>
       resolveQuote(
-        contextRef.require().client,
+        requireClient(),
         TXFLOW_PROVIDER_KEY,
         params,
         TXFLOW_FEE_TIER_FALLBACK,

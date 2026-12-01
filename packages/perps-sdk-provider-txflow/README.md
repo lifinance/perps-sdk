@@ -22,7 +22,7 @@ const client = createPerpsClient({
 })
 ```
 
-To use the TxFlow testnet, set `network: 'testnet'`. The network sets the default host and the deposit chain.
+The provider reads the TxFlow host, the deposit chain, and the deposit token from the backend `/providers` metadata. Thus the SDK always uses the same TxFlow network as the backend.
 
 ## Requests
 
@@ -46,7 +46,7 @@ An account holds a maximum of 100 agent labels. When all labels are in use, the 
 | --- | --- |
 | Orders, cancels, leverage, margin | The agent keypair |
 | Builder fee and agent approval, withdrawal | The user's wallet |
-| Deposit | The user's wallet sends USDC to TxFlow's Bridge2 contract on Arbitrum One, or on Arbitrum Sepolia on testnet (`EVM_TX`) |
+| Deposit | The user's wallet sends USDC to TxFlow's Bridge2 contract, on the deposit chain of the backend (`EVM_TX`) |
 
 Bridge2 credits the address that sends the USDC. Do not let a contract send a deposit for the user.
 

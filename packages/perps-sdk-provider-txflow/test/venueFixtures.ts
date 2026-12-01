@@ -37,12 +37,26 @@ export const COLLATERAL_ASSET = {
   logoURI: '',
 }
 
+/** TxFlow testnet host, where the reads were recorded. */
+export const TESTNET_API_URL = 'https://rpc.txflow-testnet.xyz'
+export const TESTNET_WS_URL = 'wss://rpc.txflow-testnet.xyz/ws'
+
+/** The USDC on Arbitrum Sepolia that the testnet Bridge2 takes. */
+export const TESTNET_DEPOSIT_TOKEN = {
+  chainId: 421614,
+  address: '0x1088D67F6664EcaEB64a4c45e2A9456540E39f8C',
+  decimals: 6,
+  symbol: 'USDC',
+} as const
+
 export const PROVIDER_METADATA: Provider = {
   key: 'txflow',
   name: 'TxFlow',
   logoURI: '',
   signingMethod: SigningMethod.EIP712,
   active: true,
+  apiUrl: TESTNET_API_URL,
+  depositToken: TESTNET_DEPOSIT_TOKEN,
   setup: [],
   actions: [],
   supportedIntervals: [],

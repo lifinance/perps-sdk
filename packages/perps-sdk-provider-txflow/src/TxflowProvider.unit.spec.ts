@@ -23,8 +23,9 @@ import {
   RECORDED_ADDRESS,
   type RecordedRead,
   recordedBody,
+  TESTNET_API_URL,
+  TESTNET_DEPOSIT_TOKEN,
 } from '../test/venueFixtures.js'
-import { TXFLOW_TESTNET_API_URL } from './constants.js'
 import { agentNameFor, txflowProvider } from './TxflowProvider.js'
 
 const BACKEND = 'https://backend.test/v1/perps'
@@ -43,7 +44,7 @@ function stubFetch(info: Partial<Record<string, InfoRoute>>) {
       if (url.startsWith(`${BACKEND}/providers`)) {
         return new Response(JSON.stringify({ providers: [PROVIDER_METADATA] }))
       }
-      expect(url).toBe(`${TXFLOW_TESTNET_API_URL}/info`)
+      expect(url).toBe(`${TESTNET_API_URL}/info`)
       expect(new Headers(init?.headers).get('x-api-version')).toBe('2026-08-16')
       const body = JSON.parse(String(init?.body)) as Record<string, unknown>
       infoBodies.push(body)
@@ -69,10 +70,7 @@ const NONE: InfoRoute = { body: '{"success":true,"code":0,"data":[]}' }
 const NO_TRIGGER_ORDERS = { tpslOrders: NONE, triggerOrders: NONE }
 
 function setup() {
-  const provider = txflowProvider({
-    apiUrl: TXFLOW_TESTNET_API_URL,
-    storage: createMemoryStorage(),
-  })
+  const provider = txflowProvider({ storage: createMemoryStorage() })
   provider.bind(STUB_CLIENT)
   return provider
 }
@@ -152,7 +150,7 @@ describe('txflowProvider', () => {
     expect(account.positions[0]?.market.id).toBe('1')
   })
 
-  it('reads the collateral asset from the backend once', async () => {
+  it('reads the collateral asset and the venue from the backend once', async () => {
     stubFetch(
       recorded(
         'clearinghouseState',
@@ -162,10 +160,7 @@ describe('txflowProvider', () => {
         'userFees'
       )
     )
-    const provider = txflowProvider({
-      apiUrl: TXFLOW_TESTNET_API_URL,
-      storage: createMemoryStorage(),
-    })
+    const provider = txflowProvider({ storage: createMemoryStorage() })
     provider.bind({ config: { apiUrl: BACKEND } } as PerpsSDKClient)
 
     await provider.getAccount({ address: RECORDED_ADDRESS })
@@ -630,29 +625,41 @@ describe('txflowProvider', () => {
     ])
   })
 
-  it('deposits on Arbitrum Sepolia on testnet', async () => {
-    const provider = txflowProvider({
-      network: 'testnet',
-      storage: createMemoryStorage(),
-    })
+  it('deposits through Bridge2 with the token that the backend publishes', async () => {
+    stubFetch({})
 
     await expect(
-      provider.getDepositFlow?.({ address: RECORDED_ADDRESS })
-    ).resolves.toMatchObject({
+      setup().getDepositFlow?.({ address: RECORDED_ADDRESS })
+    ).resolves.toEqual({
+      kind: 'venueDepositPipeline',
       chainId: 421614,
-      collateral: { chainId: 421614 },
-      gasAsset: { chainId: 421614 },
+      collateral: {
+        chainId: 421614,
+        address: TESTNET_DEPOSIT_TOKEN.address,
+        decimals: 6,
+      },
+      gasAsset: {
+        chainId: 421614,
+        address: '0x0000000000000000000000000000000000000000',
+        decimals: 18,
+      },
+      bridgeAction: ActionType.DEPOSIT,
     })
   })
 
-  it('deposits through the Bridge2 pipeline on Arbitrum', async () => {
+  it('refuses to read when the backend publishes no TxFlow host', async () => {
+    const { apiUrl: _, ...metadata } = PROVIDER_METADATA
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response(JSON.stringify({ providers: [metadata] })))
+    )
+
+    const provider = txflowProvider({ storage: createMemoryStorage() })
+    provider.bind({ config: { apiUrl: BACKEND } } as PerpsSDKClient)
+
     await expect(
-      setup().getDepositFlow?.({ address: RECORDED_ADDRESS })
-    ).resolves.toMatchObject({
-      kind: 'venueDepositPipeline',
-      chainId: 42161,
-      bridgeAction: ActionType.DEPOSIT,
-    })
+      provider.getAccount({ address: RECORDED_ADDRESS })
+    ).rejects.toMatchObject({ code: PerpsErrorCode.SDKError })
   })
 
   it('gives each device agent its own label', async () => {

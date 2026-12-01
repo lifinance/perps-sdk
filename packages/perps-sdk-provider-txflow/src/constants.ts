@@ -1,27 +1,10 @@
-import {
-  ARBITRUM_NATIVE_GAS,
-  ARBITRUM_USDC,
-  type DeclaredDepositAsset,
-} from '@lifi/perps-sdk'
 import type { FeeTier } from '@lifi/perps-types'
 
 /** Provider key of TxFlow in the LI.FI backend's `/providers` response. @public */
 export const TXFLOW_PROVIDER_KEY = 'txflow'
 
-/** TxFlow network. @public */
-export type TxflowNetwork = 'mainnet' | 'testnet'
-
-/** TxFlow mainnet host. It serves `/info`, `/exchange` and the WebSockets. @public */
-export const DEFAULT_TXFLOW_API_URL = 'https://rpc.txflow.com'
-
-/** TxFlow testnet host. @public */
-export const TXFLOW_TESTNET_API_URL = 'https://rpc.txflow-testnet.xyz'
-
 /** TxFlow mainnet node WebSocket. One connection carries every channel. @public */
 export const DEFAULT_TXFLOW_WS_URL = 'wss://rpc.txflow.com/ws'
-
-/** TxFlow testnet node WebSocket. @public */
-export const TXFLOW_TESTNET_WS_URL = 'wss://rpc.txflow-testnet.xyz/ws'
 
 /**
  * TxFlow API version. Every request sends it in the `x-api-version` header,
@@ -44,33 +27,3 @@ export const TXFLOW_FEE_TIER_FALLBACK: FeeTier = {
 
 /** Page size sent when the caller gives none. @internal */
 export const TXFLOW_DEFAULT_PAGE_LIMIT = 100
-
-/** USDC that a Bridge2 deposit credits, and the gas to send it with. @public */
-export interface TxflowDepositAssets {
-  collateral: DeclaredDepositAsset
-  gas: DeclaredDepositAsset
-}
-
-/**
- * Deposit assets of each network. Bridge2 holds the USDC on Arbitrum One on
- * mainnet and on Arbitrum Sepolia (`421614`) on testnet.
- *
- * @public
- */
-export const TXFLOW_DEPOSIT_ASSETS: Readonly<
-  Record<TxflowNetwork, TxflowDepositAssets>
-> = {
-  mainnet: { collateral: ARBITRUM_USDC, gas: ARBITRUM_NATIVE_GAS },
-  testnet: {
-    collateral: {
-      chainId: 421614,
-      address: '0x1088d67f6664ecaeb64a4c45e2a9456540e39f8c',
-      decimals: 6,
-    },
-    gas: {
-      chainId: 421614,
-      address: '0x0000000000000000000000000000000000000000',
-      decimals: 18,
-    },
-  },
-}

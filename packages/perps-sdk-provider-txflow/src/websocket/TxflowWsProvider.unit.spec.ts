@@ -12,8 +12,8 @@ import {
   MARKETS_RESPONSE,
   PROVIDER_METADATA,
   RECORDED_ADDRESS,
+  TESTNET_WS_URL,
 } from '../../test/venueFixtures.js'
-import { TXFLOW_TESTNET_WS_URL } from '../constants.js'
 import { TxflowWsProvider } from './TxflowWsProvider.js'
 
 const BACKEND = 'https://backend.test/v1/perps'
@@ -32,12 +32,7 @@ const recordedFrames = (channel: string): string[] =>
   ).map((frame) => JSON.stringify(frame))
 
 function setup() {
-  const provider = new TxflowWsProvider(
-    TXFLOW_TESTNET_WS_URL,
-    'txflow',
-    {},
-    CLIENT
-  )
+  const provider = new TxflowWsProvider(TESTNET_WS_URL, 'txflow', {}, CLIENT)
   // The socket never opens: subscribes send inline through the stub.
   const rws = Reflect.get(provider, 'rws')
   rws.close()
