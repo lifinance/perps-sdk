@@ -378,6 +378,7 @@ export {
   isSetupOptionFor,
   selectUserSetupActions,
 } from './utils/setupActions.js'
+export { signEip712ActionSteps } from './utils/signEip712ActionSteps.js'
 export {
   signEvmTxActions,
   unconfirmedIndeterminateErrorText,

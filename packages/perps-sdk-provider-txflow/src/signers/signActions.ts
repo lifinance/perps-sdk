@@ -2,18 +2,16 @@ import {
   PerpsError,
   type SignActionsContext,
   type SignActionsResult,
+  signEip712ActionSteps,
   signEvmTxActions,
-  signTypedData,
-  signTypedDataWithSigner,
 } from '@lifi/perps-sdk'
 import type {
   ActionStep,
   Eip712ActionStep,
-  Eip712SignedActionStep,
   EvmTxActionStep,
 } from '@lifi/perps-types'
-import { PerpsErrorCode, PerpsSigner, SigningMethod } from '@lifi/perps-types'
-import type { Address, Hex } from 'viem'
+import { PerpsErrorCode, SigningMethod } from '@lifi/perps-types'
+import type { Address } from 'viem'
 import { TXFLOW_PROVIDER_KEY } from '../constants.js'
 import type { TxflowAgentStore } from './TxflowAgentStore.js'
 
@@ -49,42 +47,12 @@ export async function txflowSignActions(
     )
   }
 
-  const sign =
-    ctx?.signer === PerpsSigner.USER
-      ? userWalletSigner(ctx)
-      : await agentSigner(agentStore, address)
-
-  const signed = await Promise.all(
-    (steps as Eip712ActionStep[]).map(
-      async (step): Promise<Eip712SignedActionStep> => ({
-        action: step.action,
-        typedData: step.typedData,
-        signature: await sign(step),
-      })
-    )
+  const signed = await signEip712ActionSteps(
+    'txflowProvider.signActions',
+    agentStore,
+    steps as Eip712ActionStep[],
+    address,
+    ctx
   )
   return { signed, executed: [] }
-}
-
-type SignStep = (step: Eip712ActionStep) => Promise<Hex>
-
-async function agentSigner(
-  agentStore: TxflowAgentStore,
-  address: Address
-): Promise<SignStep> {
-  const agent = await agentStore.get(address)
-  return (step) => signTypedData(agent.privateKey, step.typedData)
-}
-
-function userWalletSigner(ctx: SignActionsContext): SignStep {
-  const wallet = ctx.userWallet
-  if (!wallet) {
-    throw new PerpsError(
-      PerpsErrorCode.SDKError,
-      'txflowProvider.signActions: a USER-signed action requires the ' +
-        'end-user wallet. Pass `userWallet` to createPerpsClient or call ' +
-        'setUserWallet(walletClient).'
-    )
-  }
-  return (step) => signTypedDataWithSigner(wallet, step.typedData)
 }
