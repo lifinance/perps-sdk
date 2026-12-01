@@ -34,6 +34,8 @@ await loadLighterWasm()
 
 const request = { provider: settings.provider, address }
 const { market, price, size, newPrice } = settings
+// Set the buy price below the best ask.
+// A post-only order must not trade immediately.
 const placed = await perps.placeOrder({
   ...request,
   market,
@@ -48,11 +50,11 @@ if (!reference) {
   throw new Error('No order reference returned.', { cause: placed.results })
 }
 
-// Modify and cancel take the venue order ID, not the placement reference.
+// Use the placement reference to read the order.
 const order = await perps.getOrder({ ...request, id: reference })
 console.log(order)
 
-// Lighter order IDs are unique only per market, so pass the market ID.
+// Use the returned order ID and market ID to modify or cancel the order.
 const modified = await perps.modifyOrders({
   ...request,
   assetId: market.marketId,

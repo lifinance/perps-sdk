@@ -17,6 +17,8 @@ perps.setUserWallet(
 )
 
 const request = { provider: settings.provider, address: account.address }
+// Use the source that the provider returns.
+// It identifies the balance to withdraw from.
 const balances = await perps.getWithdrawableBalances(request)
 const source = balances?.find(({ asset }) => asset.displaySymbol === 'USDC')
 if (!source) {

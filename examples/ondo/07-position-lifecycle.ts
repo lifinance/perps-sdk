@@ -17,7 +17,7 @@ const settings = {
   provider: 'ondo',
   market: { marketId: 'BTC-USD.P', categoryId: 'ondo' },
   size: '0.0005',
-  // Ondo fills a MARKET order at the book price and ignores this value.
+  // Do not use price as a limit. Ondo ignores it for market orders.
   price: '60000',
   leverage: 2,
   takeProfit: { type: OrderType.MARKET, triggerPrice: '65000' },
@@ -38,6 +38,8 @@ const { provider, market, size, price, leverage, takeProfit, stopLoss } =
   settings
 const request = { provider, address }
 const read = { ...request, marketId: market.marketId }
+// Start with no position in this market so the example does not close
+// an existing position.
 const { positions: existing } = await getPositions(perps.client, read)
 if (existing.some((position) => position.market.id === market.marketId)) {
   throw new Error('Use a market with no open position.')
@@ -65,6 +67,8 @@ if (!position) {
   throw new Error('No position yet. Check fills before you retry.')
 }
 
+// Use the actual position size, not the order size.
+// A reduce-only order cannot reverse the position.
 console.log(
   await perps.placeOrder({
     ...order,

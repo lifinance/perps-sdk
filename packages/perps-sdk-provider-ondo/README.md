@@ -11,7 +11,9 @@
 
 Ondo Perps provider plugin for the [LI.FI Perps SDK](https://public-perps-docs.mintlify.app/). Register it on a `PerpsClient` to trade Ondo perpetuals through the SDK's unified interface.
 
-Ondo authenticates in two stages, both completed client-side. A SIWE (ERC-4361) login — challenge issued by the backend, signed by the user's wallet — yields a JWT session token used for authenticated reads. The package then creates a trading API key via the JWT (`POST /v1/api_keys`) and signs every mutating trade action with it per-request (HMAC-SHA256). None of the wallet's login signature, the JWT, or the API key secret transits the LI.FI backend; the JWT and key are persisted browser-side through the storage adapter.
+Ondo authenticates in two stages, both completed client-side. A SIWE (ERC-4361) login — challenge issued by the backend, signed by the user's wallet — yields a JWT session token used for authenticated reads. The package then creates a trading API key via the JWT (`POST /v1/api_keys`) and signs every mutating trade action with it per-request (HMAC-SHA256). None of the wallet's login signature, the JWT, or the API key secret transits the LI.FI backend; the JWT and key are persisted on the client through the storage adapter.
+
+The [`03-onboarding.ts`](https://github.com/lifinance/perps-sdk/tree/main/examples/ondo/03-onboarding.ts) example completes the SIWE login and stores the session with `LocalJSONFileAdapter`.
 
 ## Installation
 
@@ -30,6 +32,8 @@ const client = createPerpsClient({
   providers: [ondoProvider()],
 })
 ```
+
+The [`01-market-data.ts`](https://github.com/lifinance/perps-sdk/tree/main/examples/ondo/01-market-data.ts) example reads the public market data with this provider.
 
 ## What this package provides
 
@@ -53,6 +57,9 @@ A `marketsContext` subscription sends the two subscribe frames with no
 first mark price of that market. Ondo contexts have no `midPrice` property.
 The best bid and the best ask are on the `orderbook` channel (`depthBooksPerps`).
 
+The [`02-market-stream.ts`](https://github.com/lifinance/perps-sdk/tree/main/examples/ondo/02-market-stream.ts)
+example subscribes to `marketContext` and the other market channels.
+
 ## WebSocket account summaries
 
 `accountSummary` seeds from `/v1/perps/balance` and refreshes after fills and
@@ -66,6 +73,9 @@ Authenticated channels reserve their wallet binding while registry and balance
 reads are pending, before acquiring wires. Releasing the last wire does not
 retire a binding still owned by another pending or active channel. A failed
 opening releases only its own reservation, leaving sibling streams intact.
+
+The [`09-account-stream.ts`](https://github.com/lifinance/perps-sdk/tree/main/examples/ondo/09-account-stream.ts)
+example subscribes to `accountSummary` and the other account channels.
 
 ## Positions
 
@@ -84,6 +94,9 @@ entry notional ÷ the current leverage, not of `usedMargin`. For an XAU short wi
 
 `provider.remarkPosition` does not keep the venue figure. It calculates the same formula
 at the new mark: `unrealizedPnl ÷ (|size| × entryPrice ÷ leverage) × 100`.
+
+The [`05-account-data.ts`](https://github.com/lifinance/perps-sdk/tree/main/examples/ondo/05-account-data.ts)
+example reads the positions.
 
 ## Orders
 
@@ -125,9 +138,10 @@ plus `/v1/perps/twap/orders/history`. A mixed filter reads both endpoint groups.
 The provider applies the exact requested status filter after the mapper.
 
 ```ts
-import { OrderStatus } from '@lifi/perps-types'
+import { getOrders, OrderStatus } from '@lifi/perps-sdk'
 
-const history = await client.getOrders({
+const history = await getOrders(client, {
+  provider: 'ondo',
   address,
   statuses: [OrderStatus.FILLED, OrderStatus.CANCELLED],
 })
@@ -143,6 +157,11 @@ lookup returns `order_not_found`, it checks `/v1/perps/twap/order/{orderID}`.
 WebSocket `orderUpdates.data.orders` includes terminal rows.
 `orderUpdates.data.terminated` also contains their ids.
 Fills carry no lifecycle status.
+
+The [`05-account-data.ts`](https://github.com/lifinance/perps-sdk/tree/main/examples/ondo/05-account-data.ts)
+example reads the orders. The
+[`06-limit-order.ts`](https://github.com/lifinance/perps-sdk/tree/main/examples/ondo/06-limit-order.ts)
+example places, reads, and cancels one order.
 
 An order with a non-empty `liquidationId` maps to a `RegularOrder` with
 `isLiquidation: true`. The Ondo liquidation engine places these orders for the
@@ -178,11 +197,31 @@ consumer that formats the fee must read `fee.asset` and never reuse the
 withdrawal's own `asset`. A withdrawal Ondo reports as
 `failure` or `cancelled` moved no value and is dropped.
 
+A `DEPOSIT` carries `txHash` from Ondo's `txid` when it is not empty. Its
+`status` comes from Ondo's `status`: `pending` maps to `PENDING`, and
+`confirmed` maps to `CREDITED`. The feed keeps pending deposits.
+
+`getDepositStatus` reads `/v1/wallet/deposits` and finds the deposits whose
+`txid` equals `txHash`, without case, on the same chain. The provider converts
+the Ondo wire `chainId` to its EVM chain id. The Ondo REST spec shows two forms,
+a slug (for example `eth-mainnet`) and the EVM chain id as a string (for
+example `'1'`), and the provider accepts both. Only Ethereum, Avalanche C-Chain,
+and BNB Smart Chain have an EVM chain id. One transaction can carry several
+deposits: the read gives `PENDING` while any of them is pending, and `CREDITED`
+when all of them are confirmed. Ondo reports no failed deposit, so the read
+never gives `FAILED`. The read gives `undefined` for an empty `txHash`, when no
+deposit matches, and for a status that the REST spec does not list.
+
 `getWithdrawableBalances` reads the account's `/v1/account` `withdrawalFeeUSD`
 and sets it as `withdrawalFee` on the collateral row. That row is in collateral
 units, not USD. The provider uses the USD fee 1:1 because the Ondo collateral
 is USDC. Ondo charges the fee in addition to the requested amount, so the row
 sets `isFeeDeducted` to `false`.
+
+The [`05-account-data.ts`](https://github.com/lifinance/perps-sdk/tree/main/examples/ondo/05-account-data.ts)
+example reads the activity. The
+[`10-withdraw.ts`](https://github.com/lifinance/perps-sdk/tree/main/examples/ondo/10-withdraw.ts)
+example reads the withdrawable balances and withdraws USDC.
 
 Activity cursors with overflow rows use format version `2`. The provider rejects
 older overflow formats instead of treating a display symbol as asset identity.
@@ -207,6 +246,9 @@ rejection returns `"0"` on both sides. Without a session the method throws
 `SetupRequired` (see [Reads without a session](#reads-without-a-session)). Ondo does not
 stream this figure, so the `availableToTrade` WebSocket channel stays
 unsupported.
+
+The [`05-account-data.ts`](https://github.com/lifinance/perps-sdk/tree/main/examples/ondo/05-account-data.ts)
+example reads `getAvailableToTrade` with the session from onboarding.
 
 ## Referral rebate rate
 
@@ -260,6 +302,9 @@ Ondo opens the account at the SIWE login, so a data read does not throw
 a new session. The WebSocket account channels throw `SetupRequired` at
 subscribe time when no session is stored.
 
+The [`14-error-management-troubleshooting.ts`](https://github.com/lifinance/perps-sdk/tree/main/examples/ondo/14-error-management-troubleshooting.ts)
+example reads the `SetupRequired` and `Unauthorized` codes from a read.
+
 A data read removes the session only when the rejected token is still the stored
 token. A newer session from a later SIWE login stays in the store.
 
@@ -271,7 +316,7 @@ that token and throws `OndoSessionExpiredError` (`PerpsErrorCode.Unauthorized`).
 These status and flow reads do not throw without a session, or after Ondo
 rejects the session. `getAccount` returns an empty account, and `accountExists`
 returns `false`. `getDepositFlow` and `getWithdrawFlow` return
-`kind: 'setupRequired'`.
+`kind: 'setupRequired'`. `getDepositStatus` returns `undefined`.
 
 ### WebSocket login rejection
 
@@ -295,6 +340,16 @@ after a SIWE login reads the current session and sends a new `login` op.
 ## Environments
 
 Production `https://api.ondoperps.xyz` is the default; the sandbox `https://api.ondoperps-sandbox.xyz` can be selected by passing its base URL.
+
+## Examples
+
+The [`examples/ondo/`](https://github.com/lifinance/perps-sdk/tree/main/examples/ondo)
+folder holds type-checked examples for this provider. It has the files
+`01-market-data.ts` to `10-withdraw.ts` and
+`14-error-management-troubleshooting.ts`. Ondo has no isolated margin, no
+`sendAsset`, and no revoke action, so the folder has no `11`, `12`, or `13`
+example. The `@lifi/perps-sdk` README § Examples describes the numbered file
+set.
 
 ## Documentation
 

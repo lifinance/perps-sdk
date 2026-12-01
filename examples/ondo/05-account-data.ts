@@ -32,6 +32,7 @@ const perps = new PerpsClient({
 })
 
 const request = { provider, address }
+// Read the account and its positions. The summary uses both.
 const account = await perps.getAccount(request)
 const { positions } = await getPositions(perps.client, request)
 console.log('Account:', account)

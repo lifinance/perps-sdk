@@ -50,6 +50,8 @@ if (!terms.accepted) {
   }
 }
 
+// Sign in with the wallet before you deposit. This creates the Ondo account.
+// Complete setup to store the session and trading key for later examples.
 let setup = await perps.checkSetup(request)
 while (!setup.isReady) {
   const [step] = setup.setup
@@ -75,6 +77,7 @@ while (!setup.isReady) {
 }
 console.log('Ready to trade.')
 
+// Send the deposit to the Ondo deposit address, not to your wallet address.
 const flow = await perps.getDepositFlow(request)
 if (flow?.kind !== 'lifiSwap' || !flow.toAddress) {
   throw new Error('Expected a LI.FI route to the Ondo deposit address.')
