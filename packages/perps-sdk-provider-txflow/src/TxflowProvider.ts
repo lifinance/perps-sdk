@@ -157,6 +157,12 @@ export function txflowProvider(
           },
         }
       }
+      // The backend frees a label only when this device's label is not
+      // listed, so it never revokes the live agent of another device.
+      if (action === ActionType.REVOKE_AGENT) {
+        const agent = await agentStore.getOrCreate(address)
+        return { params: { agentName: agentNameFor(agent.address) } }
+      }
       // TxFlow revokes an agent by its label, so the label rides with the
       // address. With no stored agent there is nothing to revoke.
       if (action === ActionType.REVOKE_SESSION_AGENT) {

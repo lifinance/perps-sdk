@@ -600,12 +600,18 @@ export interface ApproveAgentParams {
 }
 
 /**
- * Parameters for deregistering an account agent. The action takes no
- * parameters: the backend picks the agent to revoke and the user confirms it.
+ * Parameters for deregistering an account agent. The backend picks the agent
+ * to revoke and the user confirms it.
  *
  * @public
  */
-export type RevokeAgentParams = Record<string, never>
+export interface RevokeAgentParams {
+  /**
+   * Label of the agent of this device. TxFlow sends it, so that the backend
+   * does not revoke a name while this label is listed. Hyperliquid sends none.
+   */
+  agentName?: string
+}
 
 /**
  * Parameters for removing the session agent the SDK signs with, targeted by

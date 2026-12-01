@@ -678,6 +678,27 @@ describe('txflowProvider', () => {
     ).resolves.toEqual({ signerAddress: agentAddress })
   })
 
+  it('sends the label of this device agent on REVOKE_AGENT, the one APPROVE_AGENT then approves', async () => {
+    const provider = setup()
+
+    const revoke = await provider.resolveActionRequest?.(
+      ActionType.REVOKE_AGENT,
+      RECORDED_ADDRESS,
+      PerpsSigner.USER
+    )
+    const approve = await provider.resolveActionRequest?.(
+      ActionType.APPROVE_AGENT,
+      RECORDED_ADDRESS,
+      PerpsSigner.USER
+    )
+    const agentAddress = await provider.getAgentAddress(RECORDED_ADDRESS)
+
+    expect(revoke).toEqual({
+      params: { agentName: agentNameFor(agentAddress) },
+    })
+    expect(approve?.params?.agentName).toBe(agentNameFor(agentAddress))
+  })
+
   it('revokes the stored agent by its label and then removes it', async () => {
     const provider = setup()
     const agent = await provider.importAgent(

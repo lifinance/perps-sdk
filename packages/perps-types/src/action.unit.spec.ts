@@ -228,11 +228,17 @@ describe('RevokeAgentParams', () => {
     expect(params).toEqual({})
   })
 
+  it('takes the agent name of this device', () => {
+    const params: RevokeAgentParams = { agentName: 'lifi-0123abcd' }
+
+    expect(params.agentName).toBe('lifi-0123abcd')
+  })
+
   it('rejects the address and name the backend strips', () => {
-    // @ts-expect-error — the backend revoke action accepts no params
+    // @ts-expect-error — the backend revoke action accepts only agentName
     const params: RevokeAgentParams = { name: 'third-party-terminal' }
 
-    expect(params.name).toBe('third-party-terminal')
+    expect(params).toEqual({ name: 'third-party-terminal' })
   })
 
   it('is wired through ActionParamsMap on REVOKE_AGENT', () => {
