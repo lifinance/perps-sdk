@@ -271,6 +271,7 @@ export {
   LIFI_REQUEST_KEY,
   LIFI_RETRY_DEFAULTS,
   resolveRetryPolicy,
+  VENUE_RETRY_DEFAULTS,
 } from './transport/retryPolicy.js'
 export type {
   BuildProviderSetupParams,
@@ -350,6 +351,7 @@ export type {
 } from './types/withdrawal.js'
 export { isSubmittedOrAccepted } from './utils/actionResult.js'
 export { paginateActivity } from './utils/activityPaging.js'
+export { assertNever } from './utils/assertNever.js'
 export { requireProviderCollateralAsset } from './utils/collateralAsset.js'
 export { createSafeFunction } from './utils/createSafeFunction.js'
 export {
@@ -380,6 +382,10 @@ export {
   orderSideLabel,
   triggerConditionFor,
 } from './utils/orderClassification.js'
+export {
+  type ProviderContext,
+  ProviderContextRef,
+} from './utils/providerContext.js'
 export {
   isSetupOptionFor,
   selectUserSetupActions,

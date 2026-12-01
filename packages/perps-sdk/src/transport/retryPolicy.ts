@@ -137,6 +137,33 @@ export const LIFI_RETRY_DEFAULTS: ResolvedRetryPolicy = {
 }
 
 /**
+ * Default retry policy for a direct venue REST request: three attempts, and a
+ * retry on `429` and on `502`, `503` and `504`.
+ *
+ * @public
+ */
+export const VENUE_RETRY_DEFAULTS: ResolvedRetryPolicy = {
+  enabled: true,
+  maxAttempts: 3,
+  baseDelayMs: 2_000,
+  maxDelayMs: 15_000,
+  respectRetryAfter: true,
+  classify: ({ response }) => {
+    if (response.status === 429) {
+      return 'retry-rate-limit'
+    }
+    if (
+      response.status === 502 ||
+      response.status === 503 ||
+      response.status === 504
+    ) {
+      return 'retry-server'
+    }
+    return 'fail'
+  },
+}
+
+/**
  * A resolved policy that performs a single attempt with no retries.
  *
  * @public

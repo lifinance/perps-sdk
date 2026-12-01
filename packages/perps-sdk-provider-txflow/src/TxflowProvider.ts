@@ -9,6 +9,7 @@ import {
   PerpsErrorMessage,
   type PerpsProviderPlugin,
   type PerpsSDKClient,
+  ProviderContextRef,
   remarkPositionRoe,
   resolveQuote,
   type SignActionsContext,
@@ -38,7 +39,6 @@ import {
   TXFLOW_TESTNET_API_URL,
   type TxflowNetwork,
 } from './constants.js'
-import { TxflowContextRef } from './context.js'
 import { getAccount } from './services/getAccount.js'
 import { getAccountExists } from './services/getAccountExists.js'
 import { getActivity } from './services/getActivity.js'
@@ -126,7 +126,7 @@ export function txflowProvider(
     (network === 'testnet' ? TXFLOW_TESTNET_API_URL : DEFAULT_TXFLOW_API_URL)
   ).replace(/\/$/, '')
   const agentStore = new TxflowAgentStore(options.storage)
-  const contextRef = new TxflowContextRef(apiUrl)
+  const contextRef = new ProviderContextRef(apiUrl, 'txflowProvider')
 
   return {
     type: TXFLOW_PROVIDER_KEY,

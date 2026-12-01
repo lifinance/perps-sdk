@@ -1,4 +1,4 @@
-import { PerpsError } from '@lifi/perps-sdk'
+import { assertNever, PerpsError } from '@lifi/perps-sdk'
 import type {
   AccountConfig,
   AccountConfigSetting,
@@ -7,12 +7,6 @@ import type {
   SetupAction,
 } from '@lifi/perps-types'
 import { ActionType, PerpsErrorCode } from '@lifi/perps-types'
-
-function assertNever(value: never): never {
-  throw new Error(
-    `Unreachable: exhaustiveness check failed for value ${JSON.stringify(value)}`
-  )
-}
 
 /**
  * Project a single Ondo descriptor against the typed `OndoAccountConfig`

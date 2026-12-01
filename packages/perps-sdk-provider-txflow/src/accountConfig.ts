@@ -1,12 +1,6 @@
-import { PerpsError } from '@lifi/perps-sdk'
+import { assertNever, PerpsError } from '@lifi/perps-sdk'
 import type { AccountConfigSetting, SetupAction } from '@lifi/perps-types'
 import { ActionType, PerpsErrorCode } from '@lifi/perps-types'
-
-function assertNever(value: never): never {
-  throw new Error(
-    `Unreachable: exhaustiveness check failed for value ${JSON.stringify(value)}`
-  )
-}
 
 /**
  * Project one TxFlow setup descriptor. The setup steps have no parameters:

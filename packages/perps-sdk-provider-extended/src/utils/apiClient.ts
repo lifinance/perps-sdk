@@ -4,6 +4,7 @@ import {
   fetchWithRetry,
   PerpsError,
   type ResolvedRetryPolicy,
+  VENUE_RETRY_DEFAULTS,
 } from '@lifi/perps-sdk'
 import { PerpsErrorCode } from '@lifi/perps-types'
 import {
@@ -42,20 +43,10 @@ export class ExtendedApiError extends PerpsError {
 
 /** @internal */
 export const EXTENDED_RETRY_DEFAULTS: ResolvedRetryPolicy = {
-  enabled: true,
+  ...VENUE_RETRY_DEFAULTS,
   maxAttempts: 2,
   baseDelayMs: 1_000,
   maxDelayMs: 30_000,
-  respectRetryAfter: true,
-  classify: ({ response }) => {
-    if (response.status === 429) {
-      return 'retry-rate-limit'
-    }
-    if ([502, 503, 504].includes(response.status)) {
-      return 'retry-server'
-    }
-    return 'fail'
-  },
 }
 
 /** @internal */

@@ -1,4 +1,4 @@
-import { isSetupOptionFor, PerpsError } from '@lifi/perps-sdk'
+import { assertNever, isSetupOptionFor, PerpsError } from '@lifi/perps-sdk'
 import type {
   AccountConfigSetting,
   LighterAccountConfig,
@@ -9,12 +9,6 @@ import {
   LT_ACCOUNT_TRADING_MODE_SIMPLE,
   LT_ACCOUNT_TRADING_MODE_UNIFIED,
 } from './types/action.js'
-
-function assertNever(value: never): never {
-  throw new Error(
-    `Unreachable: exhaustiveness check failed for value ${JSON.stringify(value)}`
-  )
-}
 
 // Wire strings match the modes the backend's ACCOUNT_MODE options bind. An
 // unmapped int projects to null.

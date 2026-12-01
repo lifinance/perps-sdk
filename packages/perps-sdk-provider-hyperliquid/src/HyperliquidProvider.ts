@@ -12,6 +12,7 @@ import {
   type PerpsProviderPlugin,
   type PerpsSDKClient,
   type ProviderAccountExistsParams,
+  ProviderContextRef,
   type ProviderGetAccountParams,
   type ProviderGetActivityParams,
   type ProviderGetAvailableToTradeParams,
@@ -67,7 +68,6 @@ import {
   HYPERLIQUID_FEE_TIER_FALLBACK,
   PROVIDER_KEY,
 } from './constants.js'
-import { HyperliquidContextRef } from './context.js'
 import { getAccount } from './services/getAccount.js'
 import { getAccountExists } from './services/getAccountExists.js'
 import { getActivity } from './services/getActivity.js'
@@ -167,7 +167,7 @@ export function hyperliquidProvider(
 ): HyperliquidPerpsProvider {
   const apiUrl = options.apiUrl ?? DEFAULT_HYPERLIQUID_API_URL
   const agentStore = new HyperliquidAgentStore(options.storage)
-  const contextRef = new HyperliquidContextRef(apiUrl)
+  const contextRef = new ProviderContextRef(apiUrl, 'hyperliquidProvider')
 
   const toLowerAddress = (value: unknown): string | null =>
     typeof value === 'string' && isAddress(value) ? value.toLowerCase() : null

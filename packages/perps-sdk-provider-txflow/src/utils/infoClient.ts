@@ -7,32 +7,14 @@ import {
   type ResolvedRetryPolicy,
   resolveRetryPolicy,
   type SDKRequestOptions,
+  VENUE_RETRY_DEFAULTS,
 } from '@lifi/perps-sdk'
 import { PerpsErrorCode } from '@lifi/perps-types'
 import { TXFLOW_API_VERSION, TXFLOW_PROVIDER_KEY } from '../constants.js'
 import { buildTxflowError } from './txflowError.js'
 
 /** @internal */
-export const TXFLOW_RETRY_DEFAULTS: ResolvedRetryPolicy = {
-  enabled: true,
-  maxAttempts: 3,
-  baseDelayMs: 2_000,
-  maxDelayMs: 15_000,
-  respectRetryAfter: true,
-  classify: ({ response }) => {
-    if (response.status === 429) {
-      return 'retry-rate-limit'
-    }
-    if (
-      response.status === 502 ||
-      response.status === 503 ||
-      response.status === 504
-    ) {
-      return 'retry-server'
-    }
-    return 'fail'
-  },
-}
+export const TXFLOW_RETRY_DEFAULTS: ResolvedRetryPolicy = VENUE_RETRY_DEFAULTS
 
 /** Transport options for a TxFlow `/info` request. @public */
 export interface InfoRequestOptions {
