@@ -40,7 +40,7 @@ interface OrderRow {
   order: Order
 }
 
-// Row keys are decimal ids, some with a `twap:` prefix, so a longer key holds the larger id.
+// Row keys are decimal ids, some with a `twap:` prefix, so within one prefix a longer key holds the larger id.
 const compareRowKeys = (a: string, b: string): number =>
   b.length - a.length || (a < b ? 1 : a > b ? -1 : 0)
 

@@ -1,6 +1,7 @@
 import { createPerpsClient } from '@lifi/perps-sdk'
 import {
   OrderStatus,
+  type OrdersResponse,
   OrderType,
   PerpsErrorCode,
   TimeInForce,
@@ -16,7 +17,7 @@ import {
 } from '../../test/fixtures.js'
 import { installInfoFetchMock } from '../../test/mockFetch.js'
 import { DEFAULT_HYPERLIQUID_API_URL } from '../constants.js'
-import { getOrders } from './getOrders.js'
+import { type GetOrdersParams, getOrders } from './getOrders.js'
 
 const ADDRESS = '0x1234567890123456789012345678901234567890' as const
 const client = createPerpsClient({
@@ -69,6 +70,20 @@ const TERMINAL_STATUSES = [
   OrderStatus.REJECTED,
   OrderStatus.EXPIRED,
 ]
+const readPages = async (
+  params: Omit<GetOrdersParams, 'address' | 'cursor'>
+): Promise<OrdersResponse[]> => {
+  const pages: OrdersResponse[] = []
+  let cursor: string | undefined
+  do {
+    const page = await getOrders(ctx, { address: ADDRESS, ...params, cursor })
+    pages.push(page)
+    cursor = page.pagination.cursor
+  } while (cursor !== undefined)
+  return pages
+}
+const pageOrderIds = (pages: OrdersResponse[]): string[][] =>
+  pages.map(({ orders }) => orders.map((order) => order.orderId))
 
 describe('getOrders', () => {
   let restore: (() => void) | undefined
@@ -924,20 +939,9 @@ describe('getOrders', () => {
     )
     restore = installed.restore
 
-    const pages = []
-    let cursor: string | undefined
-    do {
-      const page = await getOrders(ctx, {
-        address: ADDRESS,
-        statuses: TERMINAL_STATUSES,
-        limit: 2,
-        cursor,
-      })
-      pages.push(page)
-      cursor = page.pagination.cursor
-    } while (cursor !== undefined)
+    const pages = await readPages({ statuses: TERMINAL_STATUSES, limit: 2 })
 
-    expect(pages.map(({ orders }) => orders.map((o) => o.orderId))).toEqual([
+    expect(pageOrderIds(pages)).toEqual([
       ['2329352', '12'],
       ['11', '13'],
       ['14', '10'],
@@ -953,15 +957,145 @@ describe('getOrders', () => {
       statuses: TERMINAL_STATUSES,
     })
     expect(all.orders.map((order) => order.orderId)).toEqual(
-      pages.flatMap(({ orders }) => orders.map((order) => order.orderId))
+      pageOrderIds(pages).flat()
     )
     expect(all.pagination).toEqual({ limit: 6, hasMore: false })
+  })
+
+  it('pages past a TWAP and a regular order that share a createdAt', async () => {
+    const [finished] = HL_TWAP_HISTORY_FINISHED
+    const at = finished.state.timestamp
+    const installed = installInfoFetchMock(
+      {
+        historicalOrders: [historicalAt(20, at), historicalAt(21, at - 1_000)],
+        twapHistory: HL_TWAP_HISTORY_FINISHED,
+        userTwapSliceFills: HL_TWAP_SLICE_FILLS,
+      },
+      HL_MARKETS
+    )
+    restore = installed.restore
+
+    const pages = await readPages({ statuses: TERMINAL_STATUSES, limit: 1 })
+
+    expect(pageOrderIds(pages)).toEqual([['2329352'], ['20'], ['21']])
+  })
+
+  it('pages only the rows of the requested market', async () => {
+    const [finished] = HL_TWAP_HISTORY_FINISHED
+    const at = finished.state.timestamp
+    const installed = installInfoFetchMock(
+      {
+        historicalOrders: [
+          historicalAt(20, at - 1_000),
+          historicalAt(21, at - 2_000),
+        ],
+        twapHistory: HL_TWAP_HISTORY_FINISHED,
+        userTwapSliceFills: HL_TWAP_SLICE_FILLS,
+      },
+      HL_MARKETS
+    )
+    restore = installed.restore
+
+    const pages = await readPages({
+      statuses: TERMINAL_STATUSES,
+      marketId: 'BTC',
+      limit: 1,
+    })
+
+    expect(pageOrderIds(pages)).toEqual([['20'], ['21']])
+  })
+
+  it('returns every remaining row for a cursor without a limit', async () => {
+    const at = historical.statusTimestamp
+    const installed = installInfoFetchMock(
+      {
+        historicalOrders: [
+          historicalAt(30, at),
+          historicalAt(31, at - 1_000),
+          historicalAt(32, at - 2_000),
+        ],
+        twapHistory: [],
+      },
+      HL_MARKETS
+    )
+    restore = installed.restore
+    const params = { address: ADDRESS, statuses: TERMINAL_STATUSES }
+
+    const first = await getOrders(ctx, { ...params, limit: 1 })
+    const rest = await getOrders(ctx, {
+      ...params,
+      cursor: first.pagination.cursor,
+    })
+
+    expect(pageOrderIds([first, rest])).toEqual([['30'], ['31', '32']])
+    expect(rest.pagination).toEqual({ limit: 2, hasMore: false })
+  })
+
+  it('caps a limit above the history maximum at 200', async () => {
+    const installed = installInfoFetchMock(
+      { historicalOrders: [historical], twapHistory: [] },
+      HL_MARKETS
+    )
+    restore = installed.restore
+
+    const result = await getOrders(ctx, {
+      address: ADDRESS,
+      statuses: TERMINAL_STATUSES,
+      limit: 500,
+    })
+
+    expect(result.pagination).toEqual({ limit: 200, hasMore: false })
+  })
+
+  it('keeps the cursor position when an order changes status between pages', async () => {
+    const at = historical.statusTimestamp
+    const open = { ...HL_FRONTEND_OPEN_ORDERS[0], oid: 40, timestamp: at }
+    const older = historicalAt(41, at - 1_000)
+    let filled = false
+    const installed = installInfoFetchMock(
+      {
+        frontendOpenOrders: () => (filled ? [] : [open]),
+        historicalOrders: () =>
+          filled
+            ? [
+                {
+                  order: { ...open, sz: '0' },
+                  status: 'filled',
+                  statusTimestamp: at + 5_000,
+                },
+                older,
+              ]
+            : [older],
+        twapHistory: [],
+      },
+      HL_MARKETS
+    )
+    restore = installed.restore
+    const params = {
+      address: ADDRESS,
+      statuses: [OrderStatus.OPEN, ...TERMINAL_STATUSES],
+      limit: 1,
+    }
+
+    const first = await getOrders(ctx, params)
+    filled = true
+    const second = await getOrders(ctx, {
+      ...params,
+      cursor: first.pagination.cursor,
+    })
+
+    expect(pageOrderIds([first, second])).toEqual([['40'], ['41']])
   })
 
   it.each([
     ['a cursor that is not JSON', { cursor: 'next' }],
     ['a cursor of the wrong shape', { cursor: '[1]' }],
+    ['a cursor without a key', { cursor: '[1,2]' }],
+    ['a cursor with a fractional time', { cursor: '[1.5,"a"]' }],
+    ['a cursor that is an object', { cursor: '{}' }],
     ['a limit below one', { limit: 0 }],
+    ['a negative limit', { limit: -1 }],
+    ['a fractional limit', { limit: 1.5 }],
   ])('rejects %s', async (_, page) => {
     const installed = installInfoFetchMock(
       { historicalOrders: [historical], twapHistory: [] },
