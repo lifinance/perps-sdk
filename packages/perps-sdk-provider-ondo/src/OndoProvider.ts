@@ -42,6 +42,7 @@ import {
   type SignActionsContext,
   type SignActionsResult,
   type StorageAdapter,
+  safeDecimalStringToNumber,
   toAssetDisplay,
   toMarketDisplay,
   toPerpsMarketDisplay,
@@ -423,6 +424,10 @@ export const ondoProvider = (
             'balance.walletBalance',
             ONDO_PROVIDER_KEY
           )
+          const referralRebateRate =
+            typeof referral?.rebate === 'string'
+              ? safeDecimalStringToNumber(referral.rebate)
+              : referral?.rebate
 
           // The backend owns the collateral identity; the venue supplies its
           // wallet balance (locked margin in, unrealized PnL out).
@@ -462,9 +467,9 @@ export const ondoProvider = (
                 account.privacyVersion === ONDO_PRIVACY_VERSION,
               apiKeyRegistered,
               referralSet: referral !== null && referral !== undefined,
-              ...(typeof referral?.rebate === 'number' &&
-              Number.isFinite(referral.rebate)
-                ? { referralRebateRate: referral.rebate }
+              ...(typeof referralRebateRate === 'number' &&
+              Number.isFinite(referralRebateRate)
+                ? { referralRebateRate }
                 : {}),
               depositAddress,
               balance: {
