@@ -921,7 +921,34 @@ describe('LighterProvider — auth token plumbing', () => {
 
     expect(account.config).toMatchObject({
       accountTradingMode: LT_ACCOUNT_TRADING_MODE_SIMPLE,
+      pooledCollateral: false,
     })
+  })
+})
+
+describe('LighterProvider — pooled collateral', () => {
+  it.each([
+    ['lighter', LT_ACCOUNT_TRADING_MODE_UNIFIED, true, lighterProvider],
+    ['lighter', LT_ACCOUNT_TRADING_MODE_SIMPLE, false, lighterProvider],
+    ['lighter-rh', LT_ACCOUNT_TRADING_MODE_UNIFIED, true, lighterRhProvider],
+    ['lighter-rh', LT_ACCOUNT_TRADING_MODE_SIMPLE, false, lighterRhProvider],
+  ])('%s reports account_trading_mode %i as pooledCollateral %s', async (_key, mode, pooled, create) => {
+    overrideFetch((url) =>
+      url.includes('/api/v1/account?')
+        ? respond({
+            ...ACCOUNT_PAYLOAD,
+            accounts: [
+              { ...ACCOUNT_PAYLOAD.accounts[0], account_trading_mode: mode },
+            ],
+          })
+        : undefined
+    )
+    const provider = create({ storage: createMemoryStorage() })
+    provider.bind(STUB_CLIENT)
+
+    const account = await provider.getAccount({ address: ADDRESS })
+
+    expect(account.config).toMatchObject({ pooledCollateral: pooled })
   })
 })
 

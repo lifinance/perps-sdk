@@ -295,6 +295,7 @@ export const ondoProvider = (
     apiKeyRegistered: false,
     referralSet: false,
     depositAddress: null,
+    pooledCollateral: false,
   }
 
   const loggedOutAccount = (address: Address): AccountResponse => ({
@@ -472,6 +473,7 @@ export const ondoProvider = (
                 ? { referralRebateRate }
                 : {}),
               depositAddress,
+              pooledCollateral: false,
               balance: {
                 walletBalance: balance.walletBalance,
                 unrealizedPnl: balance.unrealizedPnl,

@@ -519,6 +519,7 @@ export const mockAccount: AccountResponse = {
     abstractionMode: null,
     agents: [],
     dexStates: [],
+    pooledCollateral: false,
   },
 }
 

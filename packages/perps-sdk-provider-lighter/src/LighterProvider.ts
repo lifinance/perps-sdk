@@ -1370,6 +1370,8 @@ export const createLighterProvider = (
         userTierName: limitsResult?.user_tier_name,
         accountTradingMode:
           account.account_trading_mode ?? LT_ACCOUNT_TRADING_MODE_SIMPLE,
+        pooledCollateral:
+          account.account_trading_mode === LT_ACCOUNT_TRADING_MODE_UNIFIED,
         assetCollateral,
         // Satisfied when a non-expired read-only token is stored locally
         // (`readOnlyTokenManager.get` filters out expired ones).
