@@ -1,4 +1,5 @@
 import type { Address } from 'viem'
+import { TIME_RANGE_ROWS_CAP } from '../constants.js'
 import type { HlUserNonFundingLedgerUpdates } from '../types/index.js'
 import { type InfoRequestOptions, infoRequest } from '../utils/infoClient.js'
 import { historyPage } from './historyPagination.js'
@@ -14,7 +15,7 @@ export const getLedgerWindow = async (
     { type: 'userNonFundingLedgerUpdates', ...params },
     options
   )
-  return { items, saturated: items.length >= 500 }
+  return { items, saturated: items.length >= TIME_RANGE_ROWS_CAP }
 }
 
 /** Read the complete inclusive ledger interval through the shared capped-window paginator. */
