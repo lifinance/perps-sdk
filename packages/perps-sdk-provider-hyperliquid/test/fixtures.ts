@@ -1,7 +1,9 @@
 import {
+  MarginMode,
   type Market,
   PositionMarginAdjustment,
   type Provider,
+  type ProviderRuleSet,
   SigningMethod,
 } from '@lifi/perps-types'
 import type {
@@ -95,7 +97,33 @@ export const USDC_ASSET = {
   logoURI: '',
 }
 
-/** Backend `/providers` descriptor. Hyperliquid charges a flat 1 USDC withdrawal fee. */
+/** Backend `/providers` rules. Hyperliquid charges a flat 1 USDC withdrawal fee. */
+export const HYPERLIQUID_RULES: ProviderRuleSet = {
+  orders: {
+    minOrderValueScope: 'all',
+    reduceOnlyLimitIsIoc: false,
+    trigger: { modifyChangesType: true, marketSlippagePct: null },
+    twap: { childOrders: null },
+  },
+  margin: {
+    modes: [MarginMode.CROSS, MarginMode.ISOLATED],
+    leveragePrecision: 0,
+  },
+  fees: {
+    builderFeeRate: { perps: '0.0002', spot: '0.0005' },
+    schedule: { baseMaker: '0.00015', tiers: [], footnote: null },
+  },
+  transfers: {
+    minDepositUsd: '5',
+    depositFeeUsd: null,
+    minWithdrawalUsd: null,
+    withdrawalFeeUsd: '1',
+    withdrawableAssetIds: null,
+  },
+  funding: { ratePeriodSeconds: 3600, payoutCadenceSeconds: 3600 },
+}
+
+/** Backend `/providers` descriptor. */
 export const HYPERLIQUID_PROVIDER: Provider = {
   key: 'hyperliquid',
   name: 'Hyperliquid',
@@ -107,7 +135,7 @@ export const HYPERLIQUID_PROVIDER: Provider = {
   categories: [],
   supportedIntervals: [],
   fundingHistoryRanges: [],
-  withdrawalFeeUsd: '1',
+  rules: HYPERLIQUID_RULES,
 }
 
 const baseAsset = (symbol: string) => ({

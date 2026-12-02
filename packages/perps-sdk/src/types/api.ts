@@ -26,9 +26,11 @@ import type {
 } from '@lifi/perps-types'
 import type { Route } from '@lifi/sdk'
 import type { Account, Address, WalletClient } from 'viem'
+import type { StorageAdapter } from '../storage/types.js'
 import type { RetryConfig } from '../transport/retryPolicy.js'
 import type { RequestInterceptor, SwitchChainHook } from './config.js'
 import type { DepositSource } from './deposit.js'
+import type { DepositRunState } from './depositRun.js'
 import type { PerpsProviderPlugin } from './provider.js'
 
 /**
@@ -115,6 +117,12 @@ export interface PerpsClientOptions {
    * `setSwitchChain`.
    */
   switchChain?: SwitchChainHook
+  /**
+   * Holds the state of a deposit run that is not `credited` or `failed`, so
+   * `getPendingDeposit` and `resumeDeposit` can continue it. Defaults to the
+   * encrypted `localStorageAdapter`.
+   */
+  storage?: StorageAdapter
 }
 
 /**
@@ -322,6 +330,29 @@ export interface PlanDepositParams {
    * A plan without such a step ignores it.
    */
   route?: Route
+}
+
+/**
+ * Options for {@link PerpsClient.executeDeposit} and
+ * {@link PerpsClient.resumeDeposit}.
+ *
+ * @public
+ */
+export interface ExecuteDepositOptions {
+  /** Receives the run state after each change. */
+  onUpdate?: (state: DepositRunState) => void
+  /** Stops the run and its polling. The saved state is kept. */
+  signal?: AbortSignal
+}
+
+/**
+ * Parameters for {@link PerpsClient.getPendingDeposit}.
+ *
+ * @public
+ */
+export interface GetPendingDepositParams {
+  provider: string
+  address: Address
 }
 
 /**

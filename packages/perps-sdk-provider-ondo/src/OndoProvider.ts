@@ -162,9 +162,37 @@ import { calculateRoe, remarkPosition } from './utils/mapPosition.js'
 import {
   decodeOrderCursor,
   encodeOrderCursor,
+  isOrderPageLimit,
   type OndoOrderCursor,
+  type OrderPageCursor,
   type OrderSource,
 } from './utils/orderCursor.js'
+
+interface OrderEntry {
+  raw: OndoOrder | OndoTwapOrder
+  order: Order
+  time: number
+}
+
+/** The rows of one order source from `offset` of its venue page, `undefined` where a row is dropped. */
+interface OrderFeed {
+  source: OrderSource
+  position: OrderPageCursor | undefined
+  nextCursor: string | undefined
+  offset: number
+  entries: (OrderEntry | undefined)[]
+  index: number
+}
+
+const resolveFeedHead = (feed: OrderFeed): OrderEntry | undefined => {
+  for (; feed.index < feed.entries.length; feed.index++) {
+    const entry = feed.entries[feed.index]
+    if (entry !== undefined) {
+      return entry
+    }
+  }
+  return undefined
+}
 
 /** The venue graph presets, narrowest first. */
 const PORTFOLIO_GRAPH_RANGES: readonly PortfolioHistoryRange[] = [
@@ -836,6 +864,12 @@ export const ondoProvider = (
           if (terminal) {
             sources.push('history')
           }
+          if (params.limit !== undefined && !isOrderPageLimit(params.limit)) {
+            throw new PerpsError(
+              PerpsErrorCode.ValidationError,
+              'Ondo order limit must be a positive safe integer'
+            )
+          }
           const previous = decodeOrderCursor(params.cursor)
           const next: OndoOrderCursor = {}
           const client = apiClient(opts)
@@ -906,52 +940,95 @@ export const ondoProvider = (
             ),
             sources.length === 0 ? Promise.resolve() : marketRegistry().sync(),
           ])
-          const orders: Order[] = []
-          for (const result of pages) {
+          const buildOrderEntry = (
+            raw: OndoOrder | OndoTwapOrder
+          ): OrderEntry | undefined => {
+            const market = marketDisplay(raw.market)
+            if (
+              market === undefined ||
+              (params.marketId !== undefined && raw.market !== params.marketId)
+            ) {
+              return undefined
+            }
+            const order = mapOrderOrDrop(raw, market)
+            return order === undefined || !statuses.has(order.status)
+              ? undefined
+              : { raw, order, time: Date.parse(order.createdAt) }
+          }
+          const feeds = pages.flatMap((result): OrderFeed[] => {
             if (result === undefined) {
-              continue
+              return []
             }
-            const { position, page } = result
-            let offset = position?.offset ?? 0
-            for (; offset < page.result.length; offset++) {
-              const raw = page.result[offset]
-              if (raw === undefined) {
-                continue
-              }
-              const market = marketDisplay(raw.market)
-              if (
-                market === undefined ||
-                (params.marketId !== undefined &&
-                  raw.market !== params.marketId)
-              ) {
-                continue
-              }
-              const order = mapOrderOrDrop(raw, market)
-              if (order === undefined || !statuses.has(order.status)) {
-                continue
-              }
-              if (params.limit !== undefined && orders.length >= params.limit) {
-                break
-              }
-              orders.push(order)
-            }
-            if (result.source === 'twaps') {
-              if (offset < result.page.result.length) {
-                next.twaps = result.page.result.slice(offset)
-              }
-            } else if (offset < page.result.length) {
-              const limit = position?.limit ?? params.limit
-              next[result.source] = {
+            const { source, position, page } = result
+            const offset = position?.offset ?? 0
+            const entries = page.result.slice(offset).map(buildOrderEntry)
+            return [
+              {
+                source,
+                position,
+                nextCursor: page.pageInfo?.nextCursor,
                 offset,
-                ...(position?.cursor === undefined
+                // The running feed is one unpaged snapshot in no documented sequence.
+                entries:
+                  source === 'twaps'
+                    ? entries
+                        .filter((entry) => entry !== undefined)
+                        .sort((a, b) => b.time - a.time)
+                    : entries,
+                index: 0,
+              },
+            ]
+          })
+          // Each paged venue source is newest first, so a row is the newest left
+          // only while no exhausted source still has a next venue page.
+          const orders: Order[] = []
+          while (params.limit === undefined || orders.length < params.limit) {
+            let newest: OrderFeed | undefined
+            let newestEntry: OrderEntry | undefined
+            let pending = false
+            for (const feed of feeds) {
+              const entry = resolveFeedHead(feed)
+              if (entry === undefined) {
+                pending ||= feed.nextCursor !== undefined
+              } else if (
+                newestEntry === undefined ||
+                entry.time > newestEntry.time
+              ) {
+                newest = feed
+                newestEntry = entry
+              }
+            }
+            if (pending || newest === undefined || newestEntry === undefined) {
+              break
+            }
+            orders.push(newestEntry.order)
+            newest.index++
+          }
+          for (const feed of feeds) {
+            const remaining = resolveFeedHead(feed) !== undefined
+            if (feed.source === 'twaps') {
+              if (remaining) {
+                next.twaps = feed.entries
+                  .slice(feed.index)
+                  .flatMap((entry) =>
+                    entry !== undefined && 'twapId' in entry.raw
+                      ? [entry.raw]
+                      : []
+                  )
+              }
+            } else if (remaining) {
+              const limit = feed.position?.limit ?? params.limit
+              next[feed.source] = {
+                offset: feed.offset + feed.index,
+                ...(feed.position?.cursor === undefined
                   ? {}
-                  : { cursor: position.cursor }),
+                  : { cursor: feed.position.cursor }),
                 ...(limit === undefined ? {} : { limit }),
               }
-            } else if (page.pageInfo?.nextCursor !== undefined) {
-              next[result.source] = {
+            } else if (feed.nextCursor !== undefined) {
+              next[feed.source] = {
                 offset: 0,
-                cursor: page.pageInfo.nextCursor,
+                cursor: feed.nextCursor,
               }
             }
           }

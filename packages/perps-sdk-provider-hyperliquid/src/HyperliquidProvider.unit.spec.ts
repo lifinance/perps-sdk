@@ -4,6 +4,7 @@ import {
   HYPERLIQUID_USDC,
   type PerpsProvider,
   type PerpsProviderPlugin,
+  type ProviderGetOrdersParams,
   safeSnapOrderPrice,
 } from '@lifi/perps-sdk'
 import type {
@@ -16,6 +17,7 @@ import {
   ActionType,
   MarginMode,
   OrderSide,
+  OrderStatus,
   PerpsErrorCode,
   PerpsSigner,
   PositionMarginAdjustment,
@@ -28,6 +30,7 @@ import { createWalletClient, http, recoverTypedDataAddress } from 'viem'
 import { privateKeyToAccount } from 'viem/accounts'
 import { mainnet } from 'viem/chains'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { HL_FRONTEND_OPEN_ORDERS, HL_MARKETS } from '../test/fixtures.js'
 import { installInfoFetchMock } from '../test/mockFetch.js'
 import {
   HYPE_PERP_MARKET,
@@ -755,6 +758,52 @@ describe('hyperliquidProvider — per-user reads without setup', () => {
     expect(installed.requests.map(({ url }) => new URL(url).pathname)).toEqual(
       installed.requests.map(() => '/info')
     )
+  })
+})
+
+describe('hyperliquidProvider — getOrders paging', () => {
+  let restore: (() => void) | undefined
+  afterEach(() => restore?.())
+
+  it('forwards the cursor, so the second page continues after the first', async () => {
+    const historicalOrders = [3, 2, 1].map((oid) => ({
+      order: {
+        ...HL_FRONTEND_OPEN_ORDERS[0],
+        oid,
+        sz: '0',
+        timestamp: 1_775_000_000_000 + oid,
+      },
+      status: 'filled',
+      statusTimestamp: 1_775_000_000_000 + oid,
+    }))
+    const installed = installInfoFetchMock(
+      { historicalOrders, twapHistory: [] },
+      HL_MARKETS
+    )
+    restore = installed.restore
+    const provider = hyperliquidProvider({ storage: createMemoryStorage() })
+    createPerpsClient({
+      integrator: 'test',
+      apiKey: 'k',
+      retry: false,
+      providers: [provider],
+    })
+    const params: ProviderGetOrdersParams = {
+      address: ADDRESS,
+      statuses: [OrderStatus.FILLED],
+      limit: 2,
+    }
+
+    const first = await provider.getOrders(params)
+    const second = await provider.getOrders({
+      ...params,
+      cursor: first.pagination.cursor,
+    })
+
+    expect(
+      [first, second].map(({ orders }) => orders.map((o) => o.orderId))
+    ).toEqual([['3', '2'], ['1']])
+    expect(second.pagination).toEqual({ limit: 2, hasMore: false })
   })
 })
 

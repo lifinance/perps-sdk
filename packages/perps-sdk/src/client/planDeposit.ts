@@ -484,5 +484,12 @@ export async function buildDepositPlan(
       ? buildLifiSwapSteps(context, params, flow, options)
       : buildVenueDepositSteps(context, params, flow, options),
   ])
-  return { kind: 'ready', flow, createsAccount: !accountExists, steps }
+  return {
+    kind: 'ready',
+    provider: params.provider,
+    address: params.address,
+    flow,
+    createsAccount: !accountExists,
+    steps,
+  }
 }

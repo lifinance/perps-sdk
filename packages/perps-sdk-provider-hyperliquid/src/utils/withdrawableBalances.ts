@@ -43,7 +43,7 @@ export const hyperliquidWithdrawableBalances = (
       ? undefined
       : unknownToDecimalString(
           withdrawalFee,
-          'providers.withdrawalFeeUsd',
+          'providers.rules.transfers.withdrawalFeeUsd',
           PROVIDER_KEY
         )
   const feeFor = (

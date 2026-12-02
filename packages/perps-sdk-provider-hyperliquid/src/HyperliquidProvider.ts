@@ -419,6 +419,7 @@ export function hyperliquidProvider(
           statuses: params.statuses,
           marketId: params.marketId,
           limit: params.limit,
+          cursor: params.cursor,
         },
         opts
       ),

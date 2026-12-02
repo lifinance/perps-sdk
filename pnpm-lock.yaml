@@ -261,6 +261,9 @@ importers:
       '@lifi/sdk':
         specifier: 4.12.1
         version: 4.12.1
+      '@lifi/sdk-provider-ethereum':
+        specifier: 4.2.12
+        version: 4.2.12(typescript@5.9.3)(zod@4.5.4)
       '@types/big.js':
         specifier: ^7.0.0
         version: 7.0.0
