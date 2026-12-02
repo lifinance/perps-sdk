@@ -354,8 +354,19 @@ report `filledSize: null` and do not infer a partial fill from the difference.
 They preserve `originalSize` as `origSz` and `remainingSize` as `sz`.
 These order reads do not query the account fills to calculate this value.
 
-The venue returns at most 2,000 historical orders. The provider returns the
-available matching rows in one response; it does not expose older pages.
+`getOrders` merges the regular, trigger, and TWAP rows into one list, newest
+`createdAt` first. `createdAt` is the placement time, and it does not change
+when an order changes status. Rows with the same `createdAt` put the larger
+order ID first. Without `limit`, the response holds all matching rows. With
+`limit`, the response holds at most `limit` rows. `pagination.cursor` then
+continues after the last row. Pass the cursor back unchanged with the same
+address and filters. `limit` follows the rules of the history reads: it must
+be a positive safe integer, and values above 200 are capped at 200. A
+malformed cursor raises `PerpsErrorCode.ValidationError`.
+
+Each page reads the venue feeds again. An order placed after the first page
+appears only on a read without a cursor. The venue returns at most 2,000
+historical orders, so no page holds an order older than that window.
 
 The `orderUpdates` WebSocket feed omits execution metadata. The provider reads
 `orderStatus` for each update, then retains the stream's status and quantities.

@@ -59,6 +59,16 @@ const explorerTx = (hash: string, cloids: string[]) => ({
   hash,
   error: null,
 })
+const historicalAt = (oid: number, timestamp: number) => ({
+  ...historical,
+  order: { ...historical.order, oid, timestamp },
+})
+const TERMINAL_STATUSES = [
+  OrderStatus.FILLED,
+  OrderStatus.CANCELLED,
+  OrderStatus.REJECTED,
+  OrderStatus.EXPIRED,
+]
 
 describe('getOrders', () => {
   let restore: (() => void) | undefined
@@ -82,16 +92,16 @@ describe('getOrders', () => {
       'userTwapSliceFills',
     ])
     expect(result.orders.map((order) => order.orderId)).toEqual([
-      '1',
-      '2',
       '3156',
+      '2',
+      '1',
     ])
-    expect(result.orders[0].market.quoteAsset.displaySymbol).toBe('USDC')
+    expect(result.orders[2].market.quoteAsset.displaySymbol).toBe('USDC')
     expect(result.orders[1]).toMatchObject({
       type: OrderType.STOP_MARKET,
       triggerPrice: '90000',
     })
-    expect(result.orders[2]).toMatchObject({
+    expect(result.orders[0]).toMatchObject({
       type: OrderType.TWAP,
       originalSize: '0.5',
       remainingSize: '0.3',
@@ -116,16 +126,16 @@ describe('getOrders', () => {
     )
     restore = installed.restore
     const { orders } = await getOrders(ctx, { address: ADDRESS })
-    expect(orders.map((order) => order.orderId)).toEqual(['1', '99', '100'])
-    expect(orders[0]).not.toHaveProperty('parentOrderId')
-    expect(orders.slice(1)).toEqual([
+    expect(orders.map((order) => order.orderId)).toEqual(['100', '99', '1'])
+    expect(orders[2]).not.toHaveProperty('parentOrderId')
+    expect(orders.slice(0, 2)).toEqual([
       expect.objectContaining({
-        orderId: '99',
+        orderId: '100',
         parentOrderId: '1',
         status: OrderStatus.PENDING,
       }),
       expect.objectContaining({
-        orderId: '100',
+        orderId: '99',
         parentOrderId: '1',
         status: OrderStatus.PENDING,
       }),
@@ -153,8 +163,8 @@ describe('getOrders', () => {
       installed.requests.some(({ body }) => body.type === 'frontendOpenOrders')
     ).toBe(false)
     expect(orders.map((order) => [order.orderId, order.status])).toEqual([
-      ['88', OrderStatus.FILLED],
       ['3155', OrderStatus.FILLED],
+      ['88', OrderStatus.FILLED],
     ])
   })
 
@@ -204,7 +214,7 @@ describe('getOrders', () => {
 
     const { orders } = await getOrders(ctx, { address: ADDRESS })
 
-    expect(orders.map((order) => order.orderId)).toEqual(['1', '2'])
+    expect(orders.map((order) => order.orderId)).toEqual(['2', '1'])
     expect(
       installed.requests.some(({ body }) => body.type === 'userTwapSliceFills')
     ).toBe(false)
@@ -538,7 +548,7 @@ describe('getOrders', () => {
     )
     restore = installed.restore
     const { orders } = await getOrders(ctx, { address: ADDRESS })
-    expect(orders.map((order) => order.orderId)).toEqual(['1', '2', '3156'])
+    expect(orders.map((order) => order.orderId)).toEqual(['3156', '2', '1'])
   })
 
   it('keeps the newest row of an id when the terminal feed repeats it', async () => {
@@ -753,12 +763,12 @@ describe('getOrders', () => {
     )
     restore = installed.restore
     const { orders } = await getOrders(ctx, { address: ADDRESS })
-    expect(orders[0]).toMatchObject({
+    expect(orders[1]).toMatchObject({
       orderId: '1',
       clientOrderId: CLOID_A,
       explorerLink: 'https://app.hyperliquid.xyz/explorer/tx/0xplacement',
     })
-    expect(orders[1]).not.toHaveProperty('explorerLink')
+    expect(orders[0]).not.toHaveProperty('explorerLink')
   })
 
   it('reads the explorer once for a page of rows', async () => {
@@ -866,5 +876,105 @@ describe('getOrders', () => {
         explorerLink: 'https://app.hyperliquid.xyz/explorer/tx/0xplacement',
       }),
     ])
+  })
+
+  it('returns an ended TWAP before an older regular order', async () => {
+    const [finished] = HL_TWAP_HISTORY_FINISHED
+    const installed = installInfoFetchMock(
+      {
+        historicalOrders: [
+          historicalAt(88, finished.state.timestamp - 86_400_000),
+        ],
+        twapHistory: HL_TWAP_HISTORY_FINISHED,
+        userTwapSliceFills: HL_TWAP_SLICE_FILLS,
+      },
+      HL_MARKETS
+    )
+    restore = installed.restore
+
+    const result = await getOrders(ctx, {
+      address: ADDRESS,
+      statuses: TERMINAL_STATUSES,
+      limit: 50,
+    })
+
+    expect(result.orders.map((order) => [order.orderId, order.type])).toEqual([
+      ['2329352', OrderType.TWAP],
+      ['88', OrderType.LIMIT],
+    ])
+    expect(result.pagination).toEqual({ limit: 50, hasMore: false })
+  })
+
+  it('pages the merged rows newest first with no row twice', async () => {
+    const [finished] = HL_TWAP_HISTORY_FINISHED
+    const older = finished.state.timestamp - 60_000
+    const installed = installInfoFetchMock(
+      {
+        historicalOrders: [
+          historicalAt(10, older - 5_000),
+          historicalAt(11, older - 1_000),
+          historicalAt(12, older - 1_000),
+          historicalAt(13, older - 3_000),
+          historicalAt(14, older - 4_000),
+        ],
+        twapHistory: HL_TWAP_HISTORY_FINISHED,
+        userTwapSliceFills: HL_TWAP_SLICE_FILLS,
+      },
+      HL_MARKETS
+    )
+    restore = installed.restore
+
+    const pages = []
+    let cursor: string | undefined
+    do {
+      const page = await getOrders(ctx, {
+        address: ADDRESS,
+        statuses: TERMINAL_STATUSES,
+        limit: 2,
+        cursor,
+      })
+      pages.push(page)
+      cursor = page.pagination.cursor
+    } while (cursor !== undefined)
+
+    expect(pages.map(({ orders }) => orders.map((o) => o.orderId))).toEqual([
+      ['2329352', '12'],
+      ['11', '13'],
+      ['14', '10'],
+    ])
+    expect(pages.map(({ pagination }) => pagination.hasMore)).toEqual([
+      true,
+      true,
+      false,
+    ])
+    expect(pages[2].pagination).toEqual({ limit: 2, hasMore: false })
+    const all = await getOrders(ctx, {
+      address: ADDRESS,
+      statuses: TERMINAL_STATUSES,
+    })
+    expect(all.orders.map((order) => order.orderId)).toEqual(
+      pages.flatMap(({ orders }) => orders.map((order) => order.orderId))
+    )
+    expect(all.pagination).toEqual({ limit: 6, hasMore: false })
+  })
+
+  it.each([
+    ['a cursor that is not JSON', { cursor: 'next' }],
+    ['a cursor of the wrong shape', { cursor: '[1]' }],
+    ['a limit below one', { limit: 0 }],
+  ])('rejects %s', async (_, page) => {
+    const installed = installInfoFetchMock(
+      { historicalOrders: [historical], twapHistory: [] },
+      HL_MARKETS
+    )
+    restore = installed.restore
+
+    await expect(
+      getOrders(ctx, {
+        address: ADDRESS,
+        statuses: TERMINAL_STATUSES,
+        ...page,
+      })
+    ).rejects.toMatchObject({ code: PerpsErrorCode.ValidationError })
   })
 })
