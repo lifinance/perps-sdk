@@ -1,6 +1,7 @@
 import {
   createPerpsClient,
   PerpsError,
+  type PerpsSDKClient,
   WS_MARKETS_CONTEXT_INTERVAL_MS,
 } from '@lifi/perps-sdk'
 import {
@@ -10,15 +11,21 @@ import {
 } from '@lifi/perps-types'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
+  DEFAULT_LIGHTER_REST_URL,
   LIGHTER_COLLATERAL_ASSETS,
   LIGHTER_PROVIDER_KEY,
   LIGHTER_RH_PROVIDER_KEY,
+  LIGHTER_RH_REST_URL,
   LIGHTER_RH_WS_URL,
 } from '../constants.js'
 import { lighterProvider, lighterRhProvider } from '../LighterProvider.js'
 import type { LtWsUserStatsMessage } from '../types/index.js'
 import { mapFill, mapOrder } from '../utils/index.js'
-import { LighterWsProvider, lighterWsProvider } from './LighterWsProvider.js'
+import {
+  LighterWsProvider,
+  type LighterWsProviderOptions,
+  lighterWsProvider,
+} from './LighterWsProvider.js'
 
 type LighterWsProviderInternals = {
   accountIndexCache: Map<string, number>
@@ -4010,6 +4017,125 @@ describe('LighterWsProvider', () => {
         )
       ).rejects.toMatchObject({ code: PerpsErrorCode.SetupRequired })
       expect(lookup).not.toHaveBeenCalled()
+      provider.close()
+    })
+  })
+
+  describe('account lookup', () => {
+    const accountResponse = () =>
+      Response.json({ code: 200, accounts: [{ index: ACCOUNT_IDX }] })
+
+    /** Venue `fetch` that answers the registry `/markets` read and records each `/api/v1/account` lookup. */
+    const venueFetch = (account: () => Response) => {
+      const accountUrls: URL[] = []
+      const fetchImpl: typeof fetch = async (input) => {
+        const url = new URL(String(input))
+        if (url.pathname === '/api/v1/account') {
+          accountUrls.push(url)
+          return account()
+        }
+        if (url.pathname.endsWith('/markets')) {
+          return Response.json(await marketsFetchMock())
+        }
+        throw new Error(`Unexpected fetch: ${url}`)
+      }
+      return { accountUrls, fetchImpl }
+    }
+
+    const wsProviderFor = (
+      client: PerpsSDKClient,
+      providerKey: string,
+      options?: LighterWsProviderOptions
+    ) => {
+      const provider = lighterWsProvider(options)({
+        provider: providerKey,
+        wsUrl: 'ws://127.0.0.1:1',
+        client,
+      }) as LighterWsProvider
+      const internals = provider as unknown as LighterWsProviderInternals
+      const send = vi.fn()
+      internals.rws.ready = vi.fn().mockResolvedValue(undefined)
+      internals.rws.getStatus = () => 'connected'
+      internals.rws.send = send
+      return { provider, send }
+    }
+
+    const fillsSub = (dex: string) =>
+      ({ channel: 'fills', dex, address: TEST_ADDR }) as const
+
+    it('sends no account lookup while the co-registered provider holds requests after a 429', async () => {
+      const { accountUrls, fetchImpl } = venueFetch(
+        () => new Response('{}', { status: 429 })
+      )
+      const client = createPerpsClient({
+        integrator: 'test-app',
+        apiKey: 'test-key',
+        retry: false,
+        fetch: fetchImpl,
+        providers: [lighterProvider()],
+      })
+      const rest = client.getProvider(LIGHTER_PROVIDER_KEY)
+      await expect(
+        rest?.accountExists?.({ address: TEST_ADDR })
+      ).rejects.toMatchObject({ code: PerpsErrorCode.RateLimitExceeded })
+      const { provider, send } = wsProviderFor(client, LIGHTER_PROVIDER_KEY)
+
+      await expect(
+        provider.subscribe(fillsSub(LIGHTER_PROVIDER_KEY), vi.fn())
+      ).rejects.toMatchObject({ code: PerpsErrorCode.RateLimitExceeded })
+
+      expect(accountUrls).toHaveLength(1)
+      expect(send).not.toHaveBeenCalled()
+      provider.close()
+    })
+
+    it('looks up the account index on the REST host of the provider co-registered for the key', async () => {
+      const { accountUrls, fetchImpl } = venueFetch(accountResponse)
+      const client = createPerpsClient({
+        integrator: 'test-app',
+        apiKey: 'test-key',
+        retry: false,
+        fetch: fetchImpl,
+        providers: [lighterProvider(), lighterRhProvider()],
+      })
+      const { provider, send } = wsProviderFor(client, LIGHTER_RH_PROVIDER_KEY)
+
+      await provider.subscribe(fillsSub(LIGHTER_RH_PROVIDER_KEY), vi.fn())
+      await provider.subscribe(fillsSub(LIGHTER_RH_PROVIDER_KEY), vi.fn())
+
+      expect(accountUrls.map((url) => url.origin)).toEqual([
+        LIGHTER_RH_REST_URL,
+      ])
+      expect(accountUrls[0].searchParams.get('by')).toBe('l1_address')
+      expect(accountUrls[0].searchParams.get('value')).toBe(TEST_ADDR)
+      expect(send.mock.calls.map(([raw]) => JSON.parse(raw))).toEqual([
+        { type: 'subscribe', channel: `account_all_trades/${ACCOUNT_IDX}` },
+      ])
+      provider.close()
+    })
+
+    it.each([
+      ['the restUrl option', 'https://lighter.test', 'https://lighter.test'],
+      ['mainnet without a restUrl option', undefined, DEFAULT_LIGHTER_REST_URL],
+    ])('looks up the account index of a standalone provider on %s', async (_, restUrl, origin) => {
+      const { accountUrls, fetchImpl } = venueFetch(accountResponse)
+      const client = createPerpsClient({
+        integrator: 'test-app',
+        apiKey: 'test-key',
+        retry: false,
+        fetch: fetchImpl,
+      })
+      const { provider, send } = wsProviderFor(client, LIGHTER_PROVIDER_KEY, {
+        restUrl,
+        resolveAuthToken: async () => 'read-token',
+      })
+
+      await provider.subscribe(fillsSub(LIGHTER_PROVIDER_KEY), vi.fn())
+
+      expect(accountUrls.map((url) => url.origin)).toEqual([origin])
+      expect(send.mock.calls.map(([raw]) => JSON.parse(raw))).toEqual([
+        { type: 'subscribe', channel: `account_all_trades/${ACCOUNT_IDX}` },
+      ])
       provider.close()
     })
   })

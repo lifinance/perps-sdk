@@ -172,7 +172,12 @@ interface OrderbookState {
  * @public
  */
 export interface LighterWsProviderOptions {
-  /** REST base URL for `/api/v1/account` lookups. Defaults to mainnet. */
+  /**
+   * REST base URL for `/api/v1/account` lookups when no `lighterProvider`
+   * plugin is registered for the provider key on the same
+   * {@link PerpsSDKClient}. Defaults to mainnet. A registered plugin does the
+   * lookup on its own REST host, under its request hold.
+   */
   restUrl?: string
   /**
    * Override for auth-token resolution on authenticated channels
@@ -661,6 +666,10 @@ export class LighterWsProvider extends WsProviderBase<SubState> {
   }
 
   private async fetchAccountIndex(address: Address): Promise<number> {
+    const provider = this.client?.getProvider(this.providerKey)
+    if (provider !== undefined && hasAccountIndexReader(provider)) {
+      return provider.getAccountIndex(address)
+    }
     const account = await fetchDetailedAccount(this.api, address)
     return account.index
   }
@@ -1261,6 +1270,16 @@ function hasAuthTokenResolver(
   return (
     'resolveAuthToken' in provider &&
     typeof (provider as LighterPerpsProvider).resolveAuthToken === 'function'
+  )
+}
+
+function hasAccountIndexReader(
+  provider: PerpsProvider
+): provider is PerpsProvider &
+  Required<Pick<LighterPerpsProvider, 'getAccountIndex'>> {
+  return (
+    'getAccountIndex' in provider &&
+    typeof provider.getAccountIndex === 'function'
   )
 }
 
