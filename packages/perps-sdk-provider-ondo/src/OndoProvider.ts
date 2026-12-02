@@ -161,6 +161,7 @@ import { calculateRoe, remarkPosition } from './utils/mapPosition.js'
 import {
   decodeOrderCursor,
   encodeOrderCursor,
+  isOrderPageLimit,
   type OndoOrderCursor,
   type OrderPageCursor,
   type OrderSource,
@@ -855,6 +856,12 @@ export const ondoProvider = (
           }
           if (terminal) {
             sources.push('history')
+          }
+          if (params.limit !== undefined && !isOrderPageLimit(params.limit)) {
+            throw new PerpsError(
+              PerpsErrorCode.ValidationError,
+              'Ondo order limit must be a positive safe integer'
+            )
           }
           const previous = decodeOrderCursor(params.cursor)
           const next: OndoOrderCursor = {}
