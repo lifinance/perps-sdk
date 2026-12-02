@@ -457,7 +457,10 @@ The `storage` option holds the state while the phase is `sending` or `sent`.
 transaction is broadcast waits for that transaction instead of a second
 broadcast: a LI.FI step resumes its saved route with `resumeRoute`, and a
 `rawTransfer` or a submitted `venueDeposit` leg waits for its receipt. A
-record older than `DEPOSIT_RUN_MAX_AGE_MS` (one hour) is dropped.
+record older than `DEPOSIT_RUN_MAX_AGE_MS` (one hour) is dropped only when
+no step completed or broadcast a transaction. A record with a broadcast is
+kept at any age, so that `executeDeposit()` never replaces it with a second
+broadcast.
 
 An aborted `signal` stops the polling and keeps the saved state. The call
 rejects with the abort reason. An error after a step broadcast a transaction

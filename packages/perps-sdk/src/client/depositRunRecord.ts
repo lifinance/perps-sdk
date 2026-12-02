@@ -5,10 +5,14 @@ import type { DepositPlanReady, DepositStep } from '../types/deposit.js'
 import type {
   DepositRunPhase,
   DepositRunState,
+  DepositStepState,
   DepositStepStatus,
 } from '../types/depositRun.js'
 
-/** A saved deposit run older than this is dropped instead of resumed. */
+/**
+ * A saved deposit run older than this that broadcast no transaction is
+ * dropped instead of resumed. A run with a broadcast is kept at any age.
+ */
 export const DEPOSIT_RUN_MAX_AGE_MS = 60 * 60 * 1_000
 
 const STORAGE_PREFIX = 'perps-sdk:deposit'
@@ -75,9 +79,37 @@ export function isDepositRunState(value: unknown): value is DepositRunState {
 }
 
 /**
+ * True when a transaction of the step landed or can still land, so a resume
+ * must wait for it instead of a second broadcast.
+ */
+function isStepInFlight(step: DepositStepState): boolean {
+  if (step.legs !== undefined && step.legs.length > 0) {
+    return true
+  }
+  if (step.route !== undefined) {
+    return step.route.steps.some((routeStep) =>
+      routeStep.execution?.actions.some(
+        (action) =>
+          action.txHash !== undefined &&
+          !(action.status === 'FAILED' && action.txFinal)
+      )
+    )
+  }
+  return step.txHash !== undefined
+}
+
+/** True when a step of the run completed or holds an in-flight transaction. */
+export function isRunInFlight(state: DepositRunState): boolean {
+  return state.steps.some(
+    (step) => step.status === 'sent' || isStepInFlight(step)
+  )
+}
+
+/**
  * The saved run of `provider` and `address` that is not `credited` or
- * `failed`, or `undefined`. A corrupt, terminal, or expired record, and a
- * record whose plan names another provider or address, is removed.
+ * `failed`, or `undefined`. A corrupt or terminal record, a record whose
+ * plan names another provider or address, and an expired record without a
+ * broadcast, is removed.
  */
 export async function readPendingDeposit(
   storage: StorageAdapter,
@@ -92,7 +124,8 @@ export async function readPendingDeposit(
   if (
     state.phase === 'credited' ||
     state.phase === 'failed' ||
-    Date.now() - state.startedAt > DEPOSIT_RUN_MAX_AGE_MS ||
+    (Date.now() - state.startedAt > DEPOSIT_RUN_MAX_AGE_MS &&
+      !isRunInFlight(state)) ||
     buildDepositRunStorageKey(state.plan.provider, state.plan.address) !== key
   ) {
     await storage.remove(key)

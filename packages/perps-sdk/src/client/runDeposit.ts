@@ -44,7 +44,7 @@ import type { SignActionProgress } from '../types/provider.js'
 import { isSubmittedOrAccepted } from '../utils/actionResult.js'
 import { sleep } from '../utils/sleep.js'
 import { switchSigningChain } from '../utils/switchChain.js'
-import { buildDepositRunStorageKey } from './depositRunRecord.js'
+import { buildDepositRunStorageKey, isRunInFlight } from './depositRunRecord.js'
 
 /** Interval between two reads of a receipt, a deposit status, or an account. */
 export const DEPOSIT_POLL_INTERVAL_MS = 5_000
@@ -97,26 +97,6 @@ function findLifiSourceTxHash(route: RouteExtended): string | undefined {
     }
   }
   return undefined
-}
-
-/**
- * True when a transaction of the step landed or can still land, so a resume
- * must wait for it instead of a `failed` phase dropping the run.
- */
-function isStepInFlight(step: DepositStepState): boolean {
-  if (step.legs !== undefined && step.legs.length > 0) {
-    return true
-  }
-  if (step.route !== undefined) {
-    return step.route.steps.some((routeStep) =>
-      routeStep.execution?.actions.some(
-        (action) =>
-          action.txHash !== undefined &&
-          !(action.status === 'FAILED' && action.txFinal)
-      )
-    )
-  }
-  return step.txHash !== undefined
 }
 
 /**
@@ -203,9 +183,7 @@ class DepositRun {
       if (
         isAbortRejection(error, this.options.signal) ||
         this.state.phase === 'sent' ||
-        this.state.steps.some(
-          (step) => step.status === 'sent' || isStepInFlight(step)
-        )
+        isRunInFlight(this.state)
       ) {
         throw error
       }

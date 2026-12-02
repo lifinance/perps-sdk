@@ -1279,7 +1279,8 @@ export class PerpsClient {
   /**
    * The saved run of `params.provider` and `params.address` whose phase is
    * `sending` or `sent`, or `undefined`. A corrupt record, a terminal
-   * record, and a record older than `DEPOSIT_RUN_MAX_AGE_MS` are removed.
+   * record, and a record older than `DEPOSIT_RUN_MAX_AGE_MS` that broadcast
+   * no transaction are removed.
    *
    * @public
    */

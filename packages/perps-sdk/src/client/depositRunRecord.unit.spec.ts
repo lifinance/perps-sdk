@@ -1,14 +1,17 @@
+import { ActionType } from '@lifi/perps-types'
 import type { Address } from 'viem'
 import { describe, expect, it } from 'vitest'
 import { createMemoryStorage } from '../storage/storage.js'
 import type { DepositPlanReady } from '../types/deposit.js'
-import type { DepositRunState } from '../types/depositRun.js'
+import type { DepositRunState, DepositStepState } from '../types/depositRun.js'
+import type { SignActionProgress } from '../types/provider.js'
 import { ETHEREUM_USDC } from '../utils/depositAssets.js'
 import {
   buildDepositRunState,
   buildDepositRunStorageKey,
   DEPOSIT_RUN_MAX_AGE_MS,
   isDepositRunState,
+  isRunInFlight,
   readPendingDeposit,
 } from './depositRunRecord.js'
 
@@ -38,6 +41,45 @@ const state = (overrides: Partial<DepositRunState> = {}): DepositRunState => ({
   phase: 'sent',
   startedAt: Date.now(),
   ...overrides,
+})
+
+const expiredAt = Date.now() - DEPOSIT_RUN_MAX_AGE_MS - 1
+
+const submittedLeg: SignActionProgress = {
+  index: 0,
+  total: 1,
+  action: ActionType.DEPOSIT,
+  functionName: 'deposit',
+  chainId: ETHEREUM_USDC.chainId,
+  status: 'submitted',
+  txHash: '0x02',
+}
+
+const inFlightSteps: [string, DepositStepState][] = [
+  ['a sent step', { status: 'sent', txHash: '0x01' }],
+  [
+    'a sending step with a transaction hash',
+    { status: 'sending', txHash: '0x01' },
+  ],
+  [
+    'a sending step with a submitted leg',
+    { status: 'sending', legs: [submittedLeg] },
+  ],
+]
+
+const idleSteps: [string, DepositStepState][] = [
+  ['a pending step', { status: 'pending' }],
+  ['a sending step without a broadcast', { status: 'sending' }],
+]
+
+describe('isRunInFlight', () => {
+  it.each(inFlightSteps)('is true with %s', (_, step) => {
+    expect(isRunInFlight(state({ steps: [step] }))).toBe(true)
+  })
+
+  it.each(idleSteps)('is false with %s', (_, step) => {
+    expect(isRunInFlight(state({ steps: [step] }))).toBe(false)
+  })
 })
 
 describe('buildDepositRunStorageKey', () => {
@@ -101,15 +143,32 @@ describe('readPendingDeposit', () => {
     ).resolves.toBeUndefined()
   })
 
+  it.each(
+    inFlightSteps
+  )('keeps a record older than the age limit with %s', async (_, step) => {
+    const storage = createMemoryStorage()
+    const saved = state({
+      phase: 'sending',
+      steps: [step],
+      startedAt: expiredAt,
+    })
+    await storage.set(STORAGE_KEY, JSON.stringify(saved))
+
+    await expect(
+      readPendingDeposit(storage, 'venue', address)
+    ).resolves.toEqual(saved)
+    await expect(storage.get(STORAGE_KEY)).resolves.not.toBeNull()
+  })
+
   it.each([
     ['a corrupt record', '{"plan":'],
     ['a record of another shape', JSON.stringify({ plan: {}, steps: [] })],
-    [
-      'a record older than the age limit',
+    ...idleSteps.map(([name, step]): [string, string] => [
+      `a record older than the age limit with ${name}`,
       JSON.stringify(
-        state({ startedAt: Date.now() - DEPOSIT_RUN_MAX_AGE_MS - 1 })
+        state({ phase: 'sending', steps: [step], startedAt: expiredAt })
       ),
-    ],
+    ]),
     ['a credited record', JSON.stringify(state({ phase: 'credited' }))],
     ['a failed record', JSON.stringify(state({ phase: 'failed' }))],
     [
