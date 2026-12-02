@@ -167,6 +167,8 @@ describe('mapOrder', () => {
     ['open', OrderStatus.OPEN],
     ['canceled', OrderStatus.CANCELLED],
     ['reduceOnlyCanceled', OrderStatus.CANCELLED],
+    ['triggered', OrderStatus.TRIGGERED],
+    ['reduceOnlyRejected', OrderStatus.REJECTED],
   ] as const)('keeps %s status when the reduce-only filled size is unknown', (venueStatus, status) => {
     const order = raw({ origSz: '0.0004', sz: '0.0002', reduceOnly: true })
     expect(
@@ -178,6 +180,19 @@ describe('mapOrder', () => {
       status,
       originalSize: '0.0004',
       remainingSize: '0.0002',
+      filledSize: null,
+    })
+  })
+  it('reports an unknown filled size for a pending reduce-only child', () => {
+    expect(
+      mapOrder(
+        raw({ origSz: '0.0004', sz: '0.0002', reduceOnly: true }),
+        MARKET,
+        'parent-1'
+      )
+    ).toMatchObject({
+      status: OrderStatus.PENDING,
+      parentOrderId: 'parent-1',
       filledSize: null,
     })
   })
