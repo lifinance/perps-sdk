@@ -398,7 +398,11 @@ let fetchMock: Mock<
   (url: string | URL, init?: RequestInit) => Promise<Response>
 >
 /** `GET /v1/account/referral` result; `null` mirrors an unreferred account. */
-let referralResult: { code: string; rebate?: unknown } | null
+let referralResult: {
+  code: string
+  commission?: unknown
+  rebate?: unknown
+} | null
 /** `GET /v1/account` result; its versions drive `termsAccepted`. */
 let accountInfoResult: typeof ACCOUNT_INFO_RESULT
 /** POST /v1/wallet/deposit_address/list result. */
@@ -817,6 +821,7 @@ describe('OndoProvider — reads without a session', () => {
         apiKeyRegistered: false,
         referralSet: false,
         depositAddress: null,
+        pooledCollateral: false,
       },
     })
     expect(recorded).toHaveLength(0)
@@ -1294,6 +1299,7 @@ describe('OndoProvider — getAccount (logged in)', () => {
       referralSet: true,
       referralRebateRate: 0.1,
       depositAddress: null,
+      pooledCollateral: false,
       balance: {
         walletBalance: '1000',
         unrealizedPnl: '15.5',
@@ -1444,6 +1450,7 @@ describe('OndoProvider — getAccount (logged in)', () => {
       apiKeyRegistered: false,
       referralSet: false,
       depositAddress: null,
+      pooledCollateral: false,
       balance: {
         walletBalance: '1000',
         unrealizedPnl: '15.5',
@@ -1455,9 +1462,21 @@ describe('OndoProvider — getAccount (logged in)', () => {
     })
   })
 
+  it('exposes the decimal-text rebate of the observed referral response', async () => {
+    referralResult = { code: 'd4yzz3', commission: '0.1', rebate: '0.05' }
+    const { provider } = await loggedInProvider()
+    const account = await provider.getAccount({ address: ADDRESS })
+    expect(account.config).toMatchObject({
+      referralSet: true,
+      referralRebateRate: 0.05,
+    })
+  })
+
   it.each([
     ['a positive rate', { code: 'K04HBJ', rebate: 0.25 }, 0.25],
     ['an explicit zero rate', { code: 'K04HBJ', rebate: 0 }, 0],
+    ['a decimal-text rate', { code: 'K04HBJ', rebate: '0.25' }, 0.25],
+    ['an explicit zero decimal-text rate', { code: 'K04HBJ', rebate: '0' }, 0],
   ])('exposes %s as referralRebateRate', async (_case, referral, rate) => {
     referralResult = referral
     const { provider } = await loggedInProvider()
@@ -1471,7 +1490,9 @@ describe('OndoProvider — getAccount (logged in)', () => {
   it.each([
     ['a referral without a rate', { code: 'K04HBJ' }, true],
     ['a null rate', { code: 'K04HBJ', rebate: null }, true],
-    ['a string rate', { code: 'K04HBJ', rebate: '0.1' }, true],
+    ['an empty text rate', { code: 'K04HBJ', rebate: '' }, true],
+    ['a percent text rate', { code: 'K04HBJ', rebate: '5%' }, true],
+    ['a non-decimal text rate', { code: 'K04HBJ', rebate: 'abc' }, true],
     ['a non-finite rate', { code: 'K04HBJ', rebate: Number.NaN }, true],
     ['no referral', null, false],
   ])('omits referralRebateRate for %s', async (_case, referral, referralSet) => {
@@ -1585,6 +1606,7 @@ describe('OndoProvider — getAccount (logged in)', () => {
         apiKeyRegistered: false,
         referralSet: false,
         depositAddress: null,
+        pooledCollateral: false,
       },
     })
     await expect(store.get(ADDRESS)).resolves.toBeNull()
@@ -3329,6 +3351,7 @@ describe('OndoProvider — getAccountSummary', () => {
       apiKeyRegistered: true,
       referralSet: true,
       depositAddress: null,
+      pooledCollateral: false,
       balance,
     },
   })
@@ -3433,6 +3456,7 @@ describe('OndoProvider — projectConfig', () => {
     apiKeyRegistered: false,
     referralSet: false,
     depositAddress: null,
+    pooledCollateral: false,
   } as const
 
   it('projects CREATE_DEPOSIT_ADDRESS only when a valid address is present', () => {
@@ -3495,6 +3519,7 @@ describe('OndoProvider — projectConfig', () => {
           apiKeyRegistered: false,
           referralSet: false,
           depositAddress: null,
+          pooledCollateral: false,
         },
         [SIWE_DESCRIPTOR]
       )
@@ -3561,6 +3586,7 @@ describe('OndoProvider — projectConfig', () => {
           apiKeyRegistered: true,
           referralSet: true,
           depositAddress: null,
+          pooledCollateral: false,
         },
         [SIWE_DESCRIPTOR, REFERRAL_DESCRIPTOR]
       )
@@ -3596,6 +3622,7 @@ describe('OndoProvider — projectConfig', () => {
           abstractionMode: null,
           agents: [],
           dexStates: [],
+          pooledCollateral: false,
         },
         [SIWE_DESCRIPTOR]
       )

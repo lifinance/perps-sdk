@@ -316,6 +316,7 @@ const hyperliquidConfig: HyperliquidAccountConfig = {
       withdrawable: '950',
     },
   ],
+  pooledCollateral: false,
 }
 
 // abstractionMode: null is valid (account has never had abstraction set).
@@ -324,6 +325,7 @@ const hyperliquidConfigUnset: HyperliquidAccountConfig = {
   abstractionMode: null,
   agents: [{ address: '0xabc', validUntil: 123 }],
   dexStates: [],
+  pooledCollateral: false,
 }
 
 const lighterConfig: LighterAccountConfig = {
@@ -338,6 +340,7 @@ const lighterConfig: LighterAccountConfig = {
   totalAssetValue: '500',
   collateralSpotBalance: '0',
   accountTradingMode: 0,
+  pooledCollateral: false,
   assetCollateral: [],
   readOnlyTokenApproved: false,
   referralPresent: false,
@@ -356,6 +359,7 @@ const lighterConfigRoApproved: LighterAccountConfig = {
   totalAssetValue: '500',
   collateralSpotBalance: '0',
   accountTradingMode: 0,
+  pooledCollateral: false,
   assetCollateral: [],
   readOnlyTokenApproved: true,
   readOnlyTokenExpiry: 1_999_999_999,

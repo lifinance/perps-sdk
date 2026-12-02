@@ -21,6 +21,10 @@ export const coinAsset = (coin: string): Asset =>
     logoURI: `https://app.hyperliquid.xyz/coins/${coin}.svg`,
   })
 
+/** Wire `dex` name of a perps category. The main perps category is the empty name. */
+export const resolvePerpsDexName = (categoryId: string): string =>
+  categoryId === MAIN_MARKET_ID ? MAIN_DEX_NAME : categoryId
+
 /**
  * Wire `dex` name of the `frontendOpenOrders` read that lists a market's
  * orders. The main perps dex read also lists spot orders.
@@ -47,7 +51,7 @@ export const perpsDexNames = (markets: readonly Market[]): string[] => {
     if (isSpotCategory(m.categoryId)) {
       continue
     }
-    const name = resolveOpenOrdersDexName(m)
+    const name = resolvePerpsDexName(m.categoryId)
     hasLiveMarket.set(
       name,
       (hasLiveMarket.get(name) ?? false) || m.isDelisted !== true

@@ -4,6 +4,7 @@ import {
   coinAsset,
   perpsDexNames,
   resolveOpenOrdersDexName,
+  resolvePerpsDexName,
 } from './marketDisplay.js'
 
 describe('coinAsset', () => {
@@ -51,6 +52,16 @@ describe('resolveOpenOrdersDexName', () => {
     ['xyz', 'xyz'],
   ])('reads the orders of category %s from dex %j', (categoryId, dex) => {
     expect(resolveOpenOrdersDexName({ categoryId })).toBe(dex)
+  })
+})
+
+describe('resolvePerpsDexName', () => {
+  it('maps the main perps category to the empty dex name', () => {
+    expect(resolvePerpsDexName('hyperliquid')).toBe('')
+  })
+
+  it('keeps a HIP-3 dex category as the dex name', () => {
+    expect(resolvePerpsDexName('xyz')).toBe('xyz')
   })
 })
 

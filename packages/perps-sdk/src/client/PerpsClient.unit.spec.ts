@@ -732,6 +732,7 @@ describe('PerpsClient', () => {
           abstractionMode: status,
           agents: [],
           dexStates: [],
+          pooledCollateral: false,
         },
       }
       stubGetAccount.mockResolvedValue(account)
@@ -3997,6 +3998,7 @@ describe('PerpsClient', () => {
               abstractionMode: satisfied ? 'unifiedAccount' : null,
               agents: [],
               dexStates: [],
+              pooledCollateral: satisfied,
             },
           } satisfies AccountResponse)
         }),

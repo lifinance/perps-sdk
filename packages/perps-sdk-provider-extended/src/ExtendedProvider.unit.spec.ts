@@ -155,6 +155,7 @@ describe('extendedProvider', () => {
         provider: 'extended',
         apiKeyRegistered: true,
         accountCreated: true,
+        pooledCollateral: false,
         balance: {
           balance: '0.065740',
           equity: '0.065740',
@@ -185,6 +186,7 @@ describe('extendedProvider', () => {
         provider: 'extended',
         apiKeyRegistered: true,
         accountCreated: true,
+        pooledCollateral: false,
       })
     })
 
@@ -199,6 +201,7 @@ describe('extendedProvider', () => {
         provider: 'extended',
         apiKeyRegistered: false,
         accountCreated: false,
+        pooledCollateral: false,
       })
     })
 
@@ -218,6 +221,7 @@ describe('extendedProvider', () => {
         provider: 'extended',
         apiKeyRegistered: false,
         accountCreated: true,
+        pooledCollateral: false,
       })
     })
 
@@ -489,7 +493,12 @@ describe('extendedProvider', () => {
 
     const project = (apiKeyRegistered: boolean, accountCreated: boolean) =>
       provider.projectConfig(
-        { provider: 'extended', apiKeyRegistered, accountCreated },
+        {
+          provider: 'extended',
+          apiKeyRegistered,
+          accountCreated,
+          pooledCollateral: false,
+        },
         [
           step(ActionType.CREATE_ACCOUNT, SigningMethod.STARK),
           step(ActionType.REGISTER_API_KEY, SigningMethod.SESSION),
