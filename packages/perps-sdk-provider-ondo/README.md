@@ -255,14 +255,15 @@ example reads `getAvailableToTrade` with the session from onboarding.
 `getAccount` reads `/v1/account/referral` with the session token.
 `config.referralSet` is `true` when a referral code applies to the account.
 `config.referralRebateRate` is the current fraction of eligible trading fees
-that Ondo credits back to the user. For example, `0.1` is 10%. The provider
-copies the venue `rebate` value unchanged, so an explicit `0` stays `0`.
+that Ondo credits back to the user. For example, `0.1` is 10%. Ondo sends the
+rate as decimal text, for example `"0.05"`, and the provider reads it as a
+number. A numeric `rebate` stays unchanged. An explicit `"0"` or `0` gives `0`.
 
 The field is absent in these cases:
 
 - No session is stored, or Ondo rejects the session.
 - No referral applies to the account.
-- Ondo omits `rebate` from the referral, or `rebate` is not a finite number.
+- Ondo omits `rebate` from the referral, or `rebate` is not a valid decimal.
 
 The rate is not the builder fee. It is also not the amount that Ondo credited
 on a past fill. Fills give that amount as `fee.rebate`.
