@@ -1,5 +1,33 @@
 # @lifi/perps-sdk-provider-hyperliquid
 
+## 41.0.0
+
+### Minor Changes
+
+- [#824](https://github.com/lifinance/perps-sdk/pull/824) [`79286d9`](https://github.com/lifinance/perps-sdk/commit/79286d9f84f5af1a699c58e29e3c63175956bf60) Thanks [@aaronmboyd](https://github.com/aaronmboyd)! - Each `AccountConfig` arm has a required `pooledCollateral: boolean`. The value is `true` when the account holds spot and perps collateral in one balance.
+
+  - Hyperliquid sets `true` for the `unifiedAccount` and `portfolioMargin` abstraction modes, and `false` for all other modes.
+  - Lighter and Lighter RH set `true` for the unified trading mode (`accountTradingMode` `1`), and `false` for all other modes.
+  - Ondo and Extended always set `false`.
+
+  Action: code that builds a `HyperliquidAccountConfig`, `LighterAccountConfig`, `OndoAccountConfig`, or `ExtendedAccountConfig` must set `pooledCollateral`.
+
+### Patch Changes
+
+- [#816](https://github.com/lifinance/perps-sdk/pull/816) [`f14d934`](https://github.com/lifinance/perps-sdk/commit/f14d9349001d43504be801307662a47a44cd443b) Thanks [@aaronmboyd](https://github.com/aaronmboyd)! - Hyperliquid `getOrders` returns regular, trigger, and TWAP orders newest `createdAt` first. It applies `limit` and `cursor`, and `pagination.hasMore` and `pagination.cursor` give the next page. Thus, a new TWAP is the first row of the order history, not the last row.
+
+- [#820](https://github.com/lifinance/perps-sdk/pull/820) [`155402b`](https://github.com/lifinance/perps-sdk/commit/155402ba719dded18a2ff03d0637f059014b85d8) Thanks [@aaronmboyd](https://github.com/aaronmboyd)! - Add `Provider.rules`, a `ProviderRuleSet` that holds the static venue rules from `/providers`. `Provider` no longer has `minDepositUsd`, `minOrderValueUsd`, `minReduceOrderValueUsd`, `minWithdrawalUsd`, `depositFeeUsd`, `withdrawalFeeUsd`, `leveragePrecision`, or `funding`. Read the transfer values from `rules.transfers`, the leverage precision from `rules.margin.leveragePrecision`, and the funding cadence from `rules.funding`. `Market` now holds `minOrderValueUsd` and `minReduceOrderValueUsd` for perps and spot markets, and `rules.orders.minOrderValueScope` names the orders that the minimum applies to. Hyperliquid `getWithdrawableBalances` reads the withdrawal fee from `rules.transfers.withdrawalFeeUsd`.
+
+- [#821](https://github.com/lifinance/perps-sdk/pull/821) [`e1bce5a`](https://github.com/lifinance/perps-sdk/commit/e1bce5a2a97ffe7a0cad9468068dbb4866430b1c) Thanks [@aaronmboyd](https://github.com/aaronmboyd)! - The `orderUpdates` stream gives a TP/SL leg of a resting limit order the PENDING status and its `parentOrderId`, as `getOrders` does.
+
+- [#822](https://github.com/lifinance/perps-sdk/pull/822) [`eaf7918`](https://github.com/lifinance/perps-sdk/commit/eaf7918a4393fb9119b2fa1636bd1a4fb0ccee7b) Thanks [@aaronmboyd](https://github.com/aaronmboyd)! - A filled Hyperliquid reduce-only order reports `filledSize` as `origSz` minus `sz` again. An open or cancelled reduce-only order with `sz` below `origSz` still reports `filledSize: null`.
+
+- [#826](https://github.com/lifinance/perps-sdk/pull/826) [`d0b38e2`](https://github.com/lifinance/perps-sdk/commit/d0b38e21ed8637340ea903aa57d0d13770c174c7) Thanks [@aaronmboyd](https://github.com/aaronmboyd)! - Map a perps category to its wire dex name in one helper. Behavior does not change.
+
+- Updated dependencies [[`02f114e`](https://github.com/lifinance/perps-sdk/commit/02f114ef3ed4825afffb6331575edb284a0a8807), [`a39bf23`](https://github.com/lifinance/perps-sdk/commit/a39bf23b9d1a9ce7fbef237888cedf5a3e9b80a5), [`7e268dd`](https://github.com/lifinance/perps-sdk/commit/7e268dd1d89572896fbc7b7a9dcb521016c4c18a), [`c20bbc9`](https://github.com/lifinance/perps-sdk/commit/c20bbc9a4638b0d3fcf0b79ca0c7a25d12e4dce7), [`155402b`](https://github.com/lifinance/perps-sdk/commit/155402ba719dded18a2ff03d0637f059014b85d8), [`79286d9`](https://github.com/lifinance/perps-sdk/commit/79286d9f84f5af1a699c58e29e3c63175956bf60)]:
+  - @lifi/perps-sdk@38.0.0
+  - @lifi/perps-types@32.0.0
+
 ## 40.0.1
 
 ### Patch Changes
