@@ -37,6 +37,37 @@ describe('getProviders', () => {
     ])
   })
 
+  it('returns the rules of each provider unchanged', async () => {
+    const served: ProvidersResponse = {
+      providers: [
+        mockProviders.providers[1],
+        {
+          ...mockProviders.providers[0],
+          key: 'announced',
+          active: false,
+          rules: null,
+        },
+      ],
+    }
+    server.use(
+      http.get(`${DEFAULT_API_URL}/providers`, () => HttpResponse.json(served))
+    )
+
+    const { providers } = await getProviders(client)
+
+    expect(providers.map((provider) => provider.rules)).toStrictEqual([
+      mockProviders.providers[1].rules,
+      null,
+    ])
+    expect(providers[0].rules?.transfers.withdrawableAssetIds).toBeNull()
+    expect(providers[0].rules?.orders.trigger.marketSlippagePct).toEqual({
+      min: '1',
+      max: '10',
+      step: '0.01',
+      default: '1',
+    })
+  })
+
   describe('collateralLedgerDecimals', () => {
     const usdc = {
       providerId: 'hyperliquid',

@@ -176,8 +176,8 @@ no cache. The HTTP cache follows the backend `Cache-Control` header.
 
 `annualizeFundingRate(rate, ratePeriodSeconds)` gives the simple APR of a
 rate as a signed fraction: `rate × (365 × 24 × 60 × 60 ÷ ratePeriodSeconds)`.
-It does not compound. Use `Provider.funding.ratePeriodSeconds` for the live
-rate and for the settled rates, because they have the same unit.
+It does not compound. Use `Provider.rules.funding.ratePeriodSeconds` for the
+live rate and for the settled rates, because they have the same unit.
 
 The [`hyperliquid/01-market-data.ts`](https://github.com/lifinance/perps-sdk/tree/main/examples/hyperliquid/01-market-data.ts)
 example reads the funding history of one market.
@@ -307,9 +307,9 @@ joins each row onto the registry `Asset` and drops a row below the per-asset
 venue minimum. A row carries `withdrawalFee`, in the asset's own units, when a
 fee source is known for that asset:
 
-- Hyperliquid: the backend `/providers` `withdrawalFeeUsd`, on USDC rows only.
-  This read also calls the backend. A missing descriptor value leaves the key
-  absent. `isFeeDeducted` is `true`.
+- Hyperliquid: the backend `/providers` `rules.transfers.withdrawalFeeUsd`, on
+  USDC rows only. This read also calls the backend. A `null` fee rule, or
+  `null` rules, leaves the key absent. `isFeeDeducted` is `true`.
 - Ondo: the account's `/v1/account` `withdrawalFeeUSD`, on the collateral row.
   The USD fee counts 1:1 as collateral units, because Ondo collateral is USDC.
   `isFeeDeducted` is `false`.

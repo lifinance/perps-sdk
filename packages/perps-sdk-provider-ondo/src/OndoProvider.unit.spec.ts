@@ -53,6 +53,7 @@ import {
   type Mock,
   vi,
 } from 'vitest'
+import { ONDO_RULES } from '../test/fixtures.js'
 import { hmacSignRequest } from './auth/hmac.js'
 import { OndoApiKeyStore } from './auth/OndoApiKeyStore.js'
 import { OndoTokenStore } from './auth/OndoTokenStore.js'
@@ -108,6 +109,7 @@ const ACCOUNT_PROVIDER_METADATA: Provider = {
   actions: [],
   supportedIntervals: [],
   fundingHistoryRanges: [],
+  rules: ONDO_RULES,
   categories: [{ id: 'ondo', quoteAsset: ONDO_COLLATERAL_ASSET }],
 }
 
@@ -4023,6 +4025,7 @@ describe('OndoProvider — SIWE login stays client-side', () => {
     categories: [{ id: 'ondo', quoteAsset: ONDO_COLLATERAL_ASSET }],
     supportedIntervals: [],
     fundingHistoryRanges: [],
+    rules: ONDO_RULES,
   }
 
   // Serves the LI.FI backend hops inline so `/executeAction` is observable,
