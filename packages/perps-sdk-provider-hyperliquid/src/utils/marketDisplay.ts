@@ -21,6 +21,10 @@ export const coinAsset = (coin: string): Asset =>
     logoURI: `https://app.hyperliquid.xyz/coins/${coin}.svg`,
   })
 
+/** Wire `dex` name of a perps category. The main perps category is the empty name. */
+export const resolvePerpsDexName = (categoryId: string): string =>
+  categoryId === MAIN_MARKET_ID ? MAIN_DEX_NAME : categoryId
+
 /**
  * Distinct wire `dex` names to fan `clearinghouseState` / `frontendOpenOrders`
  * reads across, derived from the backend market list. Spot is excluded (it has
@@ -36,7 +40,7 @@ export const perpsDexNames = (markets: readonly Market[]): string[] => {
     if (isSpotCategory(m.categoryId)) {
       continue
     }
-    const name = m.categoryId === MAIN_MARKET_ID ? MAIN_DEX_NAME : m.categoryId
+    const name = resolvePerpsDexName(m.categoryId)
     hasLiveMarket.set(
       name,
       (hasLiveMarket.get(name) ?? false) || m.isDelisted !== true
