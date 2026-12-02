@@ -1173,14 +1173,7 @@ describe('Provider.chainId', () => {
   })
 })
 
-describe('ProviderRuleSet transfer USD values', () => {
-  const usdFields = [
-    'minDepositUsd',
-    'depositFeeUsd',
-    'minWithdrawalUsd',
-    'withdrawalFeeUsd',
-  ] as const
-
+describe('ProviderRuleSet decimal values', () => {
   const ruleSets: ReadonlyArray<readonly [string, ProviderRuleSet]> = [
     ['hyperliquid', hyperliquidRules],
     ['lighter', lighterRules],
@@ -1188,19 +1181,42 @@ describe('ProviderRuleSet transfer USD values', () => {
   ]
 
   it.each(
-    ruleSets.flatMap(([key, rules]) =>
-      usdFields.map(
-        (field) =>
-          [key, field, rules.transfers[field]] as [string, string, unknown]
-      )
-    )
-  )('%s.%s is null or a decimal string', (_key, _field, value) => {
+    ruleSets.flatMap(([key, { orders, fees, transfers }]) => {
+      const values: ReadonlyArray<readonly [string, unknown]> = [
+        ['transfers.minDepositUsd', transfers.minDepositUsd],
+        ['transfers.depositFeeUsd', transfers.depositFeeUsd],
+        ['transfers.minWithdrawalUsd', transfers.minWithdrawalUsd],
+        ['transfers.withdrawalFeeUsd', transfers.withdrawalFeeUsd],
+        ...Object.entries(fees.builderFeeRate).map(
+          ([tradeType, rate]) =>
+            [`fees.builderFeeRate.${tradeType}`, rate] as const
+        ),
+        ['fees.schedule.baseMaker', fees.schedule.baseMaker],
+        ...fees.schedule.tiers.flatMap((tier) =>
+          Object.entries(tier.taker).map(
+            ([tradeType, rate]) =>
+              [
+                `fees.schedule.tiers.${tier.id}.taker.${tradeType}`,
+                rate,
+              ] as const
+          )
+        ),
+        ...Object.entries(orders.trigger.marketSlippagePct ?? {}).map(
+          ([bound, value]) =>
+            [`orders.trigger.marketSlippagePct.${bound}`, value] as const
+        ),
+      ]
+      return values.map(([path, value]) => [key, path, value])
+    })
+  )('%s %s is null or a decimal string', (_key, _path, value) => {
     expect(
       value === null ||
         (typeof value === 'string' && DECIMAL_PATTERN.test(value))
     ).toBe(true)
   })
+})
 
+describe('ProviderRuleSet transfers', () => {
   it('carries the withdrawable assets, or null for every balance asset', () => {
     expect(hyperliquidRules.transfers.withdrawableAssetIds).toEqual(['0'])
     expect(lighterRules.transfers.withdrawableAssetIds).toBeNull()
