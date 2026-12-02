@@ -1,7 +1,6 @@
 import { setTimeout as sleep } from 'node:timers/promises'
 import { createPerpsClient, PerpsWsClient } from '@lifi/perps-sdk'
 import {
-  LIGHTER_RH_REST_URL,
   lighterRhProvider,
   lighterWsProvider,
 } from '@lifi/perps-sdk-provider-lighter'
@@ -18,10 +17,7 @@ const client = createPerpsClient({
   providers: [lighterRhProvider()],
 })
 const ws = new PerpsWsClient(client, {
-  wsProviders: {
-    // Use the Lighter RH endpoint to match the provider in the client.
-    'lighter-rh': lighterWsProvider({ restUrl: LIGHTER_RH_REST_URL }),
-  },
+  wsProviders: { 'lighter-rh': lighterWsProvider() },
 })
 
 try {
