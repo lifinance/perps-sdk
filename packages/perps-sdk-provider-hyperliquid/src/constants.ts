@@ -47,6 +47,12 @@ export const MAX_HISTORY_LIMIT = 200
  * @internal
  */
 export const FILL_ROWS_CAP = 2000
+/**
+ * Row cap of `userFunding` and `userNonFundingLedgerUpdates`. A response of
+ * this size can be truncated, so the time window is saturated.
+ * @internal
+ */
+export const TIME_RANGE_ROWS_CAP = 500
 
 /**
  * Main perps DEX uses an empty sub-dex name on the wire; surfaced as

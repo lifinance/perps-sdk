@@ -13,7 +13,11 @@ import type {
 } from '@lifi/perps-types'
 import { ActivityType, PerpsErrorCode } from '@lifi/perps-types'
 import type { Address } from 'viem'
-import { FILL_ROWS_CAP, PROVIDER_KEY } from '../constants.js'
+import {
+  FILL_ROWS_CAP,
+  PROVIDER_KEY,
+  TIME_RANGE_ROWS_CAP,
+} from '../constants.js'
 import type { HyperliquidContext } from '../context.js'
 import type { HlUserFills, HlUserFunding } from '../types/index.js'
 import {
@@ -180,7 +184,7 @@ const fetchActivityData = async (
       : Promise.resolve([] as HlUserFunding),
     liquidationHistory,
   ])
-  if (ledgerWindow.saturated || fundingUpdates.length >= 500) {
+  if (ledgerWindow.saturated || fundingUpdates.length >= TIME_RANGE_ROWS_CAP) {
     return { items: [], saturated: true }
   }
 
