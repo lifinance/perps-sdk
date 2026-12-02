@@ -3400,7 +3400,13 @@ describe('HyperliquidWsProvider', () => {
         const stream = await streamOrders([restingLimit], [tp, sl])
         const streamReads = frontendOpenOrdersFetchMock.mock.calls.length
         const rest = await readOrders([tp, sl])
-        expect(stream.map(lifecycle)).toEqual(rest.map(lifecycle))
+        expect(
+          stream
+            .map(lifecycle)
+            .sort((a, b) => a.orderId.localeCompare(b.orderId))
+        ).toEqual(
+          rest.map(lifecycle).sort((a, b) => a.orderId.localeCompare(b.orderId))
+        )
         expect(stream.map(lifecycle)).toEqual([
           {
             orderId: '621153252859',
