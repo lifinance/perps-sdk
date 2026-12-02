@@ -289,6 +289,24 @@ describe('mapOrder', () => {
     expect(mapOrder(raw({ sz: '2.0' }), MARKET)?.status).toBe(OrderStatus.OPEN)
   })
   it.each([
+    ['open', OrderStatus.PENDING],
+    ['canceled', OrderStatus.CANCELLED],
+    ['triggered', OrderStatus.TRIGGERED],
+  ])('maps a %s attached order detail to %s', (status, expected) => {
+    const order: HlOrderDetail = {
+      ...detail(status),
+      order: raw({
+        orderType: 'Take Profit Market',
+        isTrigger: true,
+        sz: '2.0',
+      }),
+    }
+    expect(mapOrder(order, MARKET, '12')).toMatchObject({
+      parentOrderId: '12',
+      status: expected,
+    })
+  })
+  it.each([
     ['open', OrderStatus.PARTIALLY_FILLED],
     ['filled', OrderStatus.FILLED],
     ['triggered', OrderStatus.TRIGGERED],

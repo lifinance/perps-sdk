@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 import {
   coinAsset,
   perpsDexNames,
+  resolveOpenOrdersDexName,
   resolvePerpsDexName,
 } from './marketDisplay.js'
 
@@ -41,6 +42,16 @@ describe('coinAsset', () => {
     expect(coinAsset('USDC').logoURI).toBe(
       'https://app.hyperliquid.xyz/coins/USDC.svg'
     )
+  })
+})
+
+describe('resolveOpenOrdersDexName', () => {
+  it.each([
+    ['hyperliquid', ''],
+    ['spot', ''],
+    ['xyz', 'xyz'],
+  ])('reads the orders of category %s from dex %j', (categoryId, dex) => {
+    expect(resolveOpenOrdersDexName({ categoryId })).toBe(dex)
   })
 })
 
