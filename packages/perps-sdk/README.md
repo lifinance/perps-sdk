@@ -34,7 +34,10 @@ the first `planDeposit()` call. Install it to plan a deposit. Other features do
 not need it. `@lifi/sdk-provider-ethereum` (`^4.2.12`) is a second optional
 peer dependency. The deposit runner executes LI.FI routes through it, and loads
 it on the first `executeDeposit()` or `resumeDeposit()` call. Install both to
-run a deposit.
+run a deposit. `@lifi/sdk-provider-ethereum` depends on one exact `@lifi/sdk`
+version, for example `4.2.12` on `4.12.1` and `4.3.2` on `4.14.0`. Install
+that same `@lifi/sdk` version, so that one copy of `@lifi/sdk` holds the
+route execution state that `executeDeposit()` and `resumeDeposit()` read.
 
 | Package | Install for |
 | --- | --- |
@@ -460,7 +463,15 @@ An aborted `signal` stops the polling and keeps the saved state. The call
 rejects with the abort reason. An error after a step broadcast a transaction
 also keeps the saved state and rejects, so the consumer can resume. An error
 before any broadcast of the current step, for example a rejected signature,
-resolves with a `failed` state and removes the record.
+resolves with a `failed` state and removes the record. A failed storage write
+logs a warning and does not stop the run.
+
+Each step checks that the user wallet holds `plan.address` before it
+broadcasts. One `PerpsClient` runs one deposit per provider and address at a
+time: a second `executeDeposit()` or `resumeDeposit()` for the same pair
+rejects with `SDKError` while the first runs. Read `getPendingDeposit()`
+before `executeDeposit()`, because a new run replaces the saved record of the
+same pair.
 
 ```ts
 const pending = await client.getPendingDeposit({ provider: 'lighter', address })

@@ -19,6 +19,7 @@ import {
   type Address,
   erc20Abi,
   type Hex,
+  isAddressEqual,
   TransactionReceiptNotFoundError,
 } from 'viem'
 import { getChainId, getTransactionReceipt, writeContract } from 'viem/actions'
@@ -218,14 +219,21 @@ class DepositRun {
     return this.state
   }
 
+  /**
+   * A failed storage write is logged and does not stop the run: the run
+   * continues in memory, and the next write tries again.
+   */
   private update(patch: Partial<DepositRunState>): void {
     this.state = { ...this.state, ...patch }
     const { state } = this
     const terminal = state.phase === 'credited' || state.phase === 'failed'
     this.writes = this.writes.then(() =>
-      terminal
+      (terminal
         ? this.context.storage.remove(this.key)
         : this.context.storage.set(this.key, JSON.stringify(state))
+      ).catch((error: unknown) => {
+        console.warn('[perps-sdk] Saving the deposit run failed.', error)
+      })
     )
     this.options.onUpdate?.(state)
   }
@@ -248,7 +256,16 @@ class DepositRun {
     })
   }
 
-  private runStep(index: number): Promise<StepOutcome> {
+  /** @throws {PerpsError} `SDKError` when the wallet holds another account than the plan funds. */
+  private async runStep(index: number): Promise<StepOutcome> {
+    const { address } = this.context.userWallet().account
+    if (!isAddressEqual(address, this.state.plan.address)) {
+      throw new PerpsError(
+        PerpsErrorCode.SDKError,
+        `Wallet account ${address} is not the plan address ${this.state.plan.address}. ` +
+          'Connect that account before the deposit.'
+      )
+    }
     const step = this.state.plan.steps[index]
     switch (step.kind) {
       case 'refuel':
@@ -342,8 +359,9 @@ class DepositRun {
   }
 
   /**
-   * A leg that was submitted before a resume is awaited first. The venue
-   * action then stages only the legs that are still missing.
+   * A saved leg is awaited or taken as confirmed before a resume runs the
+   * venue action again, which stages only the legs that are still missing.
+   * A confirmed final leg completes the step without the venue action.
    */
   private async runVenueDeposit(
     index: number,
@@ -352,31 +370,29 @@ class DepositRun {
     const { signal } = this.options
     const { provider, address } = this.state.plan
     const legs = [...(this.state.steps[index].legs ?? [])]
-    const inFlight = legs.at(-1)
-    if (inFlight?.status === 'submitted') {
-      const wallet = await resolveChainWallet(this.context, inFlight.chainId)
-      const receipt = await waitForReceipt(
-        wallet,
-        inFlight.txHash as Hex,
-        signal
-      )
-      if (receipt.status === 'reverted') {
-        this.failStep(
-          index,
-          `The ${inFlight.functionName} transaction ${inFlight.txHash} reverted.`
+    const saved = legs.at(-1)
+    if (saved !== undefined) {
+      if (saved.status === 'submitted') {
+        const wallet = await resolveChainWallet(this.context, saved.chainId)
+        const receipt = await waitForReceipt(
+          wallet,
+          saved.txHash as Hex,
+          signal
         )
-        return 'failed'
+        if (receipt.status === 'reverted') {
+          this.failStep(
+            index,
+            `The ${saved.functionName} transaction ${saved.txHash} reverted.`
+          )
+          return 'failed'
+        }
+        legs[legs.length - 1] = { ...saved, status: 'confirmed' }
+        this.updateStep(index, { legs: [...legs] })
       }
-      legs[legs.length - 1] = { ...inFlight, status: 'confirmed' }
-      if (inFlight.index === inFlight.total - 1) {
-        this.updateStep(index, {
-          status: 'sent',
-          txHash: inFlight.txHash,
-          legs: [...legs],
-        })
+      if (saved.index === saved.total - 1) {
+        this.updateStep(index, { status: 'sent', txHash: saved.txHash })
         return 'sent'
       }
-      this.updateStep(index, { legs: [...legs] })
     }
     this.updateStep(index, { status: 'sending' })
     const { results } = await this.context.client.execute({

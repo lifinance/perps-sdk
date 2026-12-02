@@ -76,7 +76,8 @@ export function isDepositRunState(value: unknown): value is DepositRunState {
 
 /**
  * The saved run of `provider` and `address` that is not `credited` or
- * `failed`, or `undefined`. A corrupt, terminal, or expired record is removed.
+ * `failed`, or `undefined`. A corrupt, terminal, or expired record, and a
+ * record whose plan names another provider or address, is removed.
  */
 export async function readPendingDeposit(
   storage: StorageAdapter,
@@ -91,7 +92,8 @@ export async function readPendingDeposit(
   if (
     state.phase === 'credited' ||
     state.phase === 'failed' ||
-    Date.now() - state.startedAt > DEPOSIT_RUN_MAX_AGE_MS
+    Date.now() - state.startedAt > DEPOSIT_RUN_MAX_AGE_MS ||
+    buildDepositRunStorageKey(state.plan.provider, state.plan.address) !== key
   ) {
     await storage.remove(key)
     return undefined

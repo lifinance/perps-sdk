@@ -20,7 +20,12 @@ import type {
   RouteExtended,
   SDKClient,
 } from '@lifi/sdk'
-import { executeRoute, resumeRoute, stopRouteExecution } from '@lifi/sdk'
+import {
+  createClient,
+  executeRoute,
+  resumeRoute,
+  stopRouteExecution,
+} from '@lifi/sdk'
 import { isEthereumProvider } from '@lifi/sdk-provider-ethereum'
 import { HttpResponse, http } from 'msw'
 import {
@@ -39,7 +44,10 @@ import type { StorageAdapter } from '../storage/types.js'
 import type { PerpsClientSigner } from '../types/config.js'
 import type { DepositPlanReady, DepositStep } from '../types/deposit.js'
 import type { DepositRunState } from '../types/depositRun.js'
-import type { SignActionsContext } from '../types/provider.js'
+import type {
+  SignActionProgress,
+  SignActionsContext,
+} from '../types/provider.js'
 import {
   ETHEREUM_USDC,
   HYPERLIQUID_USDC,
@@ -50,12 +58,16 @@ import { buildDepositRunStorageKey } from './depositRunRecord.js'
 import { PerpsClient } from './PerpsClient.js'
 import { DEPOSIT_POLL_INTERVAL_MS } from './runDeposit.js'
 
-vi.mock('@lifi/sdk', async (importOriginal) => ({
-  ...(await importOriginal<typeof LifiSdk>()),
-  executeRoute: vi.fn(),
-  resumeRoute: vi.fn(),
-  stopRouteExecution: vi.fn(),
-}))
+vi.mock('@lifi/sdk', async (importOriginal) => {
+  const original = await importOriginal<typeof LifiSdk>()
+  return {
+    ...original,
+    createClient: vi.fn(original.createClient),
+    executeRoute: vi.fn(),
+    resumeRoute: vi.fn(),
+    stopRouteExecution: vi.fn(),
+  }
+})
 
 const address: Address = '0x1234567890123456789012345678901234567890'
 const ondoDepositAddress: Address = '0x00000000000000000000000000000000000000aa'
@@ -179,13 +191,22 @@ interface Wallet {
   sent: { to?: string; data?: string }[]
   /** The receipt status of a hash, or absent while the receipt is not mined. */
   receipts: Map<string, '0x0' | '0x1'>
+  /** The number of `eth_getTransactionReceipt` reads so far. */
+  receiptReads: () => number
 }
 
-/** A JSON-RPC wallet on `chainId` whose transport answers from memory. */
-function createWallet(chainId: number): Wallet {
+/**
+ * A JSON-RPC wallet on `chainId` whose transport answers from memory. With
+ * `sendError`, `eth_sendTransaction` rejects with it instead of a broadcast.
+ */
+function createWallet(
+  chainId: number,
+  options: { account?: Address; sendError?: Error } = {}
+): Wallet {
   const sent: Wallet['sent'] = []
   const receipts: Wallet['receipts'] = new Map()
   let nextHash = 1
+  let receiptReads = 0
   const request = async ({
     method,
     params,
@@ -197,9 +218,13 @@ function createWallet(chainId: number): Wallet {
       case 'eth_chainId':
         return `0x${chainId.toString(16)}`
       case 'eth_sendTransaction':
+        if (options.sendError !== undefined) {
+          throw options.sendError
+        }
         sent.push(params?.[0] as Wallet['sent'][number])
         return hash(nextHash++)
       case 'eth_getTransactionReceipt': {
+        receiptReads++
         const txHash = params?.[0] as string
         const status = receipts.get(txHash)
         return status === undefined
@@ -211,11 +236,11 @@ function createWallet(chainId: number): Wallet {
     }
   }
   const wallet = createWalletClient({
-    account: address,
+    account: options.account ?? address,
     chain: chainId === mainnet.id ? mainnet : arbitrum,
     transport: custom({ request }),
   })
-  return { wallet, sent, receipts }
+  return { wallet, sent, receipts, receiptReads: () => receiptReads }
 }
 
 interface Venue {
@@ -232,6 +257,7 @@ function createVenue(
   options: {
     wallet?: PerpsClientSigner
     switchChain?: (chainId: number) => Promise<PerpsClientSigner | undefined>
+    storage?: StorageAdapter
     accountExists?: boolean
     depositStatus?: DepositStatus
   } = {}
@@ -246,7 +272,7 @@ function createVenue(
   // `bindProvider` spreads the plugin into the runtime provider, so the spy
   // has to be installed before the client is constructed.
   const signActions = vi.spyOn(plugin, 'signActions')
-  const storage = createMemoryStorage()
+  const storage = options.storage ?? createMemoryStorage()
   const client = new PerpsClient({
     integrator: 'test-app',
     apiKey: 'test-key',
@@ -564,6 +590,41 @@ describe('PerpsClient.executeDeposit', () => {
         ['credited', true],
       ])
     })
+
+    it('fails when LI.FI stops the route before a broadcast', async () => {
+      const venue = createVenue()
+      vi.mocked(executeRoute).mockImplementation(async (_lifi, r) =>
+        executedRoute(r, { status: 'PENDING' })
+      )
+
+      const state = await venue.client.executeDeposit(lifiPlan)
+
+      expect(state).toMatchObject({
+        phase: 'failed',
+        error: 'LI.FI stopped the route before it was done.',
+        steps: [{ status: 'failed' }],
+      })
+      await expect(venue.storage.get(STORAGE_KEY)).resolves.toBeNull()
+    })
+
+    it('keeps the saved state when LI.FI stops the route after a broadcast', async () => {
+      const venue = createVenue()
+      vi.mocked(executeRoute).mockImplementation(async (_lifi, r, options) => {
+        const pending = executedRoute(r, { status: 'PENDING', txHash: hash(1) })
+        options?.updateRouteHook?.(pending)
+        return pending
+      })
+
+      await expect(venue.client.executeDeposit(lifiPlan)).rejects.toThrow(
+        'LI.FI stopped the route before it was done.'
+      )
+
+      const saved = await venue.storage.get(STORAGE_KEY)
+      expect(JSON.parse(saved ?? 'null')).toMatchObject({
+        phase: 'sending',
+        steps: [{ status: 'sending', txHash: hash(1) }],
+      })
+    })
   })
 
   describe('rawTransfer step', () => {
@@ -688,6 +749,38 @@ describe('PerpsClient.executeDeposit', () => {
 
       expect(state.phase).toBe('credited')
       expect(ethereumWallet.sent).toHaveLength(1)
+    })
+
+    it('fails before a broadcast when the wallet rejects the transfer', async () => {
+      const wallet = createWallet(mainnet.id, {
+        sendError: new Error('User rejected the request.'),
+      })
+      const venue = createVenue({ wallet: wallet.wallet })
+
+      const state = await venue.client.executeDeposit(transferPlan)
+
+      expect(state).toMatchObject({
+        phase: 'failed',
+        error: expect.stringContaining('User rejected the request.'),
+        steps: [{ status: 'failed' }],
+      })
+      expect(wallet.sent).toEqual([])
+      await expect(venue.storage.get(STORAGE_KEY)).resolves.toBeNull()
+    })
+
+    it('refuses to broadcast from another account than the plan address', async () => {
+      const wallet = createWallet(mainnet.id, { account: ondoDepositAddress })
+      const venue = createVenue({ wallet: wallet.wallet })
+
+      const state = await venue.client.executeDeposit(transferPlan)
+
+      expect(state).toMatchObject({
+        phase: 'failed',
+        error:
+          `Wallet account ${ondoDepositAddress} is not the plan address ${address}. ` +
+          'Connect that account before the deposit.',
+      })
+      expect(wallet.sent).toEqual([])
     })
   })
 
@@ -820,6 +913,40 @@ describe('PerpsClient.executeDeposit', () => {
         'credited',
       ])
     })
+
+    it('fails when the venue stages no step', async () => {
+      mockVenueDeposit()
+      const venue = createVenue()
+      venue.signActions.mockResolvedValue({ signed: [], executed: [] })
+
+      const state = await venue.client.executeDeposit(pipelinePlan)
+
+      expect(state).toMatchObject({
+        phase: 'failed',
+        error: 'The venue deposit staged no step.',
+        steps: [{ status: 'failed' }],
+      })
+      await expect(venue.storage.get(STORAGE_KEY)).resolves.toBeNull()
+    })
+
+    it('fails when the venue reports no transaction hash', async () => {
+      mockVenueDeposit()
+      const venue = createVenue()
+      venue.signActions.mockResolvedValue({
+        signed: [],
+        executed: [
+          { action: ActionType.DEPOSIT, status: UserActionStatus.Accepted },
+        ],
+      })
+
+      const state = await venue.client.executeDeposit(pipelinePlan)
+
+      expect(state).toMatchObject({
+        phase: 'failed',
+        error: "Provider 'venue' reported no transaction hash for the deposit.",
+      })
+      expect(venue.getDepositStatus).not.toHaveBeenCalled()
+    })
   })
 
   describe('step order', () => {
@@ -927,6 +1054,132 @@ describe('PerpsClient.executeDeposit', () => {
         steps: [{ status: 'sending', txHash: hash(1) }],
       })
     })
+
+    it('stops the receipt wait, and a resume waits for the receipt without a second broadcast', async () => {
+      const wallet = createWallet(mainnet.id)
+      const venue = createVenue({
+        wallet: wallet.wallet,
+        depositStatus: DepositStatus.CREDITED,
+      })
+      const controller = new AbortController()
+
+      await withFakeTimers(async () => {
+        const run = venue.client.executeDeposit(plan([rawTransfer]), {
+          signal: controller.signal,
+        })
+        const rejection = expect(run).rejects.toMatchObject({
+          name: 'AbortError',
+        })
+        await vi.waitFor(() => expect(wallet.receiptReads()).toBe(1))
+        controller.abort()
+        await rejection
+      })
+
+      const pending = await venue.client.getPendingDeposit({
+        provider: 'venue',
+        address,
+      })
+      if (pending === undefined) {
+        throw new Error('The aborted run left no pending deposit.')
+      }
+      expect(pending).toMatchObject({
+        phase: 'sending',
+        steps: [{ status: 'sending', txHash: hash(1) }],
+      })
+      wallet.receipts.set(hash(1), '0x1')
+
+      const state = await venue.client.resumeDeposit(pending)
+
+      expect(state).toMatchObject({
+        phase: 'credited',
+        steps: [{ status: 'sent', txHash: hash(1) }],
+      })
+      expect(wallet.sent).toHaveLength(1)
+    })
+  })
+
+  describe('one run per provider and address', () => {
+    it('rejects a second run while the first runs, and takes one after it', async () => {
+      const wallet = createWallet(mainnet.id)
+      const venue = createVenue({
+        wallet: wallet.wallet,
+        depositStatus: DepositStatus.CREDITED,
+      })
+      const transferPlan = plan([rawTransfer])
+
+      const first = await withFakeTimers(async () => {
+        const run = venue.client.executeDeposit(transferPlan)
+        await vi.waitFor(() => expect(wallet.sent).toHaveLength(1))
+        await expect(
+          venue.client.executeDeposit(transferPlan)
+        ).rejects.toMatchObject({
+          code: PerpsErrorCode.SDKError,
+          message: `A deposit run for venue ${address} is already active on this client.`,
+        })
+        wallet.receipts.set(hash(1), '0x1')
+        await vi.advanceTimersByTimeAsync(DEPOSIT_POLL_INTERVAL_MS)
+        return run
+      })
+
+      expect(first.phase).toBe('credited')
+      expect(wallet.sent).toHaveLength(1)
+      wallet.receipts.set(hash(2), '0x1')
+
+      const second = await venue.client.executeDeposit(transferPlan)
+
+      expect(second.phase).toBe('credited')
+      expect(wallet.sent).toHaveLength(2)
+    })
+  })
+
+  describe('storage', () => {
+    it('logs a failed write and completes the run', async () => {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+      const storage = createMemoryStorage()
+      vi.spyOn(storage, 'set').mockRejectedValueOnce(
+        new Error('The quota is exceeded.')
+      )
+      const wallet = createWallet(mainnet.id)
+      wallet.receipts.set(hash(1), '0x1')
+      const venue = createVenue({
+        wallet: wallet.wallet,
+        storage,
+        depositStatus: DepositStatus.CREDITED,
+      })
+
+      const state = await venue.client.executeDeposit(plan([rawTransfer]))
+
+      expect(state.phase).toBe('credited')
+      expect(warn).toHaveBeenCalledTimes(1)
+      expect(warn).toHaveBeenCalledWith(
+        '[perps-sdk] Saving the deposit run failed.',
+        expect.any(Error)
+      )
+      await expect(storage.get(STORAGE_KEY)).resolves.toBeNull()
+      warn.mockRestore()
+    })
+  })
+
+  describe('LI.FI client', () => {
+    it('loads the client again after a failed load', async () => {
+      const venue = createVenue()
+      vi.mocked(createClient).mockImplementationOnce(() => {
+        throw new Error('The chunk did not load.')
+      })
+      vi.mocked(executeRoute).mockImplementation(async (_lifi, r) =>
+        executedRoute(r, { status: 'DONE', txHash: hash(1) })
+      )
+      const lifiPlan = plan([
+        { kind: 'lifiSwap', route: route(arbitrumUsdc, HYPERLIQUID_USDC) },
+      ])
+
+      await expect(venue.client.executeDeposit(lifiPlan)).rejects.toThrow(
+        'The chunk did not load.'
+      )
+      await expect(
+        venue.client.executeDeposit(lifiPlan)
+      ).resolves.toMatchObject({ phase: 'credited' })
+    })
   })
 })
 
@@ -942,6 +1195,21 @@ describe('PerpsClient.resumeDeposit', () => {
     await venue.storage.set(STORAGE_KEY, JSON.stringify(saved))
     return saved
   }
+
+  /** One of the two venue legs, as `signVenueLegs` reports it. */
+  const leg = (
+    index: 0 | 1,
+    status: SignActionProgress['status'],
+    txHash: Hex
+  ): SignActionProgress => ({
+    index,
+    total: 2,
+    action: ActionType.DEPOSIT,
+    functionName: index === 0 ? 'approve' : 'deposit',
+    chainId: 1,
+    status,
+    txHash,
+  })
 
   it('resumes a sending LI.FI step with resumeRoute, not a second executeRoute', async () => {
     const venue = createVenue()
@@ -1147,5 +1415,116 @@ describe('PerpsClient.resumeDeposit', () => {
 
     await expect(venue.client.resumeDeposit(state)).resolves.toBe(state)
     expect(venue.getDepositStatus).not.toHaveBeenCalled()
+  })
+
+  it('skips the sent steps of a multi-step run', async () => {
+    mockVenueDeposit()
+    const venue = createVenue({ depositStatus: DepositStatus.CREDITED })
+    signVenueLegs(venue, accepted)
+    const saved = await savedState(venue, {
+      plan: plan([
+        {
+          kind: 'refuel',
+          route: route(arbitrumUsdc, { chainId: 1, address: zeroAddress }),
+        },
+        { kind: 'fundingSwap', route: route(arbitrumUsdc, ETHEREUM_USDC) },
+        venueDeposit,
+      ]),
+      steps: [
+        { status: 'sent', txHash: hash(1) },
+        { status: 'sent', txHash: hash(2) },
+        { status: 'sending' },
+      ],
+      phase: 'sending',
+    })
+
+    const state = await venue.client.resumeDeposit(saved, {
+      onUpdate: venue.onUpdate,
+    })
+
+    expect(state.phase).toBe('credited')
+    expect(state.steps.map((step) => step.status)).toEqual([
+      'sent',
+      'sent',
+      'sent',
+    ])
+    expect(executeRoute).not.toHaveBeenCalled()
+    expect(resumeRoute).not.toHaveBeenCalled()
+    expect(venue.signActions).toHaveBeenCalledTimes(1)
+    for (const update of venue.updates) {
+      expect(update.steps.slice(0, 2)).toEqual([
+        { status: 'sent', txHash: hash(1) },
+        { status: 'sent', txHash: hash(2) },
+      ])
+    }
+  })
+
+  it('completes a venue deposit whose final leg is confirmed without a second venue action', async () => {
+    const venue = createVenue({ depositStatus: DepositStatus.CREDITED })
+    const saved = await savedState(venue, {
+      plan: plan([venueDeposit]),
+      steps: [
+        {
+          status: 'sending',
+          legs: [leg(0, 'confirmed', hash(11)), leg(1, 'confirmed', hash(12))],
+        },
+      ],
+      phase: 'sending',
+    })
+
+    const state = await venue.client.resumeDeposit(saved, {
+      onUpdate: venue.onUpdate,
+    })
+
+    expect(state).toMatchObject({
+      phase: 'credited',
+      steps: [
+        {
+          status: 'sent',
+          txHash: hash(12),
+          legs: [{ status: 'confirmed' }, { status: 'confirmed' }],
+        },
+      ],
+    })
+    expect(venue.signActions).not.toHaveBeenCalled()
+    expect(phases(venue.updates)).toEqual(['sending', 'sent', 'credited'])
+  })
+
+  it('stages the missing venue legs after a confirmed approve leg', async () => {
+    mockVenueDeposit()
+    const venue = createVenue({ depositStatus: DepositStatus.CREDITED })
+    const txHashes = signVenueLegs(venue, accepted)
+    const saved = await savedState(venue, {
+      plan: plan([venueDeposit]),
+      steps: [{ status: 'sending', legs: [leg(0, 'confirmed', hash(11))] }],
+      phase: 'sending',
+    })
+
+    const state = await venue.client.resumeDeposit(saved)
+
+    expect(state).toMatchObject({
+      phase: 'credited',
+      steps: [{ status: 'sent', txHash: txHashes[1] }],
+    })
+    expect(venue.signActions).toHaveBeenCalledTimes(1)
+  })
+
+  it('rejects and keeps the saved state when the wallet holds another account', async () => {
+    const wallet = createWallet(mainnet.id, { account: ondoDepositAddress })
+    const venue = createVenue({ wallet: wallet.wallet })
+    const saved = await savedState(venue, {
+      plan: plan([{ kind: 'refuel', route: lifiRoute }, rawTransfer]),
+      steps: [{ status: 'sent', txHash: hash(1) }, { status: 'pending' }],
+      phase: 'sending',
+    })
+
+    await expect(venue.client.resumeDeposit(saved)).rejects.toMatchObject({
+      code: PerpsErrorCode.SDKError,
+      message: expect.stringContaining('is not the plan address'),
+    })
+    expect(wallet.sent).toEqual([])
+    await expect(
+      venue.client.getPendingDeposit({ provider: 'venue', address })
+    ).resolves.toEqual(saved)
   })
 })

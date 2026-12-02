@@ -112,6 +112,18 @@ describe('readPendingDeposit', () => {
     ],
     ['a credited record', JSON.stringify(state({ phase: 'credited' }))],
     ['a failed record', JSON.stringify(state({ phase: 'failed' }))],
+    [
+      'a record whose plan names another provider',
+      JSON.stringify(state({ plan: { ...plan, provider: 'other' } })),
+    ],
+    [
+      'a record whose plan names another address',
+      JSON.stringify(
+        state({
+          plan: { ...plan, address: `${address.slice(0, -1)}1` as Address },
+        })
+      ),
+    ],
   ])('drops %s', async (_, raw) => {
     const storage = createMemoryStorage()
     await storage.set(STORAGE_KEY, raw)

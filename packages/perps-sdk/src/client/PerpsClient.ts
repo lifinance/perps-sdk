@@ -126,7 +126,11 @@ import {
   userEip712TargetChainId,
 } from '../utils/switchChain.js'
 import { createPerpsClient } from './createPerpsClient.js'
-import { buildDepositRunState, readPendingDeposit } from './depositRunRecord.js'
+import {
+  buildDepositRunState,
+  buildDepositRunStorageKey,
+  readPendingDeposit,
+} from './depositRunRecord.js'
 import { requireProvider as resolveProvider } from './requireProvider.js'
 
 /** LI.FI integrator of a client built without an `integrator`. */
@@ -378,6 +382,7 @@ export class PerpsClient {
   private lifiClient: Promise<SDKClient> | undefined
   private lifiExecutionClient: Promise<SDKClient> | undefined
   private readonly storage: StorageAdapter
+  private readonly activeDepositRuns = new Set<string>()
   private readonly setupStaleListeners = new Set<SetupStaleListener>()
   private readonly pendingSetupChecks = new Map<
     string,
@@ -482,14 +487,20 @@ export class PerpsClient {
    * loads on first use and a client that never plans a deposit does not need it.
    */
   private getLifiClient(): Promise<SDKClient> {
-    this.lifiClient ??= import('@lifi/sdk').then(({ createClient }) =>
-      createClient({
-        integrator: this.sdkClient.config.integrator ?? DEFAULT_LIFI_INTEGRATOR,
-        apiKey: this.sdkClient.config.apiKey || undefined,
-        apiUrl: LIFI_API_URL,
-        disableVersionCheck: true,
+    this.lifiClient ??= import('@lifi/sdk')
+      .then(({ createClient }) =>
+        createClient({
+          integrator:
+            this.sdkClient.config.integrator ?? DEFAULT_LIFI_INTEGRATOR,
+          apiKey: this.sdkClient.config.apiKey || undefined,
+          apiUrl: LIFI_API_URL,
+          disableVersionCheck: true,
+        })
+      )
+      .catch((error: unknown) => {
+        this.lifiClient = undefined
+        throw error
       })
-    )
     return this.lifiClient
   }
 
@@ -503,20 +514,25 @@ export class PerpsClient {
     this.lifiExecutionClient ??= Promise.all([
       this.getLifiClient(),
       import('@lifi/sdk-provider-ethereum'),
-    ]).then(([lifi, { EthereumProvider }]) => {
-      lifi.setProviders([
-        EthereumProvider({
-          getWalletClient: async () => this.requireUserWallet(),
-          switchChain: (chainId) =>
-            switchSigningChain(
-              this.requireUserWallet(),
-              chainId,
-              this._switchChain
-            ),
-        }),
-      ])
-      return lifi
-    })
+    ])
+      .then(([lifi, { EthereumProvider }]) => {
+        lifi.setProviders([
+          EthereumProvider({
+            getWalletClient: async () => this.requireUserWallet(),
+            switchChain: (chainId) =>
+              switchSigningChain(
+                this.requireUserWallet(),
+                chainId,
+                this._switchChain
+              ),
+          }),
+        ])
+        return lifi
+      })
+      .catch((error: unknown) => {
+        this.lifiExecutionClient = undefined
+        throw error
+      })
     return this.lifiExecutionClient
   }
 
@@ -1198,9 +1214,11 @@ export class PerpsClient {
    *
    * @returns The `credited` or `failed` state.
    * @throws The abort reason of `options.signal`, with the saved state kept.
-   * @throws {PerpsError} `SDKError` when no user wallet is configured, or
-   *   when a wallet without a `switchChain` hook is on another chain than a
-   *   step needs. An error after a step broadcast a transaction keeps the
+   * @throws {PerpsError} `SDKError` when no user wallet is configured, when
+   *   the wallet holds another account than `plan.address`, when a wallet
+   *   without a `switchChain` hook is on another chain than a step needs, or
+   *   when this client already runs a deposit for the same provider and
+   *   address. An error after a step broadcast a transaction keeps the
    *   saved state for a resume; before any broadcast of the current step it
    *   gives a `failed` state instead. Without the optional `@lifi/sdk` and
    *   `@lifi/sdk-provider-ethereum` peers, the import of those packages
@@ -1226,21 +1244,36 @@ export class PerpsClient {
     state: DepositRunState,
     options: ExecuteDepositOptions = {}
   ): Promise<DepositRunState> {
-    const [{ runDeposit }, lifi] = await Promise.all([
-      import('./runDeposit.js'),
-      this.getLifiExecutionClient(),
-    ])
-    return runDeposit(
-      {
-        client: this,
-        lifi,
-        storage: this.storage,
-        userWallet: () => this.requireUserWallet(),
-        switchChain: this._switchChain,
-      },
-      state,
-      options
+    const key = buildDepositRunStorageKey(
+      state.plan.provider,
+      state.plan.address
     )
+    if (this.activeDepositRuns.has(key)) {
+      throw new PerpsError(
+        PerpsErrorCode.SDKError,
+        `A deposit run for ${state.plan.provider} ${state.plan.address} is already active on this client.`
+      )
+    }
+    this.activeDepositRuns.add(key)
+    try {
+      const [{ runDeposit }, lifi] = await Promise.all([
+        import('./runDeposit.js'),
+        this.getLifiExecutionClient(),
+      ])
+      return await runDeposit(
+        {
+          client: this,
+          lifi,
+          storage: this.storage,
+          userWallet: () => this.requireUserWallet(),
+          switchChain: this._switchChain,
+        },
+        state,
+        options
+      )
+    } finally {
+      this.activeDepositRuns.delete(key)
+    }
   }
 
   /**
