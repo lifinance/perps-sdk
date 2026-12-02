@@ -1,6 +1,10 @@
 import type { Market } from '@lifi/perps-types'
 import { describe, expect, it } from 'vitest'
-import { coinAsset, perpsDexNames } from './marketDisplay.js'
+import {
+  coinAsset,
+  perpsDexNames,
+  resolvePerpsDexName,
+} from './marketDisplay.js'
 
 describe('coinAsset', () => {
   it('keeps the raw coin for id and logoURI', () => {
@@ -37,6 +41,16 @@ describe('coinAsset', () => {
     expect(coinAsset('USDC').logoURI).toBe(
       'https://app.hyperliquid.xyz/coins/USDC.svg'
     )
+  })
+})
+
+describe('resolvePerpsDexName', () => {
+  it('maps the main perps category to the empty dex name', () => {
+    expect(resolvePerpsDexName('hyperliquid')).toBe('')
+  })
+
+  it('keeps a HIP-3 dex category as the dex name', () => {
+    expect(resolvePerpsDexName('xyz')).toBe('xyz')
   })
 })
 
