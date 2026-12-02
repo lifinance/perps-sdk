@@ -20,6 +20,7 @@ Published packages live under [`packages/`](./packages). `@lifi/perps-types` sit
 | Package | Install for | Description |
 | --- | --- | --- |
 | [`@lifi/perps-sdk`](./packages/perps-sdk/README.md) | every project | Core SDK — `PerpsClient`, service functions, `PerpsWsClient` WebSocket client |
+| [`@lifi/perps-sdk-provider-extended`](./packages/perps-sdk-provider-extended/README.md) | Extended | Extended provider plugin |
 | [`@lifi/perps-sdk-provider-hyperliquid`](./packages/perps-sdk-provider-hyperliquid/README.md) | Hyperliquid | Hyperliquid provider plugin |
 | [`@lifi/perps-sdk-provider-lighter`](./packages/perps-sdk-provider-lighter/README.md) | Lighter | Lighter provider plugin |
 | [`@lifi/perps-sdk-provider-ondo`](./packages/perps-sdk-provider-ondo/README.md) | Ondo | Ondo provider plugin |
@@ -76,7 +77,7 @@ Opposite movements can cancel between two samples.
 
 ## Development
 
-pnpm workspace — Node `>=26.13.0` (the `engines` field of `package.json`), pnpm `11` (pinned via `packageManager`). CI reads the Node version from `.nvmrc`. From the repository root:
+pnpm workspace — Node `>=26.13.0` (the `engines` field of `package.json`), pnpm `12` (pinned via `packageManager`). CI reads the Node version from `.nvmrc`. From the repository root:
 
 | Command | Does |
 | --- | --- |
@@ -98,7 +99,9 @@ pnpm workspace — Node `>=26.13.0` (the `engines` field of `package.json`), pnp
 | `pnpm clean` | Delete the build output of every package |
 | `pnpm clean:modules` | Delete every `node_modules` directory |
 
-`pnpm build` for `@lifi/perps-sdk-provider-lighter` also generates the Go WASM runtime initializer, copies the WASM signer into `dist/`, and verifies the package assets. That package has one more script, `pnpm --filter @lifi/perps-sdk-provider-lighter test:consumers`, which checks the package against consumer bundlers.
+`pnpm build` for `@lifi/perps-sdk-provider-lighter` also generates the Go WASM runtime initializer, copies the WASM signer into `dist/`, and verifies the package assets. `pnpm build` for `@lifi/perps-sdk-provider-extended` copies the Stark WASM into `dist/` and verifies the package assets.
+
+Each of these two packages has one more script, `test:consumers`, which checks the package against consumer bundlers. For example, run `pnpm --filter @lifi/perps-sdk-provider-lighter test:consumers`. The Extended package also has `sync:wasm`, which refreshes its Stark WASM file.
 
 ### Git hooks and CI
 
