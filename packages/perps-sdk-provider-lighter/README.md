@@ -78,6 +78,8 @@ Lighter does not evict API keys through `onExecuteResults`. A failed action alon
 
 Each provider instance shares one request hold across its Lighter API clients, polls, and token-management requests. An HTTP `429` or HTTP `405` response starts the hold and fails at once with `RateLimitExceeded`. The provider does not retry that request. The provider uses `Retry-After` when Lighter supplies it, up to a maximum of five minutes. Otherwise, the hold lasts 60 seconds. All Lighter requests from that provider fail before network dispatch until the hold expires. Separate provider instances do not share a hold.
 
+A `lighterWsProvider()` reads the account index for an account channel through the `lighterProvider()` or `lighterRhProvider()` registered for its provider key. That read uses the REST host and the request hold of the registered provider. A standalone `lighterWsProvider()` reads the account index from its `restUrl` option, or from mainnet without that option, and has its own hold.
+
 ## Activity asset identity
 
 Deposit, withdrawal, and transfer rows carry a registry `Asset`.

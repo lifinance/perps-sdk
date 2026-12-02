@@ -421,6 +421,12 @@ export interface LighterPerpsProvider extends PerpsProviderPlugin {
   resolveAuthToken(address: Address): Promise<string | undefined>
   /** Exclude a venue-rejected read token from subsequent credential resolution. */
   rejectAuthToken?(address: Address, token: string): void
+  /**
+   * Read the Lighter account index of `address` from this provider's REST
+   * host, under its request hold. Throws `AccountNotFound` when Lighter has
+   * no account for the address.
+   */
+  getAccountIndex?(address: Address): Promise<number>
 }
 
 /**
@@ -1148,6 +1154,11 @@ export const createLighterProvider = (
         rejectedTokensByAddress.set(key, rejected)
       }
       rejected.add(token)
+    },
+
+    async getAccountIndex(address: Address): Promise<number> {
+      const account = await fetchDetailedAccount(apiClient(), address)
+      return account.index
     },
 
     async getAccount(
