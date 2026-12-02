@@ -32,9 +32,7 @@ export const resolvePerpsDexName = (categoryId: string): string =>
 export const resolveOpenOrdersDexName = ({
   categoryId,
 }: Pick<MarketDisplay, 'categoryId'>): string =>
-  isSpotCategory(categoryId) || categoryId === MAIN_MARKET_ID
-    ? MAIN_DEX_NAME
-    : categoryId
+  isSpotCategory(categoryId) ? MAIN_DEX_NAME : resolvePerpsDexName(categoryId)
 
 /**
  * Distinct wire `dex` names to fan `clearinghouseState` / `frontendOpenOrders`

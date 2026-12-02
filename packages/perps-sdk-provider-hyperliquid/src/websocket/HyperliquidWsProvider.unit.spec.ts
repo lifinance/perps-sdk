@@ -330,7 +330,7 @@ vi.stubGlobal(
         return Response.json(await orderStatusFetchMock(body, url))
       }
       if (body.type === 'frontendOpenOrders') {
-        const result = await frontendOpenOrdersFetchMock(body)
+        const result = await frontendOpenOrdersFetchMock(body, init?.signal)
         return result instanceof Response ? result : Response.json(result)
       }
       if (body.type === 'twapHistory') {
@@ -3332,14 +3332,10 @@ describe('HyperliquidWsProvider', () => {
         parentOrderId,
       })
 
-      const streamOrders = async (
-        openOrders: HlFrontendOpenOrder[] | Response,
-        rows: HlFrontendOpenOrder[],
-        status = 'open'
-      ): Promise<Order[]> => {
-        const provider = createEnrichingProvider()
-        const listener = vi.fn()
-        frontendOpenOrdersFetchMock.mockReset().mockResolvedValue(openOrders)
+      const openOrderReadBodies = () =>
+        frontendOpenOrdersFetchMock.mock.calls.map(([body]) => body)
+
+      const answerOrderStatus = (rows: HlFrontendOpenOrder[], status: string) =>
         orderStatusFetchMock
           .mockReset()
           .mockImplementation(async (body: { oid: number }) => ({
@@ -3350,18 +3346,44 @@ describe('HyperliquidWsProvider', () => {
               statusTimestamp: 1704067200000,
             },
           }))
-        await provider.subscribe(
-          { channel: 'orderUpdates', dex: 'hyperliquid', address: user },
-          listener
-        )
+
+      const sendFrame = (rows: HlFrontendOpenOrder[], status: string) =>
         getMockRwsInstance().simulateMessage(
           JSON.stringify({
             channel: 'orderUpdates',
             data: rows.map((row) => streamed(row, status)),
           })
         )
-        await vi.waitFor(() => expect(listener).toHaveBeenCalledOnce())
-        return listener.mock.calls[0][0].data.orders
+
+      const streamFrames = async (
+        frames: HlFrontendOpenOrder[][],
+        status = 'open',
+        markets?: Market[]
+      ): Promise<Order[][]> => {
+        const provider = createEnrichingProvider(markets)
+        const listener = vi.fn()
+        answerOrderStatus(frames.flat(), status)
+        await provider.subscribe(
+          { channel: 'orderUpdates', dex: 'hyperliquid', address: user },
+          listener
+        )
+        for (const rows of frames) {
+          sendFrame(rows, status)
+        }
+        await vi.waitFor(() =>
+          expect(listener).toHaveBeenCalledTimes(frames.length)
+        )
+        return listener.mock.calls.map(([event]) => event.data.orders)
+      }
+
+      const streamOrders = async (
+        openOrders: HlFrontendOpenOrder[] | Response,
+        rows: HlFrontendOpenOrder[],
+        status = 'open'
+      ): Promise<Order[]> => {
+        frontendOpenOrdersFetchMock.mockReset().mockResolvedValue(openOrders)
+        const [orders] = await streamFrames([rows], status)
+        return orders
       }
 
       const readOrders = async (legs: HlFrontendOpenOrder[]) => {
@@ -3392,10 +3414,75 @@ describe('HyperliquidWsProvider', () => {
           },
         ])
         expect(streamReads).toBe(1)
-        expect(frontendOpenOrdersFetchMock).toHaveBeenNthCalledWith(1, {
+        expect(openOrderReadBodies()[0]).toEqual({
           type: 'frontendOpenOrders',
           user,
         })
+      })
+
+      it('reads the open orders of the dex of each leg market', async () => {
+        const xyzLeg: HlFrontendOpenOrder = {
+          ...leg(621153252871, 'Stop Market', '60'),
+          coin: 'xyz:BRENTOIL',
+        }
+        const xyzLimit: HlFrontendOpenOrder = {
+          ...restingLimit,
+          oid: 621153252870,
+          coin: 'xyz:BRENTOIL',
+          children: [xyzLeg],
+        }
+        frontendOpenOrdersFetchMock
+          .mockReset()
+          .mockImplementation(async ({ dex }: { dex?: string }) =>
+            dex === 'xyz' ? [xyzLimit] : [restingLimit]
+          )
+        const [stream] = await streamFrames([[tp, xyzLeg]], 'open', [
+          ...HL_MARKETS,
+          XYZ_BRENTOIL_MARKET,
+        ])
+        expect(stream.map(lifecycle)).toEqual([
+          {
+            orderId: '621153252859',
+            status: OrderStatus.PENDING,
+            parentOrderId: '621153252858',
+          },
+          {
+            orderId: '621153252871',
+            status: OrderStatus.PENDING,
+            parentOrderId: '621153252870',
+          },
+        ])
+        expect(openOrderReadBodies()).toHaveLength(2)
+        expect(openOrderReadBodies()).toEqual(
+          expect.arrayContaining([
+            { type: 'frontendOpenOrders', user },
+            { type: 'frontendOpenOrders', user, dex: 'xyz' },
+          ])
+        )
+      })
+
+      it('reads the open orders again for each frame', async () => {
+        frontendOpenOrdersFetchMock
+          .mockReset()
+          .mockResolvedValue([restingLimit])
+        const frames = await streamFrames([[tp], [sl]])
+        expect(frames.map((orders) => orders.map(lifecycle))).toEqual([
+          [
+            {
+              orderId: '621153252859',
+              status: OrderStatus.PENDING,
+              parentOrderId: '621153252858',
+            },
+          ],
+          [
+            {
+              orderId: '621153252860',
+              status: OrderStatus.PENDING,
+              parentOrderId: '621153252858',
+            },
+          ],
+        ])
+        expect(frontendOpenOrdersFetchMock).toHaveBeenCalledTimes(2)
       })
 
       it.each([
@@ -3427,23 +3514,28 @@ describe('HyperliquidWsProvider', () => {
         expect(streamReads).toBe(openOrderReads)
       })
 
-      it('keeps the terminal status of a cancelled leg without an open-order read', async () => {
-        const stream = await streamOrders([restingLimit], [tp], 'canceled')
+      it.each([
+        ['canceled', OrderStatus.CANCELLED],
+        ['filled', OrderStatus.FILLED],
+        ['triggered', OrderStatus.TRIGGERED],
+        ['rejected', OrderStatus.REJECTED],
+      ])('keeps the %s status of a leg without an open-order read', async (status, expected) => {
+        const stream = await streamOrders([restingLimit], [tp], status)
         expect(frontendOpenOrdersFetchMock).not.toHaveBeenCalled()
         expect(stream.map(lifecycle)).toEqual([
           {
             orderId: '621153252859',
-            status: OrderStatus.CANCELLED,
+            status: expected,
             parentOrderId: undefined,
           },
         ])
       })
 
-      it('drops a leg whose open-order read fails and keeps the other rows', async () => {
+      it('keeps the OPEN status of each leg when their shared open-order read fails', async () => {
         const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
         const stream = await streamOrders(
           Response.json({ error: 'bad request' }, { status: 400 }),
-          [{ ...restingLimit, children: [] }, tp]
+          [{ ...restingLimit, children: [] }, tp, sl]
         )
         expect(stream.map(lifecycle)).toEqual([
           {
@@ -3451,11 +3543,62 @@ describe('HyperliquidWsProvider', () => {
             status: OrderStatus.OPEN,
             parentOrderId: undefined,
           },
+          {
+            orderId: '621153252859',
+            status: OrderStatus.OPEN,
+            parentOrderId: undefined,
+          },
+          {
+            orderId: '621153252860',
+            status: OrderStatus.OPEN,
+            parentOrderId: undefined,
+          },
+        ])
+        expect(frontendOpenOrdersFetchMock).toHaveBeenCalledOnce()
+        expect(warn).toHaveBeenCalledOnce()
+        expect(warn).toHaveBeenCalledWith(
+          '[hyperliquid:ws] open order parent read failed; the frame emits without it',
+          expect.objectContaining({ code: PerpsErrorCode.ThirdPartyError })
+        )
+        warn.mockRestore()
+      })
+
+      it('keeps the OPEN status of a leg when the open-order read exceeds the timeout', async () => {
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+        frontendOpenOrdersFetchMock.mockReset().mockImplementation(
+          (_body: unknown, signal: AbortSignal) =>
+            new Promise((_resolve, reject) => {
+              signal.addEventListener('abort', () => reject(signal.reason))
+            })
+        )
+        answerOrderStatus([tp], 'open')
+        const provider = createEnrichingProvider()
+        const listener = vi.fn()
+        await provider.subscribe(
+          { channel: 'orderUpdates', dex: 'hyperliquid', address: user },
+          listener
+        )
+        vi.useFakeTimers()
+        try {
+          sendFrame([tp], 'open')
+          await vi.advanceTimersByTimeAsync(WS_FRAME_ENRICHMENT_TIMEOUT_MS - 1)
+          expect(listener).not.toHaveBeenCalled()
+
+          await vi.advanceTimersByTimeAsync(1)
+          expect(listener).toHaveBeenCalledOnce()
+        } finally {
+          vi.useRealTimers()
+        }
+        expect(listener.mock.calls[0][0].data.orders.map(lifecycle)).toEqual([
+          {
+            orderId: '621153252859',
+            status: OrderStatus.OPEN,
+            parentOrderId: undefined,
+          },
         ])
         expect(warn).toHaveBeenCalledWith(
-          expect.stringContaining(
-            '[hyperliquid:ws] skipping order row: 621153252859: '
-          )
+          '[hyperliquid:ws] open order parent read failed; the frame emits without it',
+          expect.objectContaining({ name: 'TimeoutError' })
         )
         warn.mockRestore()
       })

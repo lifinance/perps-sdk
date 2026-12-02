@@ -1203,7 +1203,10 @@ export class HyperliquidWsProvider extends WsProviderBase<object> {
         return
       }
       const user = key.slice('orderUpdates:'.length)
-      const openOrderReads = new Map<string, Promise<HlFrontendOpenOrders>>()
+      const openOrderReads = new Map<
+        string,
+        Promise<HlFrontendOpenOrders | undefined>
+      >()
       const mapped = await Promise.all(
         data.map(async (update) => {
           const basic = update.order
@@ -1213,29 +1216,9 @@ export class HyperliquidWsProvider extends WsProviderBase<object> {
           ) {
             return undefined
           }
+          let detail: HlOrderDetail
           try {
-            const detail = await this.readOrderDetail(user, client, update)
-            const order = mapOrderRow(basic.coin, this.registry, (resolved) =>
-              mapOrder(detail, resolved)
-            )
-            if (
-              order === undefined ||
-              detail.status !== 'open' ||
-              detail.order.isPositionTpsl === true ||
-              !isTriggerOrder(order)
-            ) {
-              return order
-            }
-            const parentOrderId = await this.readParentOrderId(
-              user,
-              client,
-              order.market,
-              basic.oid,
-              openOrderReads
-            )
-            return parentOrderId === undefined
-              ? order
-              : mapOrder(detail, order.market, parentOrderId)
+            detail = await this.readOrderDetail(user, client, update)
           } catch (error) {
             if (!(error instanceof PerpsError)) {
               throw error
@@ -1247,6 +1230,27 @@ export class HyperliquidWsProvider extends WsProviderBase<object> {
             )
             return undefined
           }
+          const order = mapOrderRow(basic.coin, this.registry, (resolved) =>
+            mapOrder(detail, resolved)
+          )
+          if (
+            order === undefined ||
+            detail.status !== 'open' ||
+            detail.order.isPositionTpsl === true ||
+            !isTriggerOrder(order)
+          ) {
+            return order
+          }
+          const parentOrderId = await this.readParentOrderId(
+            user,
+            client,
+            order.market,
+            basic.oid,
+            openOrderReads
+          )
+          return parentOrderId === undefined
+            ? order
+            : mapOrder(detail, order.market, parentOrderId)
         })
       )
       if (epoch !== this.orderUpdatesEpoch || key !== this.orderUpdatesKey) {
@@ -1308,19 +1312,21 @@ export class HyperliquidWsProvider extends WsProviderBase<object> {
     client: PerpsSDKClient,
     market: MarketDisplay,
     oid: number,
-    openOrderReads: Map<string, Promise<HlFrontendOpenOrders>>
+    openOrderReads: Map<string, Promise<HlFrontendOpenOrders | undefined>>
   ): Promise<string | undefined> {
     const dex = resolveOpenOrdersDexName(market)
     let read = openOrderReads.get(dex)
     if (read === undefined) {
-      read = infoRequest<HlFrontendOpenOrders>(
-        this.orderApiUrl,
-        { type: 'frontendOpenOrders', user, ...(dex ? { dex } : {}) },
-        hlInfoOptions(client)
+      read = this.readFrameEnrichment('open order parent', (signal) =>
+        infoRequest<HlFrontendOpenOrders>(
+          this.orderApiUrl,
+          { type: 'frontendOpenOrders', user, ...(dex ? { dex } : {}) },
+          hlInfoOptions(client, { signal })
+        )
       )
       openOrderReads.set(dex, read)
     }
-    const parent = (await read).find((order) =>
+    const parent = (await read)?.find((order) =>
       order.children?.some((child) => child.oid === oid)
     )
     return parent === undefined ? undefined : String(parent.oid)
