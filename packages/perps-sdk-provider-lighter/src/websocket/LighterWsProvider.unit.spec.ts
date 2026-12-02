@@ -12,6 +12,7 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   DEFAULT_LIGHTER_REST_URL,
+  LIGHTER_CODE_ACCOUNT_NOT_FOUND,
   LIGHTER_COLLATERAL_ASSETS,
   LIGHTER_PROVIDER_KEY,
   LIGHTER_RH_PROVIDER_KEY,
@@ -4116,6 +4117,73 @@ describe('LighterWsProvider', () => {
       ])
       expect(accountUrls[0].searchParams.get('by')).toBe('l1_address')
       expect(accountUrls[0].searchParams.get('value')).toBe(TEST_ADDR)
+      expect(provider.sentFrames()).toEqual([
+        { type: 'subscribe', channel: `account_all_trades/${ACCOUNT_IDX}` },
+      ])
+      provider.close()
+    })
+
+    it('rejects with AccountNotFound through the co-registered provider and looks up again on the next subscribe', async () => {
+      const account = vi.fn(accountResponse).mockReturnValueOnce(
+        Response.json(
+          {
+            code: LIGHTER_CODE_ACCOUNT_NOT_FOUND,
+            message: 'account not found',
+          },
+          { status: 400 }
+        )
+      )
+      const { accountUrls, fetchImpl } = venueFetch(account)
+      const client = createPerpsClient({
+        integrator: 'test-app',
+        apiKey: 'test-key',
+        retry: false,
+        fetch: fetchImpl,
+        providers: [lighterProvider()],
+      })
+      const provider = new ConnectedLighterWsProvider(
+        LIGHTER_PROVIDER_KEY,
+        client,
+        { restUrl: 'https://lighter.test' }
+      )
+
+      await expect(
+        provider.subscribe(fillsSub(LIGHTER_PROVIDER_KEY), vi.fn())
+      ).rejects.toMatchObject({ code: PerpsErrorCode.AccountNotFound })
+      await provider.subscribe(fillsSub(LIGHTER_PROVIDER_KEY), vi.fn())
+
+      expect(accountUrls.map((url) => url.origin)).toEqual([
+        DEFAULT_LIGHTER_REST_URL,
+        DEFAULT_LIGHTER_REST_URL,
+      ])
+      expect(provider.sentFrames()).toEqual([
+        { type: 'subscribe', channel: `account_all_trades/${ACCOUNT_IDX}` },
+      ])
+      provider.close()
+    })
+
+    it('looks up the account index on the restUrl option when the co-registered provider has no getAccountIndex', async () => {
+      const { getAccountIndex: _, ...withoutAccountIndexReader } =
+        lighterProvider()
+      const { accountUrls, fetchImpl } = venueFetch(accountResponse)
+      const client = createPerpsClient({
+        integrator: 'test-app',
+        apiKey: 'test-key',
+        retry: false,
+        fetch: fetchImpl,
+        providers: [withoutAccountIndexReader],
+      })
+      const provider = new ConnectedLighterWsProvider(
+        LIGHTER_PROVIDER_KEY,
+        client,
+        { restUrl: 'https://lighter.test' }
+      )
+
+      await provider.subscribe(fillsSub(LIGHTER_PROVIDER_KEY), vi.fn())
+
+      expect(accountUrls.map((url) => url.origin)).toEqual([
+        'https://lighter.test',
+      ])
       expect(provider.sentFrames()).toEqual([
         { type: 'subscribe', channel: `account_all_trades/${ACCOUNT_IDX}` },
       ])
