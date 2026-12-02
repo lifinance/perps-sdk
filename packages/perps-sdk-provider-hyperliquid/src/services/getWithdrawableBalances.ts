@@ -30,7 +30,8 @@ export type GetWithdrawableBalancesParams =
  * The `(asset, category)` pairs `params.address` can withdraw from Hyperliquid,
  * read from the venue's own `withdrawable` and spot `total`/`hold` figures.
  * Hyperliquid charges its flat withdrawal fee in USDC, so the backend's
- * `withdrawalFeeUsd` is the fee in quote-asset units on every USDC row.
+ * `rules.transfers.withdrawalFeeUsd` is the fee in quote-asset units on every
+ * USDC row.
  *
  * Only the main perps dex is read: a withdrawal to L1 draws on that account,
  * and a sub-dex balance reaches it through a transfer first.
@@ -82,15 +83,14 @@ export const getWithdrawableBalances = async (
     throw error
   }
 
-  const feeUsd = providers.find(
-    (provider) => provider.key === PROVIDER_KEY
-  )?.withdrawalFeeUsd
+  const feeUsd = providers.find((provider) => provider.key === PROVIDER_KEY)
+    ?.rules?.transfers.withdrawalFeeUsd
 
   return hyperliquidWithdrawableBalances(
     abstraction,
     state,
     spotState,
     quoteAsset.id,
-    feeUsd
+    feeUsd ?? undefined
   )
 }

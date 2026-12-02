@@ -7,7 +7,11 @@ import {
 } from '@lifi/perps-types'
 import type { Address } from 'viem'
 import { afterEach, describe, expect, it } from 'vitest'
-import { HYPERLIQUID_PROVIDER, USDC_ASSET } from '../test/fixtures.js'
+import {
+  HYPERLIQUID_PROVIDER,
+  HYPERLIQUID_RULES,
+  USDC_ASSET,
+} from '../test/fixtures.js'
 import { installInfoFetchMock } from '../test/mockFetch.js'
 import {
   PM_MARKETS,
@@ -107,7 +111,7 @@ describe('getWithdrawableBalances.venue: unified account', () => {
 })
 
 describe('getWithdrawableBalances.venue: withdrawal fee', () => {
-  it('sets the backend withdrawalFeeUsd on the USDC rows only', async () => {
+  it('sets the backend rules.transfers.withdrawalFeeUsd on the USDC rows only', async () => {
     const rows = await load(UNIFIED_SNAPSHOT, UNIFIED_MARKETS, UNIFIED_PRICES)
     expect(
       rows
@@ -116,9 +120,21 @@ describe('getWithdrawableBalances.venue: withdrawal fee', () => {
     ).toEqual(['0', '0'])
   })
 
-  it('sets no fee when the provider descriptor advertises none', async () => {
+  it.each([
+    [
+      'a null withdrawal fee rule',
+      {
+        ...HYPERLIQUID_PROVIDER,
+        rules: {
+          ...HYPERLIQUID_RULES,
+          transfers: { ...HYPERLIQUID_RULES.transfers, withdrawalFeeUsd: null },
+        },
+      },
+    ],
+    ['null rules', { ...HYPERLIQUID_PROVIDER, active: false, rules: null }],
+  ])('sets no fee when the provider descriptor has %s', async (_case, provider) => {
     const rows = await load(UNIFIED_SNAPSHOT, UNIFIED_MARKETS, UNIFIED_PRICES, [
-      { ...HYPERLIQUID_PROVIDER, withdrawalFeeUsd: undefined },
+      provider,
     ])
     expect(rows.length).toBeGreaterThan(0)
     for (const row of rows) {
@@ -147,9 +163,20 @@ describe('getWithdrawableBalances.venue: withdrawal fee', () => {
     ).rejects.toBeInstanceOf(PerpsError)
   })
 
-  it('rejects a null descriptor fee with a PerpsError', async () => {
+  it('rejects a descriptor fee that is not a decimal with a PerpsError', async () => {
     const body = {
-      providers: [{ ...HYPERLIQUID_PROVIDER, withdrawalFeeUsd: null }],
+      providers: [
+        {
+          ...HYPERLIQUID_PROVIDER,
+          rules: {
+            ...HYPERLIQUID_RULES,
+            transfers: {
+              ...HYPERLIQUID_RULES.transfers,
+              withdrawalFeeUsd: '$1',
+            },
+          },
+        },
+      ],
     }
     await expect(
       load(
@@ -163,7 +190,7 @@ describe('getWithdrawableBalances.venue: withdrawal fee', () => {
     ).rejects.toMatchObject({
       code: PerpsErrorCode.SDKError,
       message:
-        "hyperliquid field `providers.withdrawalFeeUsd` is not a valid decimal: 'null'",
+        "hyperliquid field `providers.rules.transfers.withdrawalFeeUsd` is not a valid decimal: '$1'",
     })
   })
 })
