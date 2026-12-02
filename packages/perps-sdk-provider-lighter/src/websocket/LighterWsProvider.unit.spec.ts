@@ -4042,22 +4042,24 @@ describe('LighterWsProvider', () => {
       return { accountUrls, fetchImpl }
     }
 
-    const wsProviderFor = (
-      client: PerpsSDKClient,
-      providerKey: string,
-      options?: LighterWsProviderOptions
-    ) => {
-      const provider = lighterWsProvider(options)({
-        provider: providerKey,
-        wsUrl: 'ws://127.0.0.1:1',
-        client,
-      }) as LighterWsProvider
-      const internals = provider as unknown as LighterWsProviderInternals
-      const send = vi.fn()
-      internals.rws.ready = vi.fn().mockResolvedValue(undefined)
-      internals.rws.getStatus = () => 'connected'
-      internals.rws.send = send
-      return { provider, send }
+    /** A provider whose socket reports `connected` and records each sent frame. */
+    class ConnectedLighterWsProvider extends LighterWsProvider {
+      readonly sent = vi.fn<(data: string) => void>()
+
+      constructor(
+        providerKey: string,
+        client: PerpsSDKClient,
+        options?: LighterWsProviderOptions
+      ) {
+        super('ws://127.0.0.1:1', providerKey, options, client)
+        vi.spyOn(this.rws, 'ready').mockResolvedValue(undefined)
+        vi.spyOn(this.rws, 'getStatus').mockReturnValue('connected')
+        vi.spyOn(this.rws, 'send').mockImplementation(this.sent)
+      }
+
+      sentFrames(): unknown[] {
+        return this.sent.mock.calls.map(([raw]) => JSON.parse(raw))
+      }
     }
 
     const fillsSub = (dex: string) =>
@@ -4078,14 +4080,17 @@ describe('LighterWsProvider', () => {
       await expect(
         rest?.accountExists?.({ address: TEST_ADDR })
       ).rejects.toMatchObject({ code: PerpsErrorCode.RateLimitExceeded })
-      const { provider, send } = wsProviderFor(client, LIGHTER_PROVIDER_KEY)
+      const provider = new ConnectedLighterWsProvider(
+        LIGHTER_PROVIDER_KEY,
+        client
+      )
 
       await expect(
         provider.subscribe(fillsSub(LIGHTER_PROVIDER_KEY), vi.fn())
       ).rejects.toMatchObject({ code: PerpsErrorCode.RateLimitExceeded })
 
       expect(accountUrls).toHaveLength(1)
-      expect(send).not.toHaveBeenCalled()
+      expect(provider.sent).not.toHaveBeenCalled()
       provider.close()
     })
 
@@ -4098,7 +4103,10 @@ describe('LighterWsProvider', () => {
         fetch: fetchImpl,
         providers: [lighterProvider(), lighterRhProvider()],
       })
-      const { provider, send } = wsProviderFor(client, LIGHTER_RH_PROVIDER_KEY)
+      const provider = new ConnectedLighterWsProvider(
+        LIGHTER_RH_PROVIDER_KEY,
+        client
+      )
 
       await provider.subscribe(fillsSub(LIGHTER_RH_PROVIDER_KEY), vi.fn())
       await provider.subscribe(fillsSub(LIGHTER_RH_PROVIDER_KEY), vi.fn())
@@ -4108,7 +4116,7 @@ describe('LighterWsProvider', () => {
       ])
       expect(accountUrls[0].searchParams.get('by')).toBe('l1_address')
       expect(accountUrls[0].searchParams.get('value')).toBe(TEST_ADDR)
-      expect(send.mock.calls.map(([raw]) => JSON.parse(raw))).toEqual([
+      expect(provider.sentFrames()).toEqual([
         { type: 'subscribe', channel: `account_all_trades/${ACCOUNT_IDX}` },
       ])
       provider.close()
@@ -4125,15 +4133,16 @@ describe('LighterWsProvider', () => {
         retry: false,
         fetch: fetchImpl,
       })
-      const { provider, send } = wsProviderFor(client, LIGHTER_PROVIDER_KEY, {
-        restUrl,
-        resolveAuthToken: async () => 'read-token',
-      })
+      const provider = new ConnectedLighterWsProvider(
+        LIGHTER_PROVIDER_KEY,
+        client,
+        { restUrl, resolveAuthToken: async () => 'read-token' }
+      )
 
       await provider.subscribe(fillsSub(LIGHTER_PROVIDER_KEY), vi.fn())
 
       expect(accountUrls.map((url) => url.origin)).toEqual([origin])
-      expect(send.mock.calls.map(([raw]) => JSON.parse(raw))).toEqual([
+      expect(provider.sentFrames()).toEqual([
         { type: 'subscribe', channel: `account_all_trades/${ACCOUNT_IDX}` },
       ])
       provider.close()
