@@ -817,6 +817,7 @@ describe('OndoProvider — reads without a session', () => {
         apiKeyRegistered: false,
         referralSet: false,
         depositAddress: null,
+        pooledCollateral: false,
       },
     })
     expect(recorded).toHaveLength(0)
@@ -1294,6 +1295,7 @@ describe('OndoProvider — getAccount (logged in)', () => {
       referralSet: true,
       referralRebateRate: 0.1,
       depositAddress: null,
+      pooledCollateral: false,
       balance: {
         walletBalance: '1000',
         unrealizedPnl: '15.5',
@@ -1444,6 +1446,7 @@ describe('OndoProvider — getAccount (logged in)', () => {
       apiKeyRegistered: false,
       referralSet: false,
       depositAddress: null,
+      pooledCollateral: false,
       balance: {
         walletBalance: '1000',
         unrealizedPnl: '15.5',
@@ -1585,6 +1588,7 @@ describe('OndoProvider — getAccount (logged in)', () => {
         apiKeyRegistered: false,
         referralSet: false,
         depositAddress: null,
+        pooledCollateral: false,
       },
     })
     await expect(store.get(ADDRESS)).resolves.toBeNull()
@@ -3329,6 +3333,7 @@ describe('OndoProvider — getAccountSummary', () => {
       apiKeyRegistered: true,
       referralSet: true,
       depositAddress: null,
+      pooledCollateral: false,
       balance,
     },
   })
@@ -3433,6 +3438,7 @@ describe('OndoProvider — projectConfig', () => {
     apiKeyRegistered: false,
     referralSet: false,
     depositAddress: null,
+    pooledCollateral: false,
   } as const
 
   it('projects CREATE_DEPOSIT_ADDRESS only when a valid address is present', () => {
@@ -3495,6 +3501,7 @@ describe('OndoProvider — projectConfig', () => {
           apiKeyRegistered: false,
           referralSet: false,
           depositAddress: null,
+          pooledCollateral: false,
         },
         [SIWE_DESCRIPTOR]
       )
@@ -3561,6 +3568,7 @@ describe('OndoProvider — projectConfig', () => {
           apiKeyRegistered: true,
           referralSet: true,
           depositAddress: null,
+          pooledCollateral: false,
         },
         [SIWE_DESCRIPTOR, REFERRAL_DESCRIPTOR]
       )
@@ -3596,6 +3604,7 @@ describe('OndoProvider — projectConfig', () => {
           abstractionMode: null,
           agents: [],
           dexStates: [],
+          pooledCollateral: false,
         },
         [SIWE_DESCRIPTOR]
       )

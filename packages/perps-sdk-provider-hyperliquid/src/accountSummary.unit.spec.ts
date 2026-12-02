@@ -16,6 +16,7 @@ import Big from 'big.js'
 import { describe, expect, it } from 'vitest'
 import { getAccountSummary } from './accountSummary.js'
 import { HlAbstractionMode } from './types/index.js'
+import { isUnifiedAbstraction } from './utils/abstractionMode.js'
 
 const USDC: Asset = {
   providerId: 'hyperliquid',
@@ -95,6 +96,7 @@ const account = (
     abstractionMode,
     agents: [],
     dexStates,
+    pooledCollateral: isUnifiedAbstraction(abstractionMode),
     ...(availableAfterMaintenance === undefined
       ? {}
       : { availableAfterMaintenance }),
@@ -220,6 +222,7 @@ describe('getAccountSummary', () => {
       apiKeyRegistered: false,
       referralSet: false,
       depositAddress: null,
+      pooledCollateral: false,
     }
 
     expect(() =>

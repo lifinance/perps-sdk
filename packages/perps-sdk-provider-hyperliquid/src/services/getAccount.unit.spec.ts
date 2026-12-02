@@ -487,6 +487,44 @@ describe('getAccount', () => {
     ).toBeUndefined()
   })
 
+  it.each([
+    { mode: null, responses: defaultResponses(), pooled: false },
+    {
+      mode: HlAbstractionMode.DEFAULT,
+      responses: defaultResponses(HlAbstractionMode.DEFAULT),
+      pooled: false,
+    },
+    {
+      mode: HlAbstractionMode.DISABLED,
+      responses: defaultResponses(HlAbstractionMode.DISABLED),
+      pooled: false,
+    },
+    {
+      mode: HlAbstractionMode.DEX_ABSTRACTION,
+      responses: defaultResponses(HlAbstractionMode.DEX_ABSTRACTION),
+      pooled: false,
+    },
+    {
+      mode: HlAbstractionMode.UNIFIED_ACCOUNT,
+      responses: unifiedResponses(HlAbstractionMode.UNIFIED_ACCOUNT),
+      pooled: true,
+    },
+    {
+      mode: HlAbstractionMode.PORTFOLIO_MARGIN,
+      responses: unifiedResponses(HlAbstractionMode.PORTFOLIO_MARGIN),
+      pooled: true,
+    },
+  ])('reports abstraction mode $mode as pooledCollateral $pooled', async ({
+    responses,
+    pooled,
+  }) => {
+    ;({ restore } = installInfoFetchMock(responses, HL_MARKETS))
+
+    const result = await getAccount(ctx, { address: ADDRESS })
+
+    expect(result.config).toMatchObject({ pooledCollateral: pooled })
+  })
+
   it('reads unified margin from the venue total, not from the positions', async () => {
     const assetPosition = HL_CLEARINGHOUSE_STATE.assetPositions[0]
     ;({ restore } = installInfoFetchMock(

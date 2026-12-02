@@ -727,6 +727,8 @@ export interface HyperliquidAccountConfig {
    * accounts only; other modes derive buying power from `marginSummary`.
    */
   availableAfterMaintenance?: DecimalString
+  /** `true` when the account holds spot and perps collateral in one balance. */
+  pooledCollateral: boolean
 }
 
 /**
@@ -810,6 +812,8 @@ export interface LighterAccountConfig {
   userTierName?: string
   /** Lighter `account_trading_mode`: 0 = Classic/Simple, 1 = Unified. */
   accountTradingMode: number
+  /** `true` when the account holds spot and perps collateral in one balance. */
+  pooledCollateral: boolean
   /**
    * Per-asset cross-margin collateral flags for held spot assets, decoded from
    * each asset's `margin_mode`. Meaningful only when `accountTradingMode === 1`;
@@ -877,6 +881,8 @@ export interface OndoAccountConfig {
   referralRebateRate?: number
   /** Canonical Ethereum USDC deposit address, or `null` when none is provisioned. */
   depositAddress: string | null
+  /** `true` when the account holds spot and perps collateral in one balance. */
+  pooledCollateral: boolean
 }
 
 /**
@@ -914,6 +920,8 @@ export interface ExtendedAccountConfig {
   accountCreated: boolean
   /** Venue balance figures. Absent without credentials, which read no balance. */
   balance?: ExtendedAccountBalance
+  /** `true` when the account holds spot and perps collateral in one balance. */
+  pooledCollateral: boolean
 }
 
 /**

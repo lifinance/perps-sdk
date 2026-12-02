@@ -264,6 +264,7 @@ export const getAccount = async (
     abstractionMode: abstractionResult,
     agents: agentsResult,
     dexStates,
+    pooledCollateral: isUnifiedAbstraction(abstractionResult),
     ...(isUnifiedAbstraction(abstractionResult)
       ? {
           availableAfterMaintenance: getAvailableAfterMaintenance(
