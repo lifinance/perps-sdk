@@ -182,7 +182,7 @@ interface OrderFeed {
   index: number
 }
 
-const headOf = (feed: OrderFeed): OrderEntry | undefined => {
+const resolveFeedHead = (feed: OrderFeed): OrderEntry | undefined => {
   for (; feed.index < feed.entries.length; feed.index++) {
     const entry = feed.entries[feed.index]
     if (entry !== undefined) {
@@ -926,7 +926,7 @@ export const ondoProvider = (
             ),
             sources.length === 0 ? Promise.resolve() : marketRegistry().sync(),
           ])
-          const toEntry = (
+          const buildOrderEntry = (
             raw: OndoOrder | OndoTwapOrder
           ): OrderEntry | undefined => {
             const market = marketDisplay(raw.market)
@@ -947,7 +947,7 @@ export const ondoProvider = (
             }
             const { source, position, page } = result
             const offset = position?.offset ?? 0
-            const entries = page.result.slice(offset).map(toEntry)
+            const entries = page.result.slice(offset).map(buildOrderEntry)
             return [
               {
                 source,
@@ -973,7 +973,7 @@ export const ondoProvider = (
             let newestEntry: OrderEntry | undefined
             let pending = false
             for (const feed of feeds) {
-              const entry = headOf(feed)
+              const entry = resolveFeedHead(feed)
               if (entry === undefined) {
                 pending ||= feed.nextCursor !== undefined
               } else if (
@@ -991,7 +991,7 @@ export const ondoProvider = (
             newest.index++
           }
           for (const feed of feeds) {
-            const remaining = headOf(feed) !== undefined
+            const remaining = resolveFeedHead(feed) !== undefined
             if (feed.source === 'twaps') {
               if (remaining) {
                 next.twaps = feed.entries
