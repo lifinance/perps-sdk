@@ -164,11 +164,11 @@ describe('mapOrder', () => {
     )
   })
   it.each([
-    ['open', OrderStatus.OPEN, '0.0002'],
-    ['reduceOnlyCanceled', OrderStatus.CANCELLED, '0.0002'],
-    ['filled', OrderStatus.FILLED, '0'],
-  ] as const)('keeps %s status when the reduce-only filled size is unknown', (venueStatus, status, sz) => {
-    const order = raw({ origSz: '0.0004', sz, reduceOnly: true })
+    ['open', OrderStatus.OPEN],
+    ['canceled', OrderStatus.CANCELLED],
+    ['reduceOnlyCanceled', OrderStatus.CANCELLED],
+  ] as const)('keeps %s status when the reduce-only filled size is unknown', (venueStatus, status) => {
+    const order = raw({ origSz: '0.0004', sz: '0.0002', reduceOnly: true })
     expect(
       mapOrder(
         venueStatus === 'open' ? order : { ...detail(venueStatus), order },
@@ -177,8 +177,17 @@ describe('mapOrder', () => {
     ).toMatchObject({
       status,
       originalSize: '0.0004',
-      remainingSize: sz,
+      remainingSize: '0.0002',
       filledSize: null,
+    })
+  })
+  it('reports the size difference of a filled reduce-only order', () => {
+    const order = raw({ origSz: '0.0002', sz: '0.0', reduceOnly: true })
+    expect(mapOrder({ ...detail('filled'), order }, MARKET)).toMatchObject({
+      status: OrderStatus.FILLED,
+      originalSize: '0.0002',
+      remainingSize: '0.0',
+      filledSize: '0.0002',
     })
   })
   it('reports a known zero when the reduce-only size is unchanged', () => {

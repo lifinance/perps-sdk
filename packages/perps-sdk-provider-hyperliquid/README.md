@@ -349,10 +349,20 @@ size. The remaining size never falls below zero. The filled size preserves the
 actual execution, even when it exceeds the original size.
 
 Hyperliquid can reduce the remaining size of a reduce-only order without a
-trade. When `sz` is below `origSz`, `getOrders`, `getOrder`, and `orderUpdates`
-report `filledSize: null` and do not infer a partial fill from the difference.
-They preserve `originalSize` as `origSz` and `remainingSize` as `sz`.
-These order reads do not query the account fills to calculate this value.
+trade. Thus, `getOrders`, `getOrder`, and `orderUpdates` use the status of a
+reduce-only order with `sz` below `origSz` to set `filledSize`:
+
+| SDK status | `filledSize` |
+| --- | --- |
+| FILLED | `origSz` minus `sz` |
+| All other statuses, for example OPEN, TRIGGERED, and CANCELLED | `null` |
+
+A `null` value means that the order data does not give the traded size. The
+reads do not infer a partial fill from the difference. When a filled
+reduce-only order was larger than the position, Hyperliquid limits the trade
+to the position size. Then `filledSize` is larger than the traded size.
+All reads preserve `originalSize` as `origSz` and `remainingSize` as `sz`.
+These order reads do not query the account fills to calculate the filled size.
 
 The venue returns at most 2,000 historical orders. The provider returns the
 available matching rows in one response; it does not expose older pages.

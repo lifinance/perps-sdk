@@ -314,8 +314,12 @@ export const mapOrder = (
   }
   const lifecycle = mapOrderLifecycle(venueStatus)
   const sizeDecreased = isDecimalStringGreaterThan(sizeDifference, '0')
-  // Hyperliquid can reduce the size of a reduce-only order without a trade.
-  const filledSize = o.reduceOnly && sizeDecreased ? null : sizeDifference
+  // Hyperliquid can reduce the size of a reduce-only order without a trade. A
+  // filled order keeps the difference, which overstates a fill capped at the position.
+  const filledSize =
+    o.reduceOnly && sizeDecreased && lifecycle.status !== OrderStatus.FILLED
+      ? null
+      : sizeDifference
   let status = lifecycle.status
   if (parentOrderId !== undefined && !('order' in raw)) {
     status = OrderStatus.PENDING
