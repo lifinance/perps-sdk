@@ -301,6 +301,8 @@ describe('PerpsClient.planDeposit', () => {
       const { client, plugin } = clientWith(flows.hyperliquid, accountExists)
       await expect(plan(client, sources.arbitrumUsdc)).resolves.toEqual({
         kind: 'ready',
+        provider: 'venue',
+        address,
         flow: flows.hyperliquid,
         createsAccount: !accountExists,
         steps: [{ kind: 'lifiSwap', route: hyperliquidRoute }],
@@ -326,6 +328,8 @@ describe('PerpsClient.planDeposit', () => {
       const { client } = clientWith(flows.lighterAccount)
       await expect(plan(client, sources.ethereumUsdc)).resolves.toEqual({
         kind: 'ready',
+        provider: 'venue',
+        address,
         flow: flows.lighterAccount,
         createsAccount: false,
         steps: [{ kind: 'lifiSwap', route: lighterRoute }],
@@ -423,6 +427,8 @@ describe('PerpsClient.planDeposit', () => {
       const { client } = clientWith(flows.ondo, false)
       await expect(plan(client, sources.arbitrumUsdc)).resolves.toEqual({
         kind: 'ready',
+        provider: 'venue',
+        address,
         flow: flows.ondo,
         createsAccount: true,
         steps: [{ kind: 'lifiSwap', route: ondoRoute }],
@@ -441,6 +447,8 @@ describe('PerpsClient.planDeposit', () => {
       const { client } = clientWith(flows.ondo)
       await expect(plan(client, sources.ethereumUsdc)).resolves.toEqual({
         kind: 'ready',
+        provider: 'venue',
+        address,
         flow: flows.ondo,
         createsAccount: false,
         steps: [
@@ -583,6 +591,8 @@ describe('PerpsClient.planDeposit', () => {
 
       await expect(plan(client, sources.arbitrumUsdc)).resolves.toEqual({
         kind: 'ready',
+        provider: 'venue',
+        address,
         flow,
         createsAccount: false,
         steps: [
@@ -672,6 +682,8 @@ describe('PerpsClient.planDeposit', () => {
       const { client } = clientWith(flows.lighterPipeline, accountExists)
       await expect(plan(client, sources.ethereumUsdc)).resolves.toEqual({
         kind: 'ready',
+        provider: 'venue',
+        address,
         flow: flows.lighterPipeline,
         createsAccount: !accountExists,
         steps: [
@@ -808,6 +820,8 @@ describe('PerpsClient.planDeposit', () => {
       const { client } = clientWith(flows.lighterRh, accountExists)
       await expect(plan(client, sources.robinhoodUsdg)).resolves.toEqual({
         kind: 'ready',
+        provider: 'venue',
+        address,
         flow: flows.lighterRh,
         createsAccount: !accountExists,
         steps: [
