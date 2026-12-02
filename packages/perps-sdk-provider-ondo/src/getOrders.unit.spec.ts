@@ -80,6 +80,20 @@ type Page = {
   result: (OndoOrder | OndoTwapOrder)[] | OndoOrder | OndoTwapOrder | null
   pageInfo?: { nextCursor: string }
 }
+const TERMINAL_STATUSES = [
+  OrderStatus.FILLED,
+  OrderStatus.CANCELLED,
+  OrderStatus.REJECTED,
+  OrderStatus.EXPIRED,
+]
+const venuePage = (rows: (OndoOrder | OndoTwapOrder)[], url: URL): Page => {
+  const start = Number(url.searchParams.get('cursor') ?? 0)
+  const end = start + Number(url.searchParams.get('limit'))
+  return {
+    result: rows.slice(start, end),
+    ...(end < rows.length ? { pageInfo: { nextCursor: String(end) } } : {}),
+  }
+}
 
 const setup = async (
   route: (url: URL) => Page | Response,
@@ -199,6 +213,95 @@ describe('Ondo getOrders', () => {
       [OrderType.TWAP, OrderStatus.FILLED],
     ])
   })
+  it('returns an ended TWAP before an older regular order', async () => {
+    const { provider } = await setup((url) => ({
+      result:
+        url.pathname === '/v1/perps/twap/orders/history'
+          ? [
+              twapFixture({
+                orderStatus: 'completed',
+                filledSize: '12',
+                finishTime: '2026-04-01T15:00:00Z',
+              }),
+            ]
+          : [
+              orderFixture({
+                status: 'fullyfilled',
+                filledSize: '12',
+                createdAt: '2026-03-31T14:30:00Z',
+              }),
+            ],
+    }))
+    const result = await provider.getOrders({
+      address: ADDRESS,
+      statuses: TERMINAL_STATUSES,
+    })
+    expect(result.orders.map((order) => [order.orderId, order.type])).toEqual([
+      ['twap-1', OrderType.TWAP],
+      ['order-1', OrderType.LIMIT],
+    ])
+  })
+  it('pages regular, trigger, and TWAP rows newest first with each row once', async () => {
+    const at = (minute: number) =>
+      `2026-04-01T14:${String(minute).padStart(2, '0')}:00Z`
+    const filled = { status: 'fullyfilled', filledSize: '12' } as const
+    const regular = [
+      orderFixture({ orderId: 'limit-12', createdAt: at(12), ...filled }),
+      orderFixture({ orderId: 'open-11', createdAt: at(11) }),
+      orderFixture({
+        orderId: 'stop-9',
+        createdAt: at(9),
+        type: 'stopMarket',
+        stopOrderType: 'stopLoss',
+        triggerPrice: '240',
+        ...filled,
+      }),
+      orderFixture({
+        orderId: 'limit-8',
+        createdAt: at(8),
+        status: 'canceled',
+      }),
+      orderFixture({
+        orderId: 'limit-4',
+        createdAt: at(4),
+        status: 'canceled',
+      }),
+      orderFixture({ orderId: 'limit-2', createdAt: at(2), ...filled }),
+    ]
+    const twaps = [10, 6, 3].map((minute) =>
+      twapFixture({
+        twapId: `twap-${minute}`,
+        orderStatus: 'completed',
+        startTime: at(minute),
+        finishTime: at(minute + 1),
+      })
+    )
+    const { provider } = await setup((url) =>
+      venuePage(url.pathname === '/v1/perps/orders' ? regular : twaps, url)
+    )
+    const pages: string[][] = []
+    let cursor: string | undefined
+    do {
+      const page = await provider.getOrders({
+        address: ADDRESS,
+        statuses: TERMINAL_STATUSES,
+        limit: 2,
+        cursor,
+      })
+      pages.push(page.orders.map((order) => order.orderId))
+      expect(page.pagination.hasMore).toBe(page.pagination.cursor !== undefined)
+      cursor = page.pagination.cursor
+    } while (cursor !== undefined && pages.length < 10)
+    expect(pages).toEqual([
+      ['limit-12'],
+      ['twap-10', 'stop-9'],
+      ['limit-8'],
+      ['twap-6'],
+      ['limit-4', 'twap-3'],
+      ['limit-2'],
+    ])
+    expect(new Set(pages.flat()).size).toBe(pages.flat().length)
+  })
   it('reads the unfiltered order list once for a mixed filter and keeps only the requested statuses', async () => {
     const { provider, requests } = await setup((url) => ({
       result:
@@ -271,29 +374,44 @@ describe('Ondo getOrders', () => {
     const { provider, requests } = await setup((url) => {
       if (url.pathname === '/v1/perps/orders') {
         return url.searchParams.has('cursor')
-          ? { result: [orderFixture({ orderId: 'order-2' })] }
+          ? {
+              result: [
+                orderFixture({
+                  orderId: 'order-2',
+                  createdAt: '2026-04-01T14:10:00Z',
+                }),
+              ],
+            }
           : {
               result: [orderFixture()],
               pageInfo: { nextCursor: 'regular-next' },
             }
       }
-      return { result: [twapFixture(), twapFixture({ twapId: 'twap-2' })] }
+      return {
+        result: [
+          twapFixture({ twapId: 'twap-2', startTime: '2026-04-01T14:00:00Z' }),
+          twapFixture({ startTime: '2026-04-01T14:20:00Z' }),
+        ],
+      }
     })
     const first = await provider.getOrders({ address: ADDRESS, limit: 2 })
-    expect(first.orders.map((order) => order.orderId)).toEqual([
-      'order-1',
-      'twap-1',
-    ])
+    expect(first.orders.map((order) => order.orderId)).toEqual(['order-1'])
     const second = await provider.getOrders({
       address: ADDRESS,
       limit: 2,
       cursor: first.pagination.cursor,
     })
     expect(second.orders.map((order) => order.orderId)).toEqual([
+      'twap-1',
       'order-2',
-      'twap-2',
     ])
-    expect(second.pagination.hasMore).toBe(false)
+    const third = await provider.getOrders({
+      address: ADDRESS,
+      limit: 2,
+      cursor: second.pagination.cursor,
+    })
+    expect(third.orders.map((order) => order.orderId)).toEqual(['twap-2'])
+    expect(third.pagination.hasMore).toBe(false)
     const regular = requests.filter(
       ({ url }) => url.pathname === '/v1/perps/orders'
     )
