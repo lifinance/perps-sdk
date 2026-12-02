@@ -15,6 +15,7 @@ export {
   createPerpsClient,
   DEFAULT_API_URL,
 } from './client/createPerpsClient.js'
+export { DEPOSIT_RUN_MAX_AGE_MS } from './client/depositRunRecord.js'
 export {
   PerpsClient,
   SETUP_STALE_ERROR_CODES,
@@ -271,11 +272,13 @@ export type {
   CancelOrdersParams,
   CancelTwapOrderParams as ClientCancelTwapOrderParams,
   CreateReferralCodeActionParams,
+  ExecuteDepositOptions,
   ExecuteMetaActionParams,
   GetAccountResult,
   GetDepositFlowParams,
   GetDepositStatusParams,
   GetMarginHealthParams,
+  GetPendingDepositParams,
   GetPortfolioHistoryParams,
   GetSetupParams,
   GetWithdrawableBalancesParams,
@@ -321,6 +324,12 @@ export type {
   DepositStepVenueDeposit,
   VenueDepositGasUnits,
 } from './types/deposit.js'
+export type {
+  DepositRunPhase,
+  DepositRunState,
+  DepositStepState,
+  DepositStepStatus,
+} from './types/depositRun.js'
 export type {
   ActionSignerContribution,
   LiquidationEstimateParams,

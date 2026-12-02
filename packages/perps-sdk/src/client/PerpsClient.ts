@@ -58,16 +58,20 @@ import {
   type GetOrdersParams,
 } from '../services/getOrders.js'
 import { getProviders } from '../services/getProviders.js'
+import { localStorageAdapter } from '../storage/encryptedStorage.js'
+import type { StorageAdapter } from '../storage/types.js'
 import type {
   BuildProviderSetupParams,
   CancelOrdersParams,
   CancelTwapOrderParams,
   CreateReferralCodeActionParams,
+  ExecuteDepositOptions,
   ExecuteMetaActionParams,
   GetAccountResult,
   GetDepositFlowParams,
   GetDepositStatusParams,
   GetMarginHealthParams,
+  GetPendingDepositParams,
   GetPortfolioHistoryParams,
   GetSetupParams,
   GetWithdrawableBalancesParams,
@@ -91,7 +95,12 @@ import type {
   SDKRequestOptions,
   SwitchChainHook,
 } from '../types/config.js'
-import type { DepositFlow, DepositPlan } from '../types/deposit.js'
+import type {
+  DepositFlow,
+  DepositPlan,
+  DepositPlanReady,
+} from '../types/deposit.js'
+import type { DepositRunState } from '../types/depositRun.js'
 import type {
   ActionSignerContribution,
   PerpsProvider,
@@ -117,6 +126,7 @@ import {
   userEip712TargetChainId,
 } from '../utils/switchChain.js'
 import { createPerpsClient } from './createPerpsClient.js'
+import { buildDepositRunState, readPendingDeposit } from './depositRunRecord.js'
 import { requireProvider as resolveProvider } from './requireProvider.js'
 
 /** LI.FI integrator of a client built without an `integrator`. */
@@ -366,6 +376,8 @@ export class PerpsClient {
   private _userWallet: PerpsSDKClient['userWallet'] | undefined
   private _switchChain: SwitchChainHook | undefined
   private lifiClient: Promise<SDKClient> | undefined
+  private lifiExecutionClient: Promise<SDKClient> | undefined
+  private readonly storage: StorageAdapter
   private readonly setupStaleListeners = new Set<SetupStaleListener>()
   private readonly pendingSetupChecks = new Map<
     string,
@@ -380,6 +392,7 @@ export class PerpsClient {
       providers: options.providers,
     })
     this._switchChain = options.switchChain
+    this.storage = options.storage ?? localStorageAdapter
   }
 
   /**
@@ -478,6 +491,45 @@ export class PerpsClient {
       })
     )
     return this.lifiClient
+  }
+
+  /**
+   * {@link getLifiClient} with the EVM execution provider that signs with
+   * the configured user wallet and switches chains through the `switchChain`
+   * hook. `@lifi/sdk-provider-ethereum` is an optional peer, so it loads on
+   * the first deposit run.
+   */
+  private getLifiExecutionClient(): Promise<SDKClient> {
+    this.lifiExecutionClient ??= Promise.all([
+      this.getLifiClient(),
+      import('@lifi/sdk-provider-ethereum'),
+    ]).then(([lifi, { EthereumProvider }]) => {
+      lifi.setProviders([
+        EthereumProvider({
+          getWalletClient: async () => this.requireUserWallet(),
+          switchChain: (chainId) =>
+            switchSigningChain(
+              this.requireUserWallet(),
+              chainId,
+              this._switchChain
+            ),
+        }),
+      ])
+      return lifi
+    })
+    return this.lifiExecutionClient
+  }
+
+  /** @throws {PerpsError} `SDKError` when no user wallet is configured. */
+  private requireUserWallet(): PerpsClientSigner {
+    const wallet = this.sdkClient.userWallet
+    if (!wallet) {
+      throw new PerpsError(
+        PerpsErrorCode.SDKError,
+        'No user wallet configured; call setUserWallet() before a deposit.'
+      )
+    }
+    return wallet
   }
 
   private async getProviderMetadata(provider: string): Promise<Provider> {
@@ -1133,6 +1185,75 @@ export class PerpsClient {
       params,
       options
     )
+  }
+
+  /**
+   * Run the steps of `plan` in order with the configured user wallet and
+   * `switchChain` hook, then wait for the venue credit. Each step completes
+   * on its own signal: LI.FI `/status` `DONE` for a route step, the receipt
+   * for a `rawTransfer` or `venueDeposit` step. A `lifiSwap` final step and
+   * an account-creating plan are credited by that signal and the account;
+   * any other final step by {@link getDepositStatus}. The `storage` option
+   * holds the state while the phase is `sending` or `sent`.
+   *
+   * @returns The `credited` or `failed` state.
+   * @throws The abort reason of `options.signal`, with the saved state kept.
+   * @throws {PerpsError} `SDKError` when no user wallet is configured, or
+   *   when a wallet without a `switchChain` hook is on another chain than a
+   *   step needs. An error after a step broadcast a transaction keeps the
+   *   saved state for a resume; before any broadcast of the current step it
+   *   gives a `failed` state instead. Without the optional `@lifi/sdk` and
+   *   `@lifi/sdk-provider-ethereum` peers, the import of those packages
+   *   rejects.
+   * @public
+   */
+  async executeDeposit(
+    plan: DepositPlanReady,
+    options: ExecuteDepositOptions = {}
+  ): Promise<DepositRunState> {
+    return this.resumeDeposit(buildDepositRunState(plan), options)
+  }
+
+  /**
+   * Continue a run that {@link executeDeposit} saved, with the contract of
+   * that method. A step whose transaction is broadcast waits for that
+   * transaction instead of a second broadcast. A `credited` or `failed`
+   * state resolves unchanged.
+   *
+   * @public
+   */
+  async resumeDeposit(
+    state: DepositRunState,
+    options: ExecuteDepositOptions = {}
+  ): Promise<DepositRunState> {
+    const [{ runDeposit }, lifi] = await Promise.all([
+      import('./runDeposit.js'),
+      this.getLifiExecutionClient(),
+    ])
+    return runDeposit(
+      {
+        client: this,
+        lifi,
+        storage: this.storage,
+        userWallet: () => this.requireUserWallet(),
+        switchChain: this._switchChain,
+      },
+      state,
+      options
+    )
+  }
+
+  /**
+   * The saved run of `params.provider` and `params.address` whose phase is
+   * `sending` or `sent`, or `undefined`. A corrupt record, a terminal
+   * record, and a record older than `DEPOSIT_RUN_MAX_AGE_MS` are removed.
+   *
+   * @public
+   */
+  async getPendingDeposit(
+    params: GetPendingDepositParams
+  ): Promise<DepositRunState | undefined> {
+    return readPendingDeposit(this.storage, params.provider, params.address)
   }
 
   /**

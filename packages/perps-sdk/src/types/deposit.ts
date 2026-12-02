@@ -206,6 +206,9 @@ export interface DepositPlanSetupRequired {
  */
 export interface DepositPlanReady {
   kind: 'ready'
+  provider: string
+  /** The address that the deposit funds. */
+  address: Address
   flow: DepositFlowLifiSwap | DepositFlowVenueDepositPipeline
   /** The provider reported no account for the address before the deposit. */
   createsAccount: boolean
