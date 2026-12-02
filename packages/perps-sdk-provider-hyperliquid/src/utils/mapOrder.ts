@@ -214,7 +214,8 @@ function venueError(message: string): PerpsError {
 }
 
 /**
- * Normalize regular, trigger, and TWAP rows through one lifecycle model.
+ * Normalize regular, trigger, and TWAP rows through one lifecycle model. An
+ * open row with `parentOrderId` is a TP/SL leg that waits for its parent fill.
  */
 export const mapOrder = (
   raw: HlOrderLike | HlOrderDetail | HlTwapHistoryEntry,
@@ -317,7 +318,7 @@ export const mapOrder = (
   // Hyperliquid can reduce the size of a reduce-only order without a trade.
   const filledSize = o.reduceOnly && sizeDecreased ? null : sizeDifference
   let status = lifecycle.status
-  if (parentOrderId !== undefined && !('order' in raw)) {
+  if (parentOrderId !== undefined && status === OrderStatus.OPEN) {
     status = OrderStatus.PENDING
   } else if (
     status === OrderStatus.OPEN &&

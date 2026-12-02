@@ -12,6 +12,7 @@ import {
   isDecimalString,
   isDecimalStringZero,
   isSpotCategory,
+  isTriggerOrder,
   type MarketRegistry,
   PerpsError,
   type PerpsSDKClient,
@@ -43,6 +44,7 @@ import type {
   Balance,
   DecimalString,
   MarketContext,
+  MarketDisplay,
   Order,
   OrderbookLevel,
   OrderbookResponse,
@@ -62,6 +64,7 @@ import { requireAccountExists } from '../services/getAccountExists.js'
 import type {
   HlActiveAssetData,
   HlAssetPosition,
+  HlFrontendOpenOrders,
   HlOrderDetail,
   HlOrderStatusResponse,
   HlSpotClearinghouseState,
@@ -108,6 +111,7 @@ import {
   sumUnrealizedPnl,
 } from '../utils/index.js'
 import { mapOrderRow } from '../utils/mapOrder.js'
+import { resolveOpenOrdersDexName } from '../utils/marketDisplay.js'
 
 /** HL's compact `l2` snapshot carries 20 levels per side. */
 const HL_L2_BOOK_MAX_LEVELS_PER_SIDE = 20
@@ -1199,6 +1203,7 @@ export class HyperliquidWsProvider extends WsProviderBase<object> {
         return
       }
       const user = key.slice('orderUpdates:'.length)
+      const openOrderReads = new Map<string, Promise<HlFrontendOpenOrders>>()
       const mapped = await Promise.all(
         data.map(async (update) => {
           const basic = update.order
@@ -1208,9 +1213,29 @@ export class HyperliquidWsProvider extends WsProviderBase<object> {
           ) {
             return undefined
           }
-          let detail: HlOrderDetail
           try {
-            detail = await this.readOrderDetail(user, client, update)
+            const detail = await this.readOrderDetail(user, client, update)
+            const order = mapOrderRow(basic.coin, this.registry, (resolved) =>
+              mapOrder(detail, resolved)
+            )
+            if (
+              order === undefined ||
+              detail.status !== 'open' ||
+              detail.order.isPositionTpsl === true ||
+              !isTriggerOrder(order)
+            ) {
+              return order
+            }
+            const parentOrderId = await this.readParentOrderId(
+              user,
+              client,
+              order.market,
+              basic.oid,
+              openOrderReads
+            )
+            return parentOrderId === undefined
+              ? order
+              : mapOrder(detail, order.market, parentOrderId)
           } catch (error) {
             if (!(error instanceof PerpsError)) {
               throw error
@@ -1222,9 +1247,6 @@ export class HyperliquidWsProvider extends WsProviderBase<object> {
             )
             return undefined
           }
-          return mapOrderRow(basic.coin, this.registry, (resolved) =>
-            mapOrder(detail, resolved)
-          )
         })
       )
       if (epoch !== this.orderUpdatesEpoch || key !== this.orderUpdatesKey) {
@@ -1278,6 +1300,30 @@ export class HyperliquidWsProvider extends WsProviderBase<object> {
         cloid: basic.cloid ?? response.order.order.cloid,
       },
     }
+  }
+
+  // The stream row does not name the parent of a TP/SL leg; the open-order read lists the leg under it.
+  private async readParentOrderId(
+    user: string,
+    client: PerpsSDKClient,
+    market: MarketDisplay,
+    oid: number,
+    openOrderReads: Map<string, Promise<HlFrontendOpenOrders>>
+  ): Promise<string | undefined> {
+    const dex = resolveOpenOrdersDexName(market)
+    let read = openOrderReads.get(dex)
+    if (read === undefined) {
+      read = infoRequest<HlFrontendOpenOrders>(
+        this.orderApiUrl,
+        { type: 'frontendOpenOrders', user, ...(dex ? { dex } : {}) },
+        hlInfoOptions(client)
+      )
+      openOrderReads.set(dex, read)
+    }
+    const parent = (await read).find((order) =>
+      order.children?.some((child) => child.oid === oid)
+    )
+    return parent === undefined ? undefined : String(parent.oid)
   }
 
   private handleUserFills(data: HlWsUserFillsData) {

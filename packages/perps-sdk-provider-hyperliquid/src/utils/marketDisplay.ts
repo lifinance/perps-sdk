@@ -1,5 +1,5 @@
 import { isSpotCategory } from '@lifi/perps-sdk'
-import type { Asset, Market } from '@lifi/perps-types'
+import type { Asset, Market, MarketDisplay } from '@lifi/perps-types'
 import { MAIN_DEX_NAME, MAIN_MARKET_ID, PROVIDER_KEY } from '../constants.js'
 import { applyLogoOverride } from './assetLogo.js'
 
@@ -22,6 +22,17 @@ export const coinAsset = (coin: string): Asset =>
   })
 
 /**
+ * Wire `dex` name of the `frontendOpenOrders` read that lists a market's
+ * orders. The main perps dex read also lists spot orders.
+ */
+export const resolveOpenOrdersDexName = ({
+  categoryId,
+}: Pick<MarketDisplay, 'categoryId'>): string =>
+  isSpotCategory(categoryId) || categoryId === MAIN_MARKET_ID
+    ? MAIN_DEX_NAME
+    : categoryId
+
+/**
  * Distinct wire `dex` names to fan `clearinghouseState` / `frontendOpenOrders`
  * reads across, derived from the backend market list. Spot is excluded (it has
  * no clearinghouseState); the main perp dex maps to the empty string. A dex
@@ -36,7 +47,7 @@ export const perpsDexNames = (markets: readonly Market[]): string[] => {
     if (isSpotCategory(m.categoryId)) {
       continue
     }
-    const name = m.categoryId === MAIN_MARKET_ID ? MAIN_DEX_NAME : m.categoryId
+    const name = resolveOpenOrdersDexName(m)
     hasLiveMarket.set(
       name,
       (hasLiveMarket.get(name) ?? false) || m.isDelisted !== true

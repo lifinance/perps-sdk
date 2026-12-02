@@ -361,6 +361,11 @@ The `orderUpdates` WebSocket feed omits execution metadata. The provider reads
 `orderStatus` for each update, then retains the stream's status and quantities.
 The provider emits frames in stream order after these HTTP reads finish.
 Unavailable metadata reports a decode failure instead of inventing an order type.
+An open trigger order that is not a position TP/SL needs one more read. The
+provider reads `frontendOpenOrders` for the dex of its market, one time for each
+frame. When that read lists the order under a resting parent, the update gives
+PENDING and the parent's `oid` in `parentOrderId`, as `getOrders` does. A failed
+read removes that row from the frame.
 
 ## Liquidations
 
