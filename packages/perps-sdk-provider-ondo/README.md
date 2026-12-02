@@ -130,11 +130,12 @@ negative when the rebate exceeds the fee.
 Only an unknown status throws `PerpsError`.
 
 `getOrders({ statuses })` defaults to `ACTIVE_ORDER_STATUSES`: `PENDING`,
-`OPEN`, `PARTIALLY_FILLED`, and `TRIGGERED`. Active reads use
-`/v1/perps/orders?status=open` and `/v1/perps/twap/orders/running`.
-Terminal reads use the documented order history queries
-`/v1/perps/orders?status=canceled` and `/v1/perps/orders?status=fullyfilled`,
-plus `/v1/perps/twap/orders/history`. A mixed filter reads both endpoint groups.
+`OPEN`, `PARTIALLY_FILLED`, and `TRIGGERED`. An active read uses
+`/v1/perps/orders?activeOnly=true` and `/v1/perps/twap/orders/running`.
+A terminal read uses `/v1/perps/orders` with no status filter, because the
+venue rejects a `status` query. It also uses `/v1/perps/twap/orders/history`.
+A mixed filter reads both endpoint groups. In that case, the terminal read
+replaces the `activeOnly=true` read.
 The provider applies the exact requested status filter after the mapper.
 
 ```ts
@@ -146,6 +147,15 @@ const history = await getOrders(client, {
   statuses: [OrderStatus.FILLED, OrderStatus.CANCELLED],
 })
 ```
+
+`getOrders` returns the regular, trigger, and TWAP rows in one list. The
+list starts with the row of the newest `createdAt`. The `createdAt` of a TWAP
+row is the venue `startTime`.
+
+A page can hold fewer rows than `limit` while `pagination.hasMore` is `true`.
+This occurs when an Ondo endpoint has more rows on a next page. The provider
+cannot place the rows of the other endpoints before it reads that page. To get
+the next rows, pass the returned cursor unchanged.
 
 `marketId` restricts provider reads to one market. The pagination cursor keeps
 each endpoint's position independent. Pass the returned cursor unchanged to
