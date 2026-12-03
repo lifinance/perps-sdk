@@ -51,6 +51,7 @@ import {
   type TxflowAgentKey,
   TxflowAgentStore,
 } from './signers/TxflowAgentStore.js'
+import { positionRemovableMargin } from './utils/removableMargin.js'
 import { requireVenue } from './utils/venue.js'
 
 /**
@@ -326,9 +327,7 @@ export function txflowProvider(
 
     estimateLiquidationPrice: estimateLiquidationPriceAtMarketRate,
 
-    // TxFlow's isolated-margin floor is not published; it has its own
-    // `preCheckIsolatedMarginAdjust` read for that.
-    positionRemovableMargin: () => undefined,
+    positionRemovableMargin,
 
     projectConfig: (
       config: AccountConfig,
