@@ -3,6 +3,7 @@ import {
   ActionRelay,
   ActionType,
   ActivityType,
+  LiquidationMethod,
   MarginMode,
   OrderStatus,
   OrderType,
@@ -22,6 +23,7 @@ import {
   OPEN_POSITION,
   PROVIDER_METADATA,
   recordedBody,
+  tradeRow,
   venueBody,
 } from '../test/venueFixtures.js'
 import {
@@ -367,6 +369,27 @@ describe('extendedProvider', () => {
     })
     expect(items[0].builderFee).toBeUndefined()
     expect(pagination.hasMore).toBe(false)
+  })
+
+  it('getFills marks liquidation and deleverage trades', async () => {
+    stubFetch({
+      '/api/v1/user/trades': {
+        body: venueBody([
+          tradeRow('2123010000000000011', 'TRADE'),
+          tradeRow('2123010000000000012', 'LIQUIDATION'),
+          tradeRow('2123010000000000013', 'DELEVERAGE'),
+        ]),
+      },
+    })
+    const { provider } = await setup()
+
+    const { items } = await provider.getFills({ address: ADDRESS, limit: 20 })
+
+    expect(items.map((fill) => fill.liquidation)).toEqual([
+      undefined,
+      {},
+      { method: LiquidationMethod.DELEVERAGE },
+    ])
   })
 
   it('getActivity maps the recorded deposit and withdrawal', async () => {

@@ -6,22 +6,34 @@ import {
 import {
   type Fill,
   FillClassification,
+  type FillLiquidation,
+  LiquidationMethod,
   LiquidityRole,
   type MarketDisplay,
   OrderSide,
 } from '@lifi/perps-types'
 import type { ExtendedTrade } from '../types/wire.js'
 
+// Extended reports no liquidation method and no mark price on a forced trade.
+const LIQUIDATIONS: Partial<
+  Record<ExtendedTrade['tradeType'], FillLiquidation>
+> = {
+  LIQUIDATION: {},
+  DELEVERAGE: { method: LiquidationMethod.DELEVERAGE },
+}
+
 /**
  * Map an Extended trade to a {@link Fill}. Extended charges the fee in the
  * market's quote asset. The trade does not say how it changed the position,
- * so the classification is the bare side.
+ * so the classification is the bare side. A liquidation or deleverage trade
+ * carries {@link Fill.liquidation}.
  *
  * @public
  */
 export const mapFill = (trade: ExtendedTrade, market: MarketDisplay): Fill => {
   const asset = market.quoteAsset.displaySymbol
   const isBuy = trade.side === 'BUY'
+  const liquidation = LIQUIDATIONS[trade.tradeType]
   return buildFill(
     {
       id: String(trade.id),
@@ -38,6 +50,7 @@ export const mapFill = (trade: ExtendedTrade, market: MarketDisplay): Fill => {
         : {}),
       classification: isBuy ? FillClassification.BUY : FillClassification.SELL,
       createdAt: timestampToIsoString(trade.createdTime),
+      ...(liquidation === undefined ? {} : { liquidation: { ...liquidation } }),
     },
     undefined
   )

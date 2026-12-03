@@ -176,3 +176,22 @@ export const OPEN_ORDERS = [
     expireTime: 1797582000000,
   },
 ]
+
+/** A BTC-USD trade of the test account, with the given Extended trade type. */
+export const tradeRow = (
+  id: string,
+  tradeType: 'TRADE' | 'LIQUIDATION' | 'DELEVERAGE'
+) => ({
+  id: bigId(id),
+  accountId: 330870,
+  market: 'BTC-USD',
+  orderId: bigId(id),
+  side: 'SELL',
+  price: '63000',
+  qty: '0.01',
+  value: '630',
+  fee: '0.315',
+  tradeType,
+  createdTime: 1794998345219,
+  isTaker: true,
+})
