@@ -75,6 +75,7 @@ import { extendedSignActions } from './auth/signActions.js'
 import {
   DEFAULT_EXTENDED_API_URL,
   EXTENDED_BASE_FEE_TIER,
+  EXTENDED_DEFAULT_PAGE_LIMIT,
   EXTENDED_DEPOSIT_COLLATERAL,
   EXTENDED_DEPOSIT_GAS,
   EXTENDED_PROVIDER_KEY,
@@ -133,6 +134,8 @@ const EXTENDED_SETUP = [
 const isUnauthorized = (error: unknown): error is ExtendedApiError =>
   error instanceof ExtendedApiError &&
   error.code === PerpsErrorCode.Unauthorized
+
+const OPEN_ORDERS_CURSOR = 'open:'
 
 const venueError = (code: PerpsErrorCode, message: string): PerpsError => {
   const error = new PerpsError(code, message)
@@ -204,6 +207,20 @@ export const extendedProvider = (
     getMarketRegistry(requireClient(), EXTENDED_PROVIDER_KEY)
 
   const warnDroppedOrder = createWarnOnce()
+
+  const ordersPage = (
+    orders: Order[],
+    limit: number,
+    cursor: string | undefined
+  ): OrdersResponse => ({
+    provider: EXTENDED_PROVIDER_KEY,
+    orders,
+    pagination: {
+      limit,
+      hasMore: cursor !== undefined,
+      ...(cursor === undefined ? {} : { cursor }),
+    },
+  })
 
   const mapOrderOrDrop = (
     raw: ExtendedOrder,
@@ -576,52 +593,75 @@ export const extendedProvider = (
           const wantsClosed =
             statuses === undefined ||
             [...statuses].some((status) => !ACTIVE_ORDER_STATUSES.has(status))
-          const market =
-            params.marketId === undefined
-              ? ''
-              : `?market=${encodeURIComponent(params.marketId)}`
+          const limit = params.limit ?? EXTENDED_DEFAULT_PAGE_LIMIT
           const client = apiClient(opts)
-          // Open orders have no pagination, so they come on the first page only.
-          const [open, history] = await Promise.all([
-            wantsActive && params.cursor === undefined
-              ? client.send<ExtendedOrder[]>(
-                  'GET',
-                  `/api/v1/user/orders${market}`,
-                  { apiKey }
+          const keep = (row: ExtendedOrder): Order[] => {
+            const display = marketDisplay(row.market)
+            return display === undefined
+              ? []
+              : mapOrderOrDrop(row, display).filter(
+                  (order) =>
+                    statuses === undefined || statuses.has(order.status)
                 )
-              : Promise.resolve([]),
-            wantsClosed
-              ? client.getPage<ExtendedOrder>(
-                  '/api/v1/user/orders/history',
-                  apiKey,
-                  {
-                    market: params.marketId,
-                    cursor: params.cursor,
-                    limit: params.limit,
-                  }
-                )
-              : Promise.resolve({ data: [], cursor: undefined }),
-            marketRegistry().sync(),
-          ])
-          const orders = [...open, ...history.data]
-            .flatMap((row) => {
-              const display = marketDisplay(row.market)
-              return display === undefined ? [] : mapOrderOrDrop(row, display)
-            })
-            .filter(
-              (order) => statuses === undefined || statuses.has(order.status)
-            )
-          return {
-            provider: EXTENDED_PROVIDER_KEY,
-            orders,
-            pagination: {
-              limit: params.limit ?? orders.length,
-              hasMore: history.cursor !== undefined,
-              ...(history.cursor === undefined
-                ? {}
-                : { cursor: history.cursor }),
-            },
           }
+          await marketRegistry().sync()
+          // Open orders have no pagination: `open:<n>` resumes them at order n,
+          // and history cursors start once they are all returned.
+          const openOffset =
+            params.cursor === undefined
+              ? 0
+              : params.cursor.startsWith(OPEN_ORDERS_CURSOR)
+                ? Number(params.cursor.slice(OPEN_ORDERS_CURSOR.length))
+                : undefined
+          if (
+            openOffset !== undefined &&
+            !(Number.isSafeInteger(openOffset) && openOffset >= 0)
+          ) {
+            throw venueError(
+              PerpsErrorCode.ValidationError,
+              `Invalid Extended orders cursor: ${params.cursor}`
+            )
+          }
+          let orders: Order[] = []
+          if (openOffset !== undefined && wantsActive) {
+            const market =
+              params.marketId === undefined
+                ? ''
+                : `?market=${encodeURIComponent(params.marketId)}`
+            const open = (
+              await client.send<ExtendedOrder[]>(
+                'GET',
+                `/api/v1/user/orders${market}`,
+                { apiKey }
+              )
+            ).flatMap(keep)
+            orders = open.slice(openOffset, openOffset + limit)
+            const next = openOffset + orders.length
+            if (
+              next < open.length ||
+              (orders.length === limit && wantsClosed)
+            ) {
+              return ordersPage(orders, limit, `${OPEN_ORDERS_CURSOR}${next}`)
+            }
+          }
+          if (!wantsClosed) {
+            return ordersPage(orders, limit, undefined)
+          }
+          const history = await client.walkPages(
+            '/api/v1/user/orders/history',
+            apiKey,
+            {
+              market: params.marketId,
+              cursor: openOffset === undefined ? params.cursor : undefined,
+            },
+            limit - orders.length,
+            keep
+          )
+          return ordersPage(
+            [...orders, ...history.items],
+            limit,
+            history.cursor
+          )
         }
       )
     },
@@ -672,34 +712,35 @@ export const extendedProvider = (
         params.address,
         dataRead('fills read'),
         async ({ apiKey }) => {
-          const [page] = await Promise.all([
-            apiClient(opts).getPage<ExtendedTrade>(
-              '/api/v1/user/trades',
-              apiKey,
-              {
-                cursor: params.cursor,
-                limit: params.limit,
+          await marketRegistry().sync()
+          const limit = params.limit ?? EXTENDED_DEFAULT_PAGE_LIMIT
+          // Extended has no time filter: rows come newest first, so skip the
+          // rows after `endTime` and stop at the first one before `startTime`.
+          const page = await apiClient(opts).walkPages(
+            '/api/v1/user/trades',
+            apiKey,
+            { cursor: params.cursor },
+            limit,
+            (trade: ExtendedTrade) => {
+              if (
+                params.startTime !== undefined &&
+                trade.createdTime < params.startTime
+              ) {
+                return 'stop'
               }
-            ),
-            marketRegistry().sync(),
-          ])
-          const items = page.data
-            .flatMap((trade) => {
               const display = marketDisplay(trade.market)
-              return display === undefined ? [] : [mapFill(trade, display)]
-            })
-            .filter((fill) => {
-              const time = Date.parse(fill.createdAt)
-              return (
-                (params.startTime === undefined || time >= params.startTime) &&
-                (params.endTime === undefined || time <= params.endTime)
-              )
-            })
+              return display === undefined ||
+                (params.endTime !== undefined &&
+                  trade.createdTime > params.endTime)
+                ? []
+                : [mapFill(trade, display)]
+            }
+          )
           return {
             provider: EXTENDED_PROVIDER_KEY,
-            items,
+            items: page.items,
             pagination: {
-              limit: params.limit ?? items.length,
+              limit,
               hasMore: page.cursor !== undefined,
               ...(page.cursor === undefined ? {} : { cursor: page.cursor }),
             },
