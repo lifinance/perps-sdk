@@ -88,8 +88,8 @@ interface SubState {
   params: { scope: string; selector: Record<string, unknown> }
   /** Set on the account wire: the API key is read from the store per send. */
   address?: Address
-  /** Channel key a candle wire emits to; candle frames do not name the market. */
-  candleKey?: string
+  /** Channel key of a public wire; candle frames do not name the market. */
+  channelKey?: string
 }
 
 interface Envelope {
@@ -218,7 +218,10 @@ export class ExtendedWsProvider extends WsProviderBase<SubState> {
     if (isAccountSubscription(sub)) {
       return this.openAccountChannel(sub)
     }
-    const wires = this.publicWires(sub)
+    const channelKey = this.toKey(sub)
+    const wires = this.publicWires(sub).map(
+      ([key, state]): [string, SubState] => [key, { ...state, channelKey }]
+    )
     return this.openWires(
       async () => {
         for (const [key, state] of wires) {
@@ -306,7 +309,6 @@ export class ExtendedWsProvider extends WsProviderBase<SubState> {
                 scope: 'candles',
                 selector: { market: sub.marketId, type: 'last', interval },
               },
-              candleKey: this.toKey(sub),
             },
           ],
         ]
@@ -372,7 +374,9 @@ export class ExtendedWsProvider extends WsProviderBase<SubState> {
     state: SubState
   ): string[] {
     if (state.address === undefined) {
-      return super.resolveChannelKeys(key, state)
+      return state.channelKey === undefined
+        ? super.resolveChannelKeys(key, state)
+        : [state.channelKey]
     }
     const address = state.address.toLowerCase()
     return ACCOUNT_CHANNELS.map((channel) => `${channel}:${address}`)
@@ -469,11 +473,25 @@ export class ExtendedWsProvider extends WsProviderBase<SubState> {
       void this.rejectAccount(key, state)
       return
     }
-    wsLog.subscribeFailure(
-      this.providerKey,
-      key,
-      new Error(message.error.message ?? `code ${message.error.code}`)
+    const error = new PerpsError(
+      PerpsErrorCode.ExchangeRejected,
+      `Extended refused the ${key} subscription: ${message.error.message ?? 'no message'} (code ${message.error.code}).`
     )
+    error.tool = this.providerKey
+    wsLog.subscribeFailure(this.providerKey, key, error)
+    if (state !== undefined) {
+      this.rejectWire(key, state, error)
+    }
+  }
+
+  /** Drop a wire Extended refused, so no reconnect replays it, and fail its channels. */
+  private rejectWire(key: string, state: SubState, error: PerpsError): void {
+    this.unregisterSub(key)
+    this.accountWireRefs.delete(key)
+    this.accounts.delete(key)
+    for (const channelKey of this.resolveChannelKeys(key, state)) {
+      this.rejectChannel(channelKey, error)
+    }
   }
 
   private async rejectAccount(key: string, state: SubState): Promise<void> {
@@ -630,7 +648,7 @@ export class ExtendedWsProvider extends WsProviderBase<SubState> {
   }
 
   private handleCandles(subscription: string, candles: CandleFrame[]): void {
-    const key = this.wireSubs.get(subscription)?.candleKey
+    const key = this.wireSubs.get(subscription)?.channelKey
     if (key === undefined) {
       return
     }
