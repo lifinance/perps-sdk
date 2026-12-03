@@ -26,6 +26,7 @@ import {
   type ProviderGetWithdrawableBalancesParams,
   type ProviderGetWithdrawFlowParams,
   type ProviderWithdrawableBalance,
+  paginateActivity,
   resolveQuote,
   resolveRetryPolicy,
   type SDKRequestOptions,
@@ -92,12 +93,22 @@ import type {
   ExtendedTrade,
 } from './types/wire.js'
 import {
+  decodeActivityCursor,
+  type ExtendedActivitySource,
+  encodeActivityCursor,
+} from './utils/activityCursor.js'
+import {
   EXTENDED_RETRY_DEFAULTS,
   ExtendedApiClient,
   ExtendedApiError,
+  type ExtendedPage,
 } from './utils/apiClient.js'
 import { requireExtendedCollateralAsset } from './utils/collateralAsset.js'
-import { mapAssetOperation, mapFundingPayment } from './utils/mapActivity.js'
+import {
+  mapAssetOperation,
+  mapFundingPayment,
+  mapLiquidationTrade,
+} from './utils/mapActivity.js'
 import { mapFill } from './utils/mapFill.js'
 import { mapOrder } from './utils/mapOrder.js'
 import {
@@ -749,7 +760,7 @@ export const extendedProvider = (
       )
     },
 
-    /** Deposits and withdrawals, or funding payments when asked without them. Other activity types give an empty page. */
+    /** Deposits, withdrawals, funding payments and liquidation or deleverage trades, merged newest first under one cursor. */
     getActivity(
       params: ProviderGetActivityParams,
       opts?: SDKRequestOptions
@@ -758,80 +769,125 @@ export const extendedProvider = (
         params.address,
         dataRead('activity read'),
         async ({ apiKey }) => {
+          const previous = decodeActivityCursor(params.cursor)
           const wanted = (type: ActivityType) =>
             params.type === undefined || params.type.includes(type)
-          const inRange = (timestamp: string) => {
-            const time = Date.parse(timestamp)
-            return (
-              (params.startTime === undefined || time >= params.startTime) &&
-              (params.endTime === undefined || time <= params.endTime)
-            )
-          }
-          if (
-            !wanted(ActivityType.DEPOSIT) &&
-            !wanted(ActivityType.WITHDRAWAL)
-          ) {
-            if (!wanted(ActivityType.FUNDING)) {
-              return {
-                provider: EXTENDED_PROVIDER_KEY,
-                items: [],
-                pagination: { limit: params.limit ?? 0, hasMore: false },
-              }
+          const limit = params.limit ?? EXTENDED_DEFAULT_PAGE_LIMIT
+          const client = apiClient(opts)
+          // A source is read on the first page, then only while its cursor lasts.
+          const read = async <T extends { id: string | number }>(
+            source: ExtendedActivitySource,
+            isWanted: boolean,
+            path: string,
+            query: Record<string, string | number>,
+            timeOf: (row: T) => number
+          ): Promise<ExtendedPage<T>> => {
+            const cursor = previous?.sources[source]
+            if (!isWanted || (previous !== undefined && cursor === undefined)) {
+              return { data: [], cursor: undefined }
             }
-            const [page] = await Promise.all([
-              apiClient(opts).getPage<ExtendedFundingPayment>(
-                '/api/v1/user/funding/history',
-                apiKey,
-                {
-                  startTime: params.startTime ?? 0,
-                  cursor: params.cursor,
-                  limit: params.limit,
-                }
-              ),
-              marketRegistry().sync(),
-            ])
-            const items = page.data.flatMap((payment): ActivityItem[] => {
-              const market = marketDisplay(payment.market)
-              if (market === undefined) {
-                return []
-              }
-              const activity = mapFundingPayment(payment, market)
-              return inRange(activity.timestamp) ? [activity] : []
+            const page = await client.getPage<T>(path, apiKey, {
+              ...query,
+              cursor,
+              limit,
             })
-            return {
-              provider: EXTENDED_PROVIDER_KEY,
-              items,
-              pagination: {
-                limit: params.limit ?? items.length,
-                hasMore: page.cursor !== undefined,
-                ...(page.cursor === undefined ? {} : { cursor: page.cursor }),
-              },
-            }
+            const oldest = page.data.at(-1)
+            // Rows come newest first: past `startTime`, the source is done.
+            return params.startTime !== undefined &&
+              oldest !== undefined &&
+              timeOf(oldest) < params.startTime
+              ? { data: page.data, cursor: undefined }
+              : page
           }
-          const [{ providers }, page] = await Promise.all([
-            getProviders(requireClient(), opts),
-            apiClient(opts).getPage<ExtendedAssetOperation>(
-              '/api/v1/user/assetOperations',
-              apiKey,
-              { cursor: params.cursor, limit: params.limit }
+          const wantsOperations =
+            wanted(ActivityType.DEPOSIT) || wanted(ActivityType.WITHDRAWAL)
+          const wantsLiquidations = wanted(ActivityType.LIQUIDATION)
+          const tradeTime = (trade: ExtendedTrade) => trade.createdTime
+          const [operations, funding, liquidations, deleverages, providers] =
+            await Promise.all([
+              read<ExtendedAssetOperation>(
+                'operations',
+                wantsOperations,
+                '/api/v1/user/assetOperations',
+                {},
+                (operation) => operation.time
+              ),
+              read<ExtendedFundingPayment>(
+                'funding',
+                wanted(ActivityType.FUNDING),
+                '/api/v1/user/funding/history',
+                { startTime: params.startTime ?? 0 },
+                (payment) => payment.paidTime
+              ),
+              read<ExtendedTrade>(
+                'liquidations',
+                wantsLiquidations,
+                '/api/v1/user/trades',
+                { type: 'liquidation' },
+                tradeTime
+              ),
+              read<ExtendedTrade>(
+                'deleverages',
+                wantsLiquidations,
+                '/api/v1/user/trades',
+                { type: 'deleverage' },
+                tradeTime
+              ),
+              wantsOperations
+                ? getProviders(requireClient(), opts).then(
+                    ({ providers }) => providers
+                  )
+                : Promise.resolve(undefined),
+              wanted(ActivityType.FUNDING) || wantsLiquidations
+                ? marketRegistry().sync()
+                : Promise.resolve(),
+            ])
+          const collateral =
+            providers === undefined
+              ? undefined
+              : requireExtendedCollateralAsset(providers)
+          const items: ActivityItem[] = [
+            ...operations.data.flatMap((operation): ActivityItem[] => {
+              const activity =
+                collateral === undefined
+                  ? null
+                  : mapAssetOperation(operation, collateral)
+              return activity === null ? [] : [activity]
+            }),
+            ...funding.data.flatMap((payment): ActivityItem[] => {
+              const market = marketDisplay(payment.market)
+              return market === undefined
+                ? []
+                : [mapFundingPayment(payment, market)]
+            }),
+            ...[...liquidations.data, ...deleverages.data].flatMap(
+              (trade): ActivityItem[] => {
+                const market = marketDisplay(trade.market)
+                return market === undefined
+                  ? []
+                  : [mapLiquidationTrade(trade, market)]
+              }
             ),
-          ])
-          const collateral = requireExtendedCollateralAsset(providers)
-          const items = page.data.flatMap((operation): ActivityItem[] => {
-            const activity = mapAssetOperation(operation, collateral)
-            if (activity === null || !wanted(activity.type)) {
-              return []
-            }
-            return inRange(activity.timestamp) ? [activity] : []
-          })
+          ]
+          const page = paginateActivity(
+            items,
+            previous?.overflow ?? [],
+            { ...params, limit },
+            (overflow) =>
+              encodeActivityCursor({
+                sources: {
+                  operations: operations.cursor,
+                  funding: funding.cursor,
+                  liquidations: liquidations.cursor,
+                  deleverages: deleverages.cursor,
+                },
+                overflow,
+              })
+          )
           return {
             provider: EXTENDED_PROVIDER_KEY,
-            items,
-            pagination: {
-              limit: params.limit ?? items.length,
-              hasMore: page.cursor !== undefined,
-              ...(page.cursor === undefined ? {} : { cursor: page.cursor }),
-            },
+            items: page.items,
+            pagination: page.pagination,
           }
         }
       )
