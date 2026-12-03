@@ -140,8 +140,9 @@ const tpslLegOrder = (
  * Map an Extended order row. A `TPSL` row gives one trigger order for each
  * leg, and both carry the venue id because one cancel removes both legs. A
  * `CONDITIONAL` row is a stop when its trigger moves against the order side:
- * a buy that triggers up, or a sell that triggers down. A `TWAP` row and an
- * unknown status throw `SDKError`, so the caller drops the row.
+ * a buy that triggers up, or a sell that triggers down. A `TWAP` row, an
+ * unknown status, and a row without `filledQty` whose status is not `NEW` or
+ * `UNTRIGGERED` throw, so the caller drops the row.
  *
  * @public
  */
@@ -155,8 +156,12 @@ export function mapOrder(order: ExtendedOrder, market: MarketDisplay): Order[] {
     'qty',
     EXTENDED_PROVIDER_KEY
   )
+  // Extended defines NEW and UNTRIGGERED as unfilled; elsewhere a missing value is unknown.
   const filledSize = unknownToDecimalString(
-    order.filledQty ?? '0',
+    order.filledQty ??
+      (order.status === 'NEW' || order.status === 'UNTRIGGERED'
+        ? '0'
+        : undefined),
     'filledQty',
     EXTENDED_PROVIDER_KEY
   )
