@@ -57,6 +57,7 @@ export const PROVIDER_METADATA: Provider = {
   active: true,
   apiUrl: TESTNET_API_URL,
   depositToken: TESTNET_DEPOSIT_TOKEN,
+  withdrawalFeeUsd: '1',
   setup: [],
   actions: [],
   supportedIntervals: [],

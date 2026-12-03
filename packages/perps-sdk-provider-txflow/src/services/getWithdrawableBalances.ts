@@ -1,7 +1,9 @@
 import {
+  getProviders,
   isDecimalStringGreaterThan,
   type ProviderWithdrawableBalance,
   type SDKRequestOptions,
+  unknownToDecimalString,
 } from '@lifi/perps-sdk'
 import type { Address } from '@lifi/perps-types'
 import { TXFLOW_PROVIDER_KEY } from '../constants.js'
@@ -14,13 +16,18 @@ export interface GetWithdrawableBalancesParams {
   address: Address
 }
 
-/** The USDC that `withdraw3` can send out now. @public */
+/**
+ * The USDC that `withdraw3` can send out now. TxFlow takes its flat fee, the
+ * backend's `withdrawalFeeUsd`, out of the requested amount.
+ *
+ * @public
+ */
 export const getWithdrawableBalances = async (
   context: TxflowContext,
   params: GetWithdrawableBalancesParams,
   opts?: SDKRequestOptions
 ): Promise<ProviderWithdrawableBalance[]> => {
-  const [state, collateral] = await Promise.all([
+  const [state, collateral, { providers }] = await Promise.all([
     readInfo<TxflowClearinghouseState>(
       context,
       'clearinghouseState',
@@ -29,16 +36,30 @@ export const getWithdrawableBalances = async (
       opts
     ),
     requireCollateralAsset(context.client, opts),
+    getProviders(context.client, opts),
   ])
   if (!isDecimalStringGreaterThan(state.withdrawable, '0')) {
     return []
   }
+  const feeUsd = providers.find(
+    ({ key }) => key === TXFLOW_PROVIDER_KEY
+  )?.withdrawalFeeUsd
   return [
     {
       assetId: collateral.id,
       categoryId: TXFLOW_PROVIDER_KEY,
       available: state.withdrawable,
       max: state.withdrawable,
+      ...(feeUsd === undefined
+        ? {}
+        : {
+            withdrawalFee: unknownToDecimalString(
+              feeUsd,
+              'providers.withdrawalFeeUsd',
+              TXFLOW_PROVIDER_KEY
+            ),
+            isFeeDeducted: true,
+          }),
     },
   ]
 }

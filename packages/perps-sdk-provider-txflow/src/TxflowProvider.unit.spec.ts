@@ -682,7 +682,7 @@ describe('txflowProvider', () => {
     ).resolves.toMatchObject({ buy: '989.648968', sell: '989.648968' })
   })
 
-  it('offers the withdrawable USDC', async () => {
+  it('offers the withdrawable USDC with the fee taken from the amount', async () => {
     stubFetch(recorded('clearinghouseState'))
 
     await expect(
@@ -693,6 +693,8 @@ describe('txflowProvider', () => {
         categoryId: 'txflow',
         available: '989.653423',
         max: '989.653423',
+        withdrawalFee: '1',
+        isFeeDeducted: true,
       },
     ])
   })
