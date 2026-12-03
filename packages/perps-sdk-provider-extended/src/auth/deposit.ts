@@ -42,12 +42,45 @@ const sameAddress = (value: unknown, expected: Address): boolean =>
   isAddress(value) &&
   isAddressEqual(value, expected)
 
+/** The leg ABIs the SDK encodes with; the step's own ABI is not used. */
+const LEG_ABIS = {
+  approve: parseAbi([
+    'function approve(address spender, uint256 amount) returns (bool)',
+  ]),
+  depositWithId: parseAbi([
+    'function depositWithId(address token, uint256 amount, uint256 commitmentId)',
+  ]),
+} as const
+
+const legAmount = (args: readonly unknown[]): bigint | undefined => {
+  try {
+    return BigInt(String(args[1]))
+  } catch {
+    return undefined
+  }
+}
+
 /**
- * Check every leg against the bridge contract that Extended names, so the
+ * Check the legs against the bridge contract that Extended names, so the
  * wallet never approves or pays an address that the step alone supplies.
+ * The legs must be one `approve` then one `depositWithId`, for one amount.
  */
 function validateDepositLegs(steps: EvmTxActionStep[], bridge: Address): void {
   const token = EXTENDED_DEPOSIT_COLLATERAL.address
+  const [approve, deposit] = steps
+  if (
+    steps.length !== 2 ||
+    approve?.txParams.functionName !== 'approve' ||
+    deposit?.txParams.functionName !== 'depositWithId'
+  ) {
+    refuse(
+      'An Extended deposit is one approve leg followed by one depositWithId leg.'
+    )
+  }
+  const amount = legAmount(deposit!.txParams.args)
+  if (amount === undefined || amount !== legAmount(approve!.txParams.args)) {
+    refuse('The Extended approve amount must equal the deposit amount.')
+  }
   for (const { txParams } of steps) {
     if (txParams.chainId !== EXTENDED_DEPOSIT_COLLATERAL.chainId) {
       refuse(`Extended deposit leg targets chain ${txParams.chainId}.`)
@@ -139,8 +172,9 @@ export async function executeDeposit(
           `Extended deposit runs on chain ${txParams.chainId}, but the wallet is on chain ${wallet.chain?.id ?? 'unknown'}.`
         )
       }
+      // validateDepositLegs checked the amount and the addresses of each leg.
+      const amount = BigInt(String(args[1]))
       if (txParams.functionName === 'depositWithId') {
-        const amount = BigInt(String(args[1]))
         let quoteId: string
         try {
           quoteId = await commitBridgeQuote(client, apiKey, {
@@ -157,16 +191,26 @@ export async function executeDeposit(
           }
           throw error
         }
-        args = [args[0], amount, BigInt(`0x${quoteId}`)]
+        const commitmentId = BigInt(`0x${quoteId}`)
+        args = [args[0], amount, commitmentId]
+        txHash = await wallet.writeContract({
+          address: txParams.to,
+          abi: LEG_ABIS.depositWithId,
+          functionName: 'depositWithId',
+          args: [EXTENDED_DEPOSIT_COLLATERAL.address, amount, commitmentId],
+          chain: wallet.chain,
+          account: wallet.account,
+        })
+      } else {
+        txHash = await wallet.writeContract({
+          address: txParams.to,
+          abi: LEG_ABIS.approve,
+          functionName: 'approve',
+          args: [bridge, amount],
+          chain: wallet.chain,
+          account: wallet.account,
+        })
       }
-      txHash = await wallet.writeContract({
-        address: txParams.to,
-        abi: parseAbi(txParams.abi),
-        functionName: txParams.functionName,
-        args,
-        chain: wallet.chain,
-        account: wallet.account,
-      })
     } catch (error) {
       return rethrowWithKnownResults(confirmed(), error)
     }

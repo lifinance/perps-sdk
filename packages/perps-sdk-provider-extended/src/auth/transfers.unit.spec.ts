@@ -577,7 +577,7 @@ describe('Extended deposit', () => {
     await extendedSignActions(
       await deps(fetchImpl),
       SigningMethod.EVM_TX,
-      legs().slice(1),
+      legs(),
       ADDRESS,
       { userWallet: wallet(mainnet).client, switchToChain }
     )
@@ -585,7 +585,7 @@ describe('Extended deposit', () => {
     // Only the bridge config is read before the switch.
     expect(callsAtSwitch).toBe(1)
     expect(calls).toHaveLength(3)
-    expect(arbitrumWallet.sent).toHaveLength(1)
+    expect(arbitrumWallet.sent).toHaveLength(2)
   })
 
   it.each([
@@ -744,6 +744,73 @@ describe('Extended deposit', () => {
     })
     expect(calls.map(({ method }) => method)).toEqual(['GET', 'GET'])
     expect(sent).toHaveLength(1)
+  })
+
+  const withLegs = (
+    change: (steps: EvmTxActionStep[]) => EvmTxActionStep[]
+  ): EvmTxActionStep[] => change(structuredClone(legs()))
+
+  it.each([
+    [
+      'an unlimited approval',
+      withLegs((steps) => {
+        steps[0]!.txParams.args = [ARB_BRIDGE, String(2n ** 256n - 1n)]
+        return steps
+      }),
+    ],
+    [
+      'unequal amounts',
+      withLegs((steps) => {
+        steps[0]!.txParams.args = [ARB_BRIDGE, '20000001']
+        return steps
+      }),
+    ],
+    ['reversed legs', withLegs((steps) => steps.reverse())],
+    ['two deposit legs', withLegs((steps) => [steps[1]!, steps[1]!])],
+    ['a deposit without its approval', withLegs((steps) => [steps[1]!])],
+  ])('refuses %s before the wallet signs or a quote is committed', async (_label, steps) => {
+    const { fetchImpl, calls } = venue(bridgeRoutes)
+    const { client, sent } = wallet()
+
+    await expect(
+      extendedSignActions(
+        await deps(fetchImpl),
+        SigningMethod.EVM_TX,
+        steps,
+        ADDRESS,
+        { userWallet: client }
+      )
+    ).rejects.toMatchObject({ code: PerpsErrorCode.SDKError })
+    expect(sent).toEqual([])
+    expect(calls.some(({ method }) => method === 'POST')).toBe(false)
+  })
+
+  it('encodes the deposit with its own ABI, not the one in the step', async () => {
+    const { fetchImpl } = venue(bridgeRoutes)
+    const { client, sent } = wallet()
+    const steps = withLegs((legSteps) => {
+      legSteps[1]!.txParams.abi = [
+        'function depositWithId(address token, uint256 commitmentId, uint256 amount)',
+      ]
+      return legSteps
+    })
+
+    await extendedSignActions(
+      await deps(fetchImpl),
+      SigningMethod.EVM_TX,
+      steps,
+      ADDRESS,
+      { userWallet: client }
+    )
+
+    expect(
+      decodeFunctionData({ abi: parseAbi(DEPOSIT_ABI), data: sent[1].data })
+        .args
+    ).toEqual([
+      EXTENDED_DEPOSIT_COLLATERAL.address,
+      20_000_000n,
+      BigInt(`0x${QUOTE_ID}`),
+    ])
   })
 
   it('refuses an approval to another spender before the wallet signs', async () => {
