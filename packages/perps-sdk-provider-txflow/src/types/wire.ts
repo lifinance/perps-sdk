@@ -287,6 +287,33 @@ export interface TxflowFill {
   builderFee?: string
 }
 
+/**
+ * A running TWAP in a `/ws` `twapStates` frame. Sizes and the executed
+ * notional are JSON numbers; `coin` is the instrument id.
+ * @public
+ */
+export interface TxflowTwapState {
+  coin: string
+  side: TxflowSide
+  sz: number
+  executedSz: number
+  executedNtl: number
+  minutes: number
+  reduceOnly: boolean
+  /** Start time in milliseconds. */
+  timestamp: number
+}
+
+/**
+ * `/ws` `twapStates` frame: every running TWAP of the user, sent on subscribe
+ * and after each change. The TWAP id is a string above 2^53.
+ * @public
+ */
+export interface TxflowTwapStatesFrame {
+  user: string
+  states: [twapId: string, state: TxflowTwapState][]
+}
+
 /** @public */
 export interface TxflowFunding {
   time: number

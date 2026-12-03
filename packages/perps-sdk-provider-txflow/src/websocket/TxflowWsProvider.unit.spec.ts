@@ -12,6 +12,7 @@ import {
   MARKETS_RESPONSE,
   PROVIDER_METADATA,
   RECORDED_ADDRESS,
+  recordedBody,
   TESTNET_WS_URL,
 } from '../../test/venueFixtures.js'
 import { TxflowWsProvider } from './TxflowWsProvider.js'
@@ -53,12 +54,14 @@ const collect = () => {
 describe('TxflowWsProvider', () => {
   let infoReads: string[]
   let openOrders: { oid: number; tif: string }[]
+  let fillPages: unknown[][]
   let detailsInFlight: number
   let maxDetailsInFlight: number
 
   beforeEach(() => {
     infoReads = []
     openOrders = []
+    fillPages = []
     detailsInFlight = 0
     maxDetailsInFlight = 0
     vi.stubGlobal(
@@ -81,6 +84,10 @@ describe('TxflowWsProvider', () => {
           maxDetailsInFlight = Math.max(maxDetailsInFlight, detailsInFlight)
           await new Promise((resolve) => setTimeout(resolve, 1))
           detailsInFlight -= 1
+        }
+        if (body.type === 'userFills') {
+          const data = { data: fillPages.shift() ?? [], hasMore: false }
+          return new Response(JSON.stringify({ success: true, code: 0, data }))
         }
         const data =
           body.type === 'frontendOpenOrders'
@@ -124,6 +131,11 @@ describe('TxflowWsProvider', () => {
         method: 'subscribe',
         type: 'orderUpdates',
         subscription: { type: 'orderUpdates', user: USER },
+      },
+      {
+        method: 'subscribe',
+        type: 'twapStates',
+        subscription: { type: 'twapStates', user: USER },
       },
     ])
   })
@@ -431,9 +443,19 @@ describe('TxflowWsProvider', () => {
           subscription: { type: 'orderUpdates', user: USER },
         },
         {
+          method: 'unsubscribe',
+          type: 'twapStates',
+          subscription: { type: 'twapStates', user: USER },
+        },
+        {
           method: 'subscribe',
           type: 'orderUpdates',
           subscription: { type: 'orderUpdates', user: other },
+        },
+        {
+          method: 'subscribe',
+          type: 'twapStates',
+          subscription: { type: 'twapStates', user: other },
         },
       ])
       sent.length = 0
@@ -529,5 +551,86 @@ describe('TxflowWsProvider', () => {
     const { feed } = setup()
 
     expect(() => feed('{"method":"PONG"}')).not.toThrow()
+  })
+
+  it('streams running TWAPs on the order updates channel and ends the ones that stop', async () => {
+    const { provider, feed } = setup()
+    const { events, listener } = collect()
+    await provider.subscribe(
+      { dex: 'txflow', channel: 'orderUpdates', address: RECORDED_ADDRESS },
+      listener
+    )
+
+    const [running, empty] = recordedFrames('twapStates')
+    feed(running!)
+    feed(empty!)
+
+    expect(events).toEqual([
+      {
+        channel: 'orderUpdates',
+        data: {
+          orders: [
+            expect.objectContaining({
+              orderId: '14752008745612008547',
+              type: OrderType.TWAP,
+              status: OrderStatus.PARTIALLY_FILLED,
+              originalSize: '0.001',
+              filledSize: '0.0001',
+              remainingSize: '0.0009',
+              averagePrice: '53811.9',
+              durationSeconds: 300,
+              startedAt: '2026-12-03T09:50:12.808Z',
+            }),
+          ],
+          terminated: [],
+        },
+      },
+      {
+        channel: 'orderUpdates',
+        data: { orders: [], terminated: ['14752008745612008547'] },
+      },
+    ])
+  })
+
+  it('emits the fills that userFills lists after a filled order update', async () => {
+    const fills = (
+      JSON.parse(recordedBody('userFills')) as { data: { data: unknown[] } }
+    ).data.data
+    fillPages = [fills.slice(1), fills]
+    const { provider, sent, feed } = setup()
+    const { events, listener } = collect()
+    await provider.subscribe(
+      { dex: 'txflow', channel: 'fills', address: RECORDED_ADDRESS },
+      listener
+    )
+    expect(sent).toEqual([
+      {
+        method: 'subscribe',
+        type: 'orderUpdates',
+        subscription: { type: 'orderUpdates', user: USER },
+      },
+    ])
+    expect(infoReads).toEqual(['userFills'])
+
+    vi.useFakeTimers()
+    try {
+      feed(recordedFrames('orderUpdates-filled')[0]!)
+      await vi.runAllTimersAsync()
+    } finally {
+      vi.useRealTimers()
+    }
+
+    // The fill was new at the second read; the other reads are cancelled.
+    expect(infoReads.filter((type) => type === 'userFills')).toHaveLength(2)
+    expect(events).toEqual([
+      {
+        channel: 'fills',
+        data: [
+          expect.objectContaining({
+            id: String((fills[0] as { tid: number }).tid),
+          }),
+        ],
+      },
+    ])
   })
 })

@@ -1,0 +1,46 @@
+[
+  {
+    "channel": "orderUpdates",
+    "data": [
+      {
+        "order": {
+          "asset": 1,
+          "coin": "BTC-USDC",
+          "side": "B",
+          "orderType": "Market",
+          "limitPx": "54619.0",
+          "sz": "0.0001",
+          "oid": 269369499262,
+          "timestamp": 1796291412997,
+          "origSz": "0.0001",
+          "cloid": "twap:14752008745612008547:0:0",
+          "avgFillPrice": null,
+          "reduceOnly": false,
+          "isTrigger": false
+        },
+        "status": "Open",
+        "statusTimestamp": 1796291412997
+      },
+      {
+        "order": {
+          "asset": 1,
+          "coin": "BTC-USDC",
+          "side": "B",
+          "orderType": "Market",
+          "limitPx": "54619.0",
+          "sz": "0.0000",
+          "oid": 269369499262,
+          "timestamp": 1796291412997,
+          "origSz": "0.0001",
+          "cloid": "twap:14752008745612008547:0:0",
+          "fee": "0.00322871",
+          "avgFillPrice": "53811.9",
+          "reduceOnly": false,
+          "isTrigger": false
+        },
+        "status": "Filled",
+        "statusTimestamp": 1796291412997
+      }
+    ]
+  }
+]

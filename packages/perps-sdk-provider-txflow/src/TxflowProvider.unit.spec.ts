@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { createMemoryStorage, type PerpsSDKClient } from '@lifi/perps-sdk'
 import {
   ActionType,
@@ -69,6 +70,33 @@ const page = (data: unknown[], hasMore = false): InfoRoute => ({
 const NONE: InfoRoute = { body: '{"success":true,"code":0,"data":[]}' }
 const NO_TRIGGER_ORDERS = { tpslOrders: NONE, triggerOrders: NONE }
 
+const EMPTY_TWAP_STATES = JSON.stringify({
+  channel: 'twapStates',
+  data: { dex: '', user: RECORDED_ADDRESS.toLowerCase(), states: [] },
+})
+
+/** A `/ws` socket that answers the `twapStates` subscribe with `frame`, or fails. */
+function stubTwapStates(frame: string | 'error' = EMPTY_TWAP_STATES) {
+  const opened: string[] = []
+  class FakeWebSocket {
+    onopen: (() => void) | null = null
+    onmessage: ((event: { data: string }) => void) | null = null
+    onerror: (() => void) | null = null
+    constructor(url: string) {
+      opened.push(url)
+      queueMicrotask(() =>
+        frame === 'error' ? this.onerror?.() : this.onopen?.()
+      )
+    }
+    send() {
+      queueMicrotask(() => this.onmessage?.({ data: frame }))
+    }
+    close() {}
+  }
+  vi.stubGlobal('WebSocket', FakeWebSocket)
+  return opened
+}
+
 function setup() {
   const provider = txflowProvider({ storage: createMemoryStorage() })
   provider.bind(STUB_CLIENT)
@@ -78,6 +106,7 @@ function setup() {
 describe('txflowProvider', () => {
   beforeEach(() => {
     vi.unstubAllGlobals()
+    stubTwapStates()
   })
 
   afterEach(() => {
@@ -286,6 +315,49 @@ describe('txflowProvider', () => {
       'tpslOrders',
       'triggerOrders',
     ])
+  })
+
+  it('reads running TWAPs from the twapStates snapshot', async () => {
+    const opened = stubTwapStates(
+      JSON.stringify(
+        (
+          JSON.parse(
+            readFileSync(
+              new URL('../test/fixtures/ws-twapStates.json', import.meta.url),
+              'utf8'
+            )
+          ) as unknown[]
+        )[0]
+      )
+    )
+    stubFetch({ frontendOpenOrders: NONE, ...NO_TRIGGER_ORDERS })
+
+    const { orders } = await setup().getOrders({
+      address: RECORDED_ADDRESS,
+      statuses: [OrderStatus.OPEN, OrderStatus.PARTIALLY_FILLED],
+    })
+
+    expect(opened).toEqual(['wss://rpc.txflow-testnet.xyz/ws'])
+    expect(orders).toEqual([
+      expect.objectContaining({
+        orderId: '14752008745612008547',
+        type: OrderType.TWAP,
+        status: OrderStatus.PARTIALLY_FILLED,
+        remainingSize: '0.0009',
+      }),
+    ])
+  })
+
+  it('keeps the other open orders when the twapStates read fails', async () => {
+    stubTwapStates('error')
+    stubFetch({ ...recorded('frontendOpenOrders'), ...NO_TRIGGER_ORDERS })
+
+    const { orders } = await setup().getOrders({
+      address: RECORDED_ADDRESS,
+      statuses: [OrderStatus.OPEN],
+    })
+
+    expect(orders.map((order) => order.orderId)).toEqual(['263801512878'])
   })
 
   it('reads attached TP/SL, position TP/SL and stop orders as open trigger orders', async () => {

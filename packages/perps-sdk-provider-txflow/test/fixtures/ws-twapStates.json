@@ -1,0 +1,39 @@
+[
+  {
+    "channel": "twapStates",
+    "data": {
+      "dex": "",
+      "user": "0xf69d98dba4b6a9312800e05a50e6b8adb50054c3",
+      "states": [
+        [
+          "14752008745612008547",
+          {
+            "coin": "1",
+            "user": "0xf69d98dba4b6a9312800e05a50e6b8adb50054c3",
+            "side": "B",
+            "sz": 0.001,
+            "executedSz": 0.0001,
+            "executedNtl": 5.38119,
+            "unfilledSz": 0.0009,
+            "minutes": 5,
+            "reduceOnly": false,
+            "randomize": false,
+            "timestamp": 1796291412808,
+            "interval": 30,
+            "marginMode": "Cross",
+            "positionMode": "OneWay",
+            "leverage": 10
+          }
+        ]
+      ]
+    }
+  },
+  {
+    "channel": "twapStates",
+    "data": {
+      "dex": "",
+      "user": "0xf69d98dba4b6a9312800e05a50e6b8adb50054c3",
+      "states": []
+    }
+  }
+]

@@ -24,8 +24,10 @@ import {
   TxflowTriggerType,
 } from '../types/wire.js'
 import { mapOrder } from '../utils/mapOrder.js'
+import { mapTwapState } from '../utils/mapTwap.js'
 import { marketByInstrument } from '../utils/markets.js'
 import { parseOffsetCursor } from '../utils/paging.js'
+import { readRunningTwaps } from './readRunningTwaps.js'
 
 /** @public */
 export interface GetOrdersParams {
@@ -38,6 +40,47 @@ export interface GetOrdersParams {
 }
 
 const warnDroppedRow = createWarnOnce()
+
+const dropRow = (error: unknown, what: string): [] => {
+  if (!(error instanceof PerpsError)) {
+    throw error
+  }
+  const message = `[${TXFLOW_PROVIDER_KEY}] dropped ${what}: ${error.message}`
+  warnDroppedRow(message, message)
+  return []
+}
+
+/**
+ * The running TWAPs as orders. A failed `twapStates` read leaves them out with
+ * a warning rather than failing the other open orders.
+ */
+const readTwapOrders = async (
+  context: TxflowContext,
+  address: Address,
+  marketId: string | undefined
+): Promise<Order[]> => {
+  let states: Awaited<ReturnType<typeof readRunningTwaps>>
+  try {
+    states = await readRunningTwaps(context.apiUrl, address)
+  } catch (error) {
+    return dropRow(error, 'running TWAPs')
+  }
+  await marketRegistry(context).sync()
+  return states.flatMap(([twapId, state]) => {
+    if (marketId !== undefined && state.coin !== marketId) {
+      return []
+    }
+    const market = marketByInstrument(marketRegistry(context), state.coin)
+    if (market === undefined) {
+      return []
+    }
+    try {
+      return [mapTwapState(twapId, state, toMarketDisplay(market))]
+    } catch (error) {
+      return dropRow(error, `TWAP ${twapId}`)
+    }
+  })
+}
 
 const fromTriggerOrder = (row: TxflowTriggerOrder): TxflowOrder => ({
   coin: row.coin,
@@ -159,18 +202,14 @@ export const mapOrderRow = (
   try {
     return [mapOrder(row, status, toMarketDisplay(market), updatedAt)]
   } catch (error) {
-    if (!(error instanceof PerpsError)) {
-      throw error
-    }
-    const message = `[${TXFLOW_PROVIDER_KEY}] dropped order row: ${error.message}`
-    warnDroppedRow(message, message)
-    return []
+    return dropRow(error, 'order row')
   }
 }
 
 /**
- * Read open orders from `frontendOpenOrders` (first page only) and closed
- * orders from `historicalOrders`, which pages by offset.
+ * Read open orders from `frontendOpenOrders` and running TWAPs from
+ * `twapStates` (first page only), and closed orders from `historicalOrders`,
+ * which pages by offset.
  *
  * @public
  */
@@ -190,9 +229,13 @@ export const getOrders = async (
   const limit = params.limit ?? TXFLOW_DEFAULT_PAGE_LIMIT
   const offset = parseOffsetCursor(params.cursor)
 
-  const [open, history] = await Promise.all([
-    wantsActive && params.cursor === undefined
+  const firstActivePage = wantsActive && params.cursor === undefined
+  const [open, twaps, history] = await Promise.all([
+    firstActivePage
       ? readOpenOrderRows(context, params.address, params.marketId, opts)
+      : Promise.resolve([]),
+    firstActivePage
+      ? readTwapOrders(context, params.address, params.marketId)
       : Promise.resolve([]),
     wantsClosed
       ? readInfo<TxflowPage<TxflowHistoricalOrder>>(
@@ -212,6 +255,7 @@ export const getOrders = async (
 
   const orders = [
     ...open.flatMap((row) => mapOrderRow(context, row, TxflowOrderStatus.OPEN)),
+    ...twaps,
     ...history.data
       // An open order shows in both reads; the open read is the current one.
       .filter(

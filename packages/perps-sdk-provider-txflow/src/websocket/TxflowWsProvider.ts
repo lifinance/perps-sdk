@@ -18,10 +18,12 @@ import {
 } from '@lifi/perps-sdk'
 import {
   type Address,
+  type Fill,
   type MarketContext,
   type Order,
   type OrderbookLevel,
   OrderSide,
+  OrderStatus,
   PerpsErrorCode,
   type Subscription,
 } from '@lifi/perps-types'
@@ -33,6 +35,7 @@ import {
 } from '../constants.js'
 import type { TxflowContext } from '../context.js'
 import { mapAvailableToTrade } from '../services/getAvailableToTrade.js'
+import { getFills } from '../services/getFills.js'
 import { mapPositions } from '../services/getPositions.js'
 import {
   type TxflowActiveAssetData,
@@ -41,9 +44,11 @@ import {
   type TxflowOrderDetails,
   TxflowOrderType,
   type TxflowSide,
+  type TxflowTwapStatesFrame,
 } from '../types/wire.js'
 import { infoRequest, txflowInfoOptions } from '../utils/infoClient.js'
 import { mapOrder, mapOrderStatus } from '../utils/mapOrder.js'
+import { mapTwapState } from '../utils/mapTwap.js'
 import { toOrderSide } from '../utils/side.js'
 
 // The node pings back `{"method":"PONG"}` and closes a socket that sent
@@ -51,6 +56,14 @@ import { toOrderSide } from '../utils/side.js'
 const PING_PAYLOAD = '{"method":"ping"}'
 const PING_INTERVAL_MS = 10_000
 const ORDER_DETAILS_CONCURRENCY = 4
+// `orderDetails` finds an order that just left the book after about 2.5 s.
+const ORDER_DETAILS_RETRY_DELAYS_MS = [1_000, 2_000, 3_000]
+// `userFills` lists a fill about 20 s after its `orderUpdates` frame.
+const FILL_READ_DELAYS_MS = [2_000, 8_000, 15_000, 25_000, 35_000, 50_000]
+const FILL_READ_LIMIT = 50
+
+const sleep = (ms: number) =>
+  new Promise<void>((resolve) => setTimeout(resolve, ms))
 
 /** Subscription object of one `/ws` channel; `type` names the channel. */
 interface SubState {
@@ -112,9 +125,12 @@ export interface TxflowWsProviderOptions {
  * level too, because the node ignores a frame without it. Market context
  * funding arrives in percent per hour and is sent as a fraction.
  *
- * Candles and fills are not streamed: TxFlow serves them only on its
- * API-service socket (`/api-ws`), as snapshots. Order updates follow one
- * address per provider, because their frames do not name the user.
+ * Candles are not streamed: TxFlow serves them only on its API-service
+ * socket (`/api-ws`), as snapshots. TxFlow streams no fills either, so the
+ * `fills` channel re-reads `userFills` after each fill that `orderUpdates`
+ * reports, and emits the fills it had not seen. Order updates and fills
+ * follow one address per provider, because order frames do not name the
+ * user. Running TWAPs come from `twapStates` on the `orderUpdates` channel.
  *
  * @public
  */
@@ -126,6 +142,14 @@ export class TxflowWsProvider extends WsProviderBase<SubState> {
   private readonly wireRefs = new Map<string, number>()
   private contexts: Record<string, MarketContext> = {}
   private orderUpdatesAddress: string | undefined
+  /** Running TWAP ids of the last `twapStates` frame, to report the ended ones. */
+  private twapIds = new Set<string>()
+  private fillChannels = 0
+  /** Fill ids already read; `undefined` until the first read. */
+  private seenFillIds: Set<string> | undefined
+  /** Fills that `orderUpdates` reported and `userFills` does not list yet. */
+  private pendingFills = 0
+  private fillReadTimers: ReturnType<typeof setTimeout>[] = []
   private readonly orderUpdateChain = new DecodeChain('every', (error) =>
     wsLog.handlerFailure(this.providerKey, error)
   )
@@ -183,62 +207,91 @@ export class TxflowWsProvider extends WsProviderBase<SubState> {
       case 'trades':
         return `trades:${sub.marketId}`
       case 'orderUpdates':
+      case 'fills':
       case 'positions':
       case 'accountSummary':
         return `${sub.channel}:${sub.address.toLowerCase()}`
       case 'availableToTrade':
         return `availableToTrade:${sub.address.toLowerCase()}:${sub.marketId}`
       case 'candle':
-      case 'fills':
       case 'spotBalances':
         throw new Error(`TxFlow WS does not support channel: ${sub.channel}.`)
     }
   }
 
   protected async openChannel(sub: Subscription): Promise<() => void> {
-    if (sub.channel === 'orderUpdates') {
-      this.claimOrderUpdates(sub.address)
+    if (sub.channel === 'orderUpdates' || sub.channel === 'fills') {
+      this.claimOrderStream(sub.address)
     }
     await this.registry?.sync()
-    const payload = wirePayload(sub)
-    const key = JSON.stringify(payload)
-    const count = this.wireRefs.get(key) ?? 0
-    this.wireRefs.set(key, count + 1)
+    const payloads = wirePayloads(sub)
+    const wires = payloads.map((payload) => {
+      const key = JSON.stringify(payload)
+      const count = this.wireRefs.get(key) ?? 0
+      this.wireRefs.set(key, count + 1)
+      return { key, payload, first: count === 0 }
+    })
+    const isFills = sub.channel === 'fills'
+    if (isFills) {
+      this.fillChannels += 1
+    }
     return this.openWires(
       async () => {
-        if (count === 0) {
-          await this.registerSub(key, { payload })
+        for (const wire of wires) {
+          if (wire.first) {
+            await this.registerSub(wire.key, { payload: wire.payload })
+          }
+        }
+        if (isFills && this.seenFillIds === undefined) {
+          await this.readNewFills(sub.address.toLowerCase())
         }
       },
       () => {
-        const remaining = (this.wireRefs.get(key) ?? 1) - 1
-        if (sub.channel === 'orderUpdates' && remaining === 0) {
-          this.orderUpdatesAddress = undefined
+        for (const { key, payload } of wires) {
+          const remaining = (this.wireRefs.get(key) ?? 1) - 1
+          if (remaining > 0) {
+            this.wireRefs.set(key, remaining)
+            continue
+          }
+          this.wireRefs.delete(key)
+          this.unregisterSub(key)
+          this.send('unsubscribe', payload)
+          if (payload.type === 'orderUpdates') {
+            this.orderUpdatesAddress = undefined
+          }
+          if (payload.type === 'twapStates') {
+            this.twapIds = new Set()
+          }
         }
-        if (remaining > 0) {
-          this.wireRefs.set(key, remaining)
-          return
+        if (isFills) {
+          this.fillChannels -= 1
+          if (this.fillChannels === 0) {
+            this.resetFills()
+          }
         }
-        this.wireRefs.delete(key)
-        this.unregisterSub(key)
-        this.send('unsubscribe', payload)
       }
     )
   }
 
   /** Same rule as Hyperliquid: a released address in its linger window gives way at once. */
-  private claimOrderUpdates(address: Address): void {
+  private claimOrderStream(address: Address): void {
     const user = address.toLowerCase()
     const active = this.orderUpdatesAddress
     if (
       active !== undefined &&
       active !== user &&
-      !this.closeChannelIfIdle(`orderUpdates:${active}`)
+      !(
+        this.closeChannelIfIdle(`orderUpdates:${active}`) &&
+        this.closeChannelIfIdle(`fills:${active}`)
+      )
     ) {
       throw new PerpsError(
         PerpsErrorCode.ValidationError,
-        'TxFlow order updates follow one address per provider. Release the other address first.'
+        'TxFlow order updates and fills follow one address per provider. Release the other address first.'
       )
+    }
+    if (active !== user) {
+      this.resetFills()
     }
     this.orderUpdatesAddress = user
   }
@@ -261,6 +314,9 @@ export class TxflowWsProvider extends WsProviderBase<SubState> {
     this.wireRefs.clear()
     this.contexts = {}
     this.orderUpdatesAddress = undefined
+    this.twapIds = new Set()
+    this.fillChannels = 0
+    this.resetFills()
   }
 
   protected handleMessage(raw: string): void {
@@ -298,6 +354,9 @@ export class TxflowWsProvider extends WsProviderBase<SubState> {
         return
       case 'orderUpdates':
         this.handleOrderUpdates(data as OrderUpdateFrame[])
+        return
+      case 'twapStates':
+        this.handleTwapStates(data as TxflowTwapStatesFrame)
         return
       case 'clearinghouseState':
         this.handleClearinghouseState(data as TxflowClearinghouseStateFrame)
@@ -376,6 +435,7 @@ export class TxflowWsProvider extends WsProviderBase<SubState> {
     if (address === undefined) {
       return
     }
+    this.expectFills(address, updates)
     this.orderUpdateChain.push(async () => {
       const timesInForce = await this.readTimesInForce(address, updates)
       if (this.orderUpdatesAddress !== address) {
@@ -427,22 +487,37 @@ export class TxflowWsProvider extends WsProviderBase<SubState> {
         missing
           .slice(start, start + ORDER_DETAILS_CONCURRENCY)
           .map(async (oid) => {
-            const details = await this.readFrameEnrichment(
-              'orderDetails',
-              (signal) =>
-                infoRequest<TxflowOrderDetails>(
-                  this.apiUrl,
-                  { type: 'orderDetails', orderId: oid },
-                  txflowInfoOptions(client, { signal })
-                )
-            )
-            if (details !== undefined) {
-              timesInForce.set(oid, details.orderDetails.order.tif)
+            const tif = await this.readTimeInForce(client, oid)
+            if (tif !== undefined) {
+              timesInForce.set(oid, tif)
             }
           })
       )
     }
     return timesInForce
+  }
+
+  // An order that filled at once is in `orderDetails` only a few seconds after
+  // its frame, so the read retries before it gives up and logs.
+  private async readTimeInForce(
+    client: PerpsSDKClient,
+    oid: string
+  ): Promise<string | undefined> {
+    const read = (signal?: AbortSignal) =>
+      infoRequest<TxflowOrderDetails>(
+        this.apiUrl,
+        { type: 'orderDetails', orderId: oid },
+        txflowInfoOptions(client, signal === undefined ? {} : { signal })
+      )
+    for (const delay of ORDER_DETAILS_RETRY_DELAYS_MS) {
+      try {
+        return (await read()).orderDetails.order.tif
+      } catch {
+        await sleep(delay)
+      }
+    }
+    const details = await this.readFrameEnrichment('orderDetails', read)
+    return details?.orderDetails.order.tif
   }
 
   private emitOrderUpdates(
@@ -501,6 +576,115 @@ export class TxflowWsProvider extends WsProviderBase<SubState> {
     })
   }
 
+  private handleTwapStates(frame: TxflowTwapStatesFrame): void {
+    const address = frame.user.toLowerCase()
+    if (address !== this.orderUpdatesAddress) {
+      return
+    }
+    const orders: Order[] = []
+    const running = new Set<string>()
+    for (const [twapId, state] of frame.states) {
+      running.add(twapId)
+      const found = this.registry?.get(state.coin)
+      if (found === undefined) {
+        continue
+      }
+      try {
+        orders.push(mapTwapState(twapId, state, toMarketDisplay(found)))
+      } catch (error) {
+        if (!(error instanceof PerpsError)) {
+          throw error
+        }
+        wsLog.droppedRow(
+          this.providerKey,
+          'TWAP',
+          `${twapId}: ${error.message}`
+        )
+      }
+    }
+    const terminated = [...this.twapIds].filter((id) => !running.has(id))
+    this.twapIds = running
+    this.emit(`orderUpdates:${address}`, {
+      channel: 'orderUpdates',
+      data: { orders, terminated },
+    })
+  }
+
+  /** Schedule `userFills` reads for the fills that a frame reports. */
+  private expectFills(address: string, updates: OrderUpdateFrame[]): void {
+    if (this.fillChannels === 0) {
+      return
+    }
+    const fills = updates.filter((update) => {
+      try {
+        const { status } = mapOrderStatus(update.status)
+        return (
+          status === OrderStatus.FILLED ||
+          status === OrderStatus.PARTIALLY_FILLED
+        )
+      } catch {
+        return false
+      }
+    }).length
+    if (fills === 0) {
+      return
+    }
+    this.pendingFills += fills
+    this.clearFillReads()
+    this.fillReadTimers = FILL_READ_DELAYS_MS.map((delay) =>
+      setTimeout(() => void this.readNewFills(address), delay)
+    )
+  }
+
+  /**
+   * Read the newest fills and emit the ones not seen before. The first read
+   * only records what is already there.
+   */
+  private async readNewFills(address: string): Promise<void> {
+    const context = this.context()
+    if (context === undefined) {
+      return
+    }
+    const page = await this.readFrameEnrichment('userFills', (signal) =>
+      getFills(
+        context,
+        { address: address as Address, limit: FILL_READ_LIMIT },
+        { signal }
+      )
+    )
+    if (page === undefined || address !== this.orderUpdatesAddress) {
+      return
+    }
+    const seen = this.seenFillIds
+    this.seenFillIds = new Set([...(seen ?? []), ...page.items.map(fillId)])
+    if (seen === undefined) {
+      return
+    }
+    const fresh = page.items.filter((fill) => !seen.has(fillId(fill)))
+    if (fresh.length === 0) {
+      return
+    }
+    this.pendingFills -= fresh.length
+    if (this.pendingFills <= 0) {
+      this.pendingFills = 0
+      this.clearFillReads()
+    }
+    this.emit(`fills:${address}`, { channel: 'fills', data: fresh })
+  }
+
+  private clearFillReads(): void {
+    for (const timer of this.fillReadTimers) {
+      clearTimeout(timer)
+    }
+    this.fillReadTimers = []
+  }
+
+  private resetFills(): void {
+    this.clearFillReads()
+    this.seenFillIds = undefined
+    this.pendingFills = 0
+  }
+
   private handleClearinghouseState(state: TxflowClearinghouseStateFrame): void {
     const context = this.context()
     if (context === undefined) {
@@ -543,33 +727,43 @@ export class TxflowWsProvider extends WsProviderBase<SubState> {
   }
 }
 
-const wirePayload = (sub: Subscription): SubState['payload'] => {
+const wirePayloads = (sub: Subscription): SubState['payload'][] => {
   switch (sub.channel) {
     case 'marketsContext':
-      return { type: 'allAssetCtxs' }
+      return [{ type: 'allAssetCtxs' }]
     case 'marketContext':
-      return { type: 'activeAssetCtx', coin: sub.marketId }
+      return [{ type: 'activeAssetCtx', coin: sub.marketId }]
     case 'orderbook':
-      return { type: 'l2Book', coin: sub.marketId }
+      return [{ type: 'l2Book', coin: sub.marketId }]
     case 'trades':
-      return { type: 'trades', coin: sub.marketId }
-    case 'orderUpdates':
-      return { type: 'orderUpdates', user: sub.address.toLowerCase() }
+      return [{ type: 'trades', coin: sub.marketId }]
+    case 'orderUpdates': {
+      const user = sub.address.toLowerCase()
+      return [
+        { type: 'orderUpdates', user },
+        { type: 'twapStates', user },
+      ]
+    }
+    case 'fills':
+      return [{ type: 'orderUpdates', user: sub.address.toLowerCase() }]
     case 'positions':
     case 'accountSummary':
-      return { type: 'clearinghouseState', user: sub.address.toLowerCase() }
+      return [{ type: 'clearinghouseState', user: sub.address.toLowerCase() }]
     case 'availableToTrade':
-      return {
-        type: 'activeAssetData',
-        user: sub.address.toLowerCase(),
-        coin: sub.marketId,
-      }
+      return [
+        {
+          type: 'activeAssetData',
+          user: sub.address.toLowerCase(),
+          coin: sub.marketId,
+        },
+      ]
     case 'candle':
-    case 'fills':
     case 'spotBalances':
       throw new Error(`TxFlow WS does not support channel: ${sub.channel}.`)
   }
 }
+
+const fillId = (fill: Fill): string => fill.id
 
 const toLevels = (rows: { px: string; sz: string }[]): OrderbookLevel[] =>
   rows.map((row) => ({ price: row.px, size: row.sz }))
