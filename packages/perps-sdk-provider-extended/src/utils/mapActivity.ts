@@ -8,6 +8,7 @@ import {
   type Asset,
   type DepositActivity,
   type FundingActivity,
+  type LiquidationActivity,
   type MarketDisplay,
   type WithdrawalActivity,
 } from '@lifi/perps-types'
@@ -15,6 +16,7 @@ import { EXTENDED_PROVIDER_KEY } from '../constants.js'
 import type {
   ExtendedAssetOperation,
   ExtendedFundingPayment,
+  ExtendedTrade,
 } from '../types/wire.js'
 
 /**
@@ -78,3 +80,24 @@ export const mapFundingPayment = (
     fundingRate: payment.fundingRate,
   }
 }
+
+/**
+ * Map an Extended liquidation or deleverage trade to a liquidation activity
+ * for its market and size. Extended reports no account value or margin mode
+ * on the trade.
+ *
+ * @public
+ */
+export const mapLiquidationTrade = (
+  trade: ExtendedTrade,
+  market: MarketDisplay
+): LiquidationActivity => ({
+  id: `liquidation-${trade.id}`,
+  provider: EXTENDED_PROVIDER_KEY,
+  timestamp: timestampToIsoString(trade.createdTime),
+  type: ActivityType.LIQUIDATION,
+  ...(trade.value === undefined
+    ? {}
+    : { liquidatedNotionalPosition: absDecimalString(trade.value) }),
+  liquidatedPositions: [{ market, size: trade.qty }],
+})

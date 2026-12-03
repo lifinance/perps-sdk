@@ -81,6 +81,7 @@ export interface ExtendedTrade {
   side: 'BUY' | 'SELL'
   price: string
   qty: string
+  value?: string
   fee: string
   builderFee?: string
   isTaker: boolean
