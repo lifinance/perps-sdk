@@ -2,9 +2,9 @@
 
 Extended provider plugin for the [LI.FI Perps SDK](https://public-perps-docs.mintlify.app/). Register it on a `PerpsClient` to trade Extended perpetuals through the unified interface of the SDK.
 
-Extended settles on Starknet. The account signs each order, transfer, and withdrawal with a Stark key, and Extended authorizes each account request with an API key. The SDK makes both credentials in the client, from three signatures of the user's wallet. Neither credential goes to the LI.FI backend.
+Extended settles on Starknet. The account signs each order and withdrawal with a Stark key, and Extended authorizes each account request, cancels and leverage changes included, with an API key. The SDK makes both credentials in the client, from three signatures of the user's wallet. The Stark private key stays on the device. By default, REST requests carry the API key through the LI.FI API proxy, which does not keep it (see [Requests](#requests)). The WebSocket sends it to Extended directly.
 
-The LI.FI backend builds every request, with the builder fee in it. Because Extended needs the user's API key on each account request, the SDK signs the request, sends it to Extended itself, and then reports the sent request to the backend, which records it.
+The LI.FI backend builds every request, with the builder fee in it. Because Extended needs the user's API key on each account request, the SDK signs the request, sends it with the API key, and then reports the sent request to the backend, which records it. By default, the SDK sends the request through the LI.FI API proxy. It calls Extended directly only when `apiUrl` or `requestUrl` selects Extended.
 
 ## Installation
 
@@ -56,7 +56,7 @@ The credentials go to the `StorageAdapter` (encrypted `localStorage` by default)
 
 A request that Extended refuses, or that it does not confirm, stays a local result and is not reported.
 
-The SDK refuses a Stark message that spends from another position, and a deposit transaction to an address that is not Extended's bridge contract.
+The SDK refuses a Stark message that spends from another position, every Stark transfer message, and a deposit transaction to an address that is not Extended's bridge contract.
 
 Extended's own WebAssembly signer (`@x10xchange/stark-crypto-wrapper-wasm`) calculates the Stark keys, hashes, and signatures. The binary ships in `wasm/`, and the build checks that the ESM and CJS builds load it and sign.
 
