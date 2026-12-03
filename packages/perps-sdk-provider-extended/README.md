@@ -2,7 +2,7 @@
 
 Extended provider plugin for the [LI.FI Perps SDK](https://public-perps-docs.mintlify.app/). Register it on a `PerpsClient` to trade Extended perpetuals through the unified interface of the SDK.
 
-Extended settles on Starknet. The account signs each order, cancel, leverage change, and withdrawal with a Stark key, and Extended authorizes each account request with an API key. The SDK makes both credentials in the client, from three signatures of the user's wallet. The Stark private key stays on the device. By default, the API key goes through the LI.FI API proxy, which does not keep it (see [Requests](#requests)).
+Extended settles on Starknet. The account signs each order and withdrawal with a Stark key, and Extended authorizes each account request, cancels and leverage changes included, with an API key. The SDK makes both credentials in the client, from three signatures of the user's wallet. The Stark private key stays on the device. By default, REST requests carry the API key through the LI.FI API proxy, which does not keep it (see [Requests](#requests)). The WebSocket sends it to Extended directly.
 
 The LI.FI backend builds every request, with the builder fee in it. Because Extended needs the user's API key on each account request, the SDK signs the request, sends it with the API key, and then reports the sent request to the backend, which records it. By default, the SDK sends the request through the LI.FI API proxy. It calls Extended directly only when `apiUrl` or `requestUrl` selects Extended.
 
