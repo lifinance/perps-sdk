@@ -267,7 +267,8 @@ export async function executeDeposit(
         txHash,
       })
     } catch (error) {
-      return rethrowWithKnownResults(confirmed(), error)
+      // The leg is mined: a failing callback must not keep it from the backend.
+      console.warn('[perps-sdk] Extended deposit onProgress failed', error)
     }
   }
   return { signed, executed: [] }
