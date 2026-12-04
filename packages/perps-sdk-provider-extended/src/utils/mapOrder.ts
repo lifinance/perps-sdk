@@ -19,6 +19,7 @@ import {
 } from '@lifi/perps-types'
 import { EXTENDED_PROVIDER_KEY } from '../constants.js'
 import type { ExtendedOrder, ExtendedOrderTpslLeg } from '../types/wire.js'
+import { mapSide } from './mapSide.js'
 
 const unsupported = (message: string): never => {
   throw new PerpsError(PerpsErrorCode.SDKError, message)
@@ -168,7 +169,7 @@ export function mapOrder(order: ExtendedOrder, market: MarketDisplay): Order[] {
       ? {}
       : { clientOrderId: order.externalId }),
     market,
-    side: order.side === 'BUY' ? OrderSide.BUY : OrderSide.SELL,
+    side: mapSide(order.side),
     status,
     ...(statusReason === undefined ? {} : { statusReason }),
     originalSize,
