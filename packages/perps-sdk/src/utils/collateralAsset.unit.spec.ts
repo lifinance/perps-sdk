@@ -25,6 +25,7 @@ const provider = (quoteAsset: Asset | null): Provider => ({
   supportedIntervals: [],
   fundingHistoryRanges: [],
   categories: [{ id: 'venue', quoteAsset }],
+  rules: null,
 })
 
 describe('requireProviderCollateralAsset', () => {
