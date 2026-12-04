@@ -1,0 +1,31 @@
+{
+  "success": true,
+  "code": 0,
+  "data": [
+    {
+      "asset": 1,
+      "coin": "BTC-USDC",
+      "dir": "Buy",
+      "instrumentType": "Perps",
+      "isPositionTpsl": false,
+      "isTrigger": false,
+      "limitPx": "41811.1",
+      "oid": 263801512878,
+      "orderType": "Limit",
+      "origSz": "0.0003",
+      "reduceOnly": false,
+      "side": "B",
+      "sz": "0.0003",
+      "state": "Open",
+      "tif": "GTC",
+      "timestamp": 1796037130105,
+      "triggerCondition": "",
+      "triggerPx": "",
+      "cloid": "fx-rest-1796037129878",
+      "positionMode": "OneWay",
+      "marginMode": "Cross",
+      "leverage": 10,
+      "filledAmount": "0"
+    }
+  ]
+}

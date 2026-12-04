@@ -1,0 +1,57 @@
+{
+  "success": true,
+  "code": 0,
+  "data": [
+    {
+      "oid": 263820543038,
+      "coin": "BTC-USDC",
+      "asset": "1",
+      "side": "B",
+      "sz": "0.0002",
+      "limitPx": "77597.0",
+      "triggerPx": "74612.5",
+      "orderType": "Limit",
+      "reduceOnly": false,
+      "leverage": 10,
+      "marginMode": "Cross",
+      "positionMode": "OneWay",
+      "createTime": 1796038091400,
+      "cloid": "fx-stop-1796038091208",
+      "triggerState": "Untriggered"
+    },
+    {
+      "oid": 263820401028,
+      "coin": "BTC-USDC",
+      "asset": "1",
+      "side": "B",
+      "sz": "0.0002",
+      "limitPx": "77603.2",
+      "triggerPx": "74618.5",
+      "orderType": "Market",
+      "reduceOnly": false,
+      "leverage": 10,
+      "marginMode": "Cross",
+      "positionMode": "OneWay",
+      "createTime": 1796038084377,
+      "cloid": "fx-stop-1796038084184",
+      "triggerState": "Untriggered"
+    },
+    {
+      "oid": 263820391542,
+      "coin": "BTC-USDC",
+      "asset": "1",
+      "side": "B",
+      "sz": "0.0002",
+      "limitPx": "77603.2",
+      "triggerPx": "74618.5",
+      "orderType": "Market",
+      "reduceOnly": false,
+      "leverage": 10,
+      "marginMode": "Cross",
+      "positionMode": "OneWay",
+      "createTime": 1796038083898,
+      "cloid": "fx-stop-1796038083731",
+      "triggerState": "Untriggered"
+    }
+  ]
+}

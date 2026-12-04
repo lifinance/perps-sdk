@@ -1,0 +1,109 @@
+import {
+  errorCodeFromStatus,
+  fetchWithRetry,
+  isAbortRejection,
+  PerpsError,
+  type PerpsSDKClient,
+  type ResolvedRetryPolicy,
+  resolveRetryPolicy,
+  type SDKRequestOptions,
+  VENUE_RETRY_DEFAULTS,
+} from '@lifi/perps-sdk'
+import { PerpsErrorCode } from '@lifi/perps-types'
+import { TXFLOW_API_VERSION, TXFLOW_PROVIDER_KEY } from '../constants.js'
+import { buildTxflowError } from './txflowError.js'
+
+/** @internal */
+export const TXFLOW_RETRY_DEFAULTS: ResolvedRetryPolicy = {
+  ...VENUE_RETRY_DEFAULTS,
+}
+
+/** Transport options for a TxFlow `/info` request. @public */
+export interface InfoRequestOptions {
+  signal?: AbortSignal
+  policy?: ResolvedRetryPolicy
+  fetchImpl?: typeof fetch
+}
+
+/** Resolve the client's retry and fetch configuration for {@link infoRequest}. @internal */
+export const txflowInfoOptions = (
+  client: PerpsSDKClient,
+  options?: SDKRequestOptions
+): InfoRequestOptions => ({
+  signal: options?.signal,
+  policy: resolveRetryPolicy(
+    TXFLOW_RETRY_DEFAULTS,
+    client.config.retry,
+    TXFLOW_PROVIDER_KEY
+  ),
+  fetchImpl: client.config.fetch,
+})
+
+interface InfoEnvelope<T> {
+  success: boolean
+  code: number
+  data?: T
+  message?: string
+}
+
+/**
+ * POST a read to TxFlow's `/info` and return the `data` of its
+ * `{ success, code, data }` envelope.
+ *
+ * A non-2xx status, or an envelope with `success: false`, throws a
+ * {@link PerpsError} tagged with the TxFlow provider key. A transport failure
+ * or a body that is not JSON throws `ServerError`. A caller abort rejects
+ * untouched.
+ *
+ * @public
+ */
+export async function infoRequest<T>(
+  apiUrl: string,
+  body: Record<string, unknown>,
+  options?: InfoRequestOptions
+): Promise<T> {
+  const type = String(body.type)
+  try {
+    const response = await fetchWithRetry(
+      `${apiUrl}/info`,
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-api-version': TXFLOW_API_VERSION,
+        },
+        body: JSON.stringify(body),
+      },
+      {
+        policy: options?.policy ?? TXFLOW_RETRY_DEFAULTS,
+        fetchImpl: options?.fetchImpl,
+        signal: options?.signal,
+      }
+    )
+    if (!response.ok) {
+      throw buildTxflowError(
+        errorCodeFromStatus(response.status, PerpsErrorCode.ThirdPartyError),
+        `TxFlow ${type} read failed: ${response.status}`
+      )
+    }
+    const envelope = (await response.json()) as InfoEnvelope<T>
+    if (envelope.success !== true || envelope.data === undefined) {
+      throw buildTxflowError(
+        PerpsErrorCode.ThirdPartyError,
+        `TxFlow ${type} read failed: ${envelope.message ?? `code ${envelope.code}`}`
+      )
+    }
+    return envelope.data
+  } catch (error) {
+    if (
+      error instanceof PerpsError ||
+      isAbortRejection(error, options?.signal)
+    ) {
+      throw error
+    }
+    throw buildTxflowError(
+      PerpsErrorCode.ServerError,
+      error instanceof Error ? error.message : `TxFlow ${type} read failed`
+    )
+  }
+}

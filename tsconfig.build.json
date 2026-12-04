@@ -7,6 +7,7 @@
     { "path": "./packages/perps-sdk-provider-hyperliquid/tsconfig.build.json" },
     { "path": "./packages/perps-sdk-provider-ondo/tsconfig.build.json" },
     { "path": "./packages/perps-sdk-provider-extended/tsconfig.build.json" },
+    { "path": "./packages/perps-sdk-provider-txflow/tsconfig.build.json" },
     { "path": "./examples" }
   ]
 }

@@ -1,0 +1,59 @@
+{
+  "success": true,
+  "code": 0,
+  "data": {
+    "assetPositions": [
+      {
+        "position": {
+          "coin": "BTC-USDC",
+          "asset": "1",
+          "entryPx": "59730.2",
+          "leverage": {
+            "type": "Cross",
+            "value": 10,
+            "rawUsd": null
+          },
+          "liquidationPx": null,
+          "marginUsed": "2.985902",
+          "positionValue": "29.859025",
+          "returnOnEquity": "-0.203456",
+          "szi": "0.0005",
+          "unrealizedPnl": "-0.006075",
+          "maxLeverage": 75,
+          "cumFunding": {
+            "allTime": "",
+            "sinceOpen": "0.000000",
+            "sinceChange": "0.000000"
+          },
+          "marginRatio": "4379.8247",
+          "adlQuantile": 1,
+          "markPx": "59718.0",
+          "updateTime": 1796037129572,
+          "cumFee": "-0.017919",
+          "closedPnl": "0.000000"
+        },
+        "type": "OneWay"
+      }
+    ],
+    "crossMarginSummary": {
+      "accountValue": "993.907456",
+      "totalMarginUsed": "2.985902",
+      "totalNtlPos": "29.859025",
+      "totalRawUsd": "993.913531"
+    },
+    "marginSummary": {
+      "accountValue": "993.907456",
+      "totalMarginUsed": "2.985902",
+      "totalNtlPos": "29.859025",
+      "totalRawUsd": "993.913531"
+    },
+    "crossMaintenanceMarginUsed": "0.209013",
+    "crossMarginRatio": "4379.8247",
+    "withdrawable": "989.653423",
+    "availableToTrade": "989.653423",
+    "totalRawUsdPlusWithdrawHold": "993.913531",
+    "accountValuePlusWithdrawHold": "993.907456",
+    "vaultEquity": "0.000000",
+    "time": 1796037150378
+  }
+}

@@ -1,5 +1,6 @@
 import {
   createWarnOnce,
+  isUnsignedIntegerString,
   type PerpsClientSigner,
   PerpsError,
 } from '@lifi/perps-sdk'
@@ -198,7 +199,7 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
 
 const isVenueInteger = (value: unknown): value is number | string =>
   (typeof value === 'number' && Number.isSafeInteger(value)) ||
-  (typeof value === 'string' && /^\d+$/.test(value))
+  isUnsignedIntegerString(value)
 
 const refuse = (message: string): never => {
   throw new PerpsError(PerpsErrorCode.SDKError, message)

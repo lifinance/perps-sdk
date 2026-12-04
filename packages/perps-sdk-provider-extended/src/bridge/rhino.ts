@@ -1,4 +1,4 @@
-import { PerpsError } from '@lifi/perps-sdk'
+import { isUnsignedDecimalString, PerpsError } from '@lifi/perps-sdk'
 import { type Address, PerpsErrorCode } from '@lifi/perps-types'
 import { isAddress } from 'viem'
 import type { ExtendedApiClient } from '../utils/apiClient.js'
@@ -26,10 +26,9 @@ export async function commitBridgeQuote(
     `/api/v1/user/bridge/quote?${query}`,
     { apiKey }
   )
-  const fee =
-    typeof quote.fee === 'string' && /^\d+(\.\d+)?$/.test(quote.fee)
-      ? Number(quote.fee)
-      : Number.NaN
+  const fee = isUnsignedDecimalString(quote.fee)
+    ? Number(quote.fee)
+    : Number.NaN
   if (!(fee <= MAX_BRIDGE_FEE_USDC)) {
     throw new PerpsError(
       PerpsErrorCode.SDKError,

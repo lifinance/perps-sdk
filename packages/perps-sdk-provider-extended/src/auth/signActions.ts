@@ -1,4 +1,6 @@
 import {
+  isUnsignedDecimalString,
+  isUnsignedIntegerString,
   PerpsError,
   rethrowWithKnownResults,
   type SignActionsContext,
@@ -247,19 +249,15 @@ export async function buildSignedBody(
 const isEvmTxStep = (step: ActionStep): step is EvmTxActionStep =>
   'txParams' in step
 
-const DECIMAL_AMOUNT = new RegExp(
-  `^\\d+(\\.\\d{1,${EXTENDED_SETTLEMENT_DECIMALS}})?$`
-)
-
 /** Settlement units of a request amount, or `undefined` past the settlement precision. */
 const requestUnits = (amount: string): bigint | undefined =>
-  DECIMAL_AMOUNT.test(amount)
+  isUnsignedDecimalString(amount, EXTENDED_SETTLEMENT_DECIMALS)
     ? parseUnits(amount, EXTENDED_SETTLEMENT_DECIMALS)
     : undefined
 
 /** An integer amount in settlement units, or `undefined` when it is not one. */
 const settlementUnits = (value: unknown): bigint | undefined => {
-  if (typeof value === 'string' && /^\d+$/.test(value)) {
+  if (isUnsignedIntegerString(value)) {
     return BigInt(value)
   }
   if (typeof value === 'number' && Number.isSafeInteger(value) && value >= 0) {
@@ -287,8 +285,7 @@ async function prepareWithdrawal(
   if (
     body === undefined ||
     typeof chainOut !== 'string' ||
-    typeof amount !== 'string' ||
-    !/^\d+(\.\d+)?$/.test(amount)
+    !isUnsignedDecimalString(amount)
   ) {
     throw new PerpsError(
       PerpsErrorCode.SDKError,

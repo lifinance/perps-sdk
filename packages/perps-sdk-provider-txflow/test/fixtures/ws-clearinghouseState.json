@@ -1,0 +1,142 @@
+[
+  {
+    "channel": "clearinghouseState",
+    "data": {
+      "user": "0xf69d98dba4b6a9312800e05a50e6b8adb50054c3",
+      "marginSummary": {
+        "accountValue": "986.879106",
+        "totalMarginUsed": "2.983067",
+        "totalNtlPos": "29.830675",
+        "totalRawUsd": "986.913531"
+      },
+      "crossMarginSummary": {
+        "accountValue": "986.879106",
+        "totalMarginUsed": "2.983067",
+        "totalNtlPos": "29.830675",
+        "totalRawUsd": "986.913531"
+      },
+      "crossMaintenanceMarginUsed": "0.208814",
+      "crossMarginRatio": "4352.9861",
+      "withdrawable": "981.722664",
+      "availableToTrade": "981.722664",
+      "totalRawUsdPlusWithdrawHold": "993.913531",
+      "accountValuePlusWithdrawHold": "993.879106",
+      "vaultEquity": "0.000000",
+      "assetPositions": [
+        {
+          "type": "OneWay",
+          "position": {
+            "coin": "BTC-USDC",
+            "asset": "1",
+            "szi": "0.0005",
+            "leverage": {
+              "type": "Cross",
+              "value": 10
+            },
+            "entryPx": "59730.2",
+            "positionValue": "29.830675",
+            "unrealizedPnl": "-0.034425",
+            "returnOnEquity": "-1.154013",
+            "liquidationPx": null,
+            "marginUsed": "2.983067",
+            "maxLeverage": 75,
+            "cumFunding": {
+              "allTime": "",
+              "sinceOpen": "0.000000",
+              "sinceChange": "0.000000"
+            },
+            "marginRatio": "4352.9861",
+            "adlQuantile": 1,
+            "markPx": "59661.3",
+            "cumFee": "-0.017919",
+            "closedPnl": "0.000000"
+          },
+          "tpsl": [
+            {
+              "slOrderPrice": "",
+              "tpOrderPrice": "",
+              "quantity": "0.0005",
+              "slOid": "263819236635",
+              "tpOid": "263819236636",
+              "slTriggerPrice": "41785.0",
+              "tpTriggerPrice": "77600.8",
+              "slOrderType": "Market",
+              "tpOrderType": "Market",
+              "createTime": 1796038027755
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "channel": "clearinghouseState",
+    "data": {
+      "user": "0xf69d98dba4b6a9312800e05a50e6b8adb50054c3",
+      "marginSummary": {
+        "accountValue": "986.879106",
+        "totalMarginUsed": "2.983067",
+        "totalNtlPos": "29.830675",
+        "totalRawUsd": "986.913531"
+      },
+      "crossMarginSummary": {
+        "accountValue": "986.879106",
+        "totalMarginUsed": "2.983067",
+        "totalNtlPos": "29.830675",
+        "totalRawUsd": "986.913531"
+      },
+      "crossMaintenanceMarginUsed": "0.208814",
+      "crossMarginRatio": "4352.9861",
+      "withdrawable": "981.722664",
+      "availableToTrade": "981.722664",
+      "totalRawUsdPlusWithdrawHold": "993.913531",
+      "accountValuePlusWithdrawHold": "993.879106",
+      "vaultEquity": "0.000000",
+      "assetPositions": [
+        {
+          "type": "OneWay",
+          "position": {
+            "coin": "BTC-USDC",
+            "asset": "1",
+            "szi": "0.0005",
+            "leverage": {
+              "type": "Cross",
+              "value": 10
+            },
+            "entryPx": "59730.2",
+            "positionValue": "29.830675",
+            "unrealizedPnl": "-0.034425",
+            "returnOnEquity": "-1.154013",
+            "liquidationPx": null,
+            "marginUsed": "2.983067",
+            "maxLeverage": 75,
+            "cumFunding": {
+              "allTime": "",
+              "sinceOpen": "0.000000",
+              "sinceChange": "0.000000"
+            },
+            "marginRatio": "4352.9861",
+            "adlQuantile": 1,
+            "markPx": "59661.3",
+            "cumFee": "-0.017919",
+            "closedPnl": "0.000000"
+          },
+          "tpsl": [
+            {
+              "slOrderPrice": "",
+              "tpOrderPrice": "",
+              "quantity": "0.0005",
+              "slOid": "263819236635",
+              "tpOid": "263819236636",
+              "slTriggerPrice": "41785.0",
+              "tpTriggerPrice": "77600.8",
+              "slOrderType": "Market",
+              "tpOrderType": "Market",
+              "createTime": 1796038027755
+            }
+          ]
+        }
+      ]
+    }
+  }
+]

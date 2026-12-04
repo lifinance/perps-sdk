@@ -1,0 +1,45 @@
+[
+  {
+    "channel": "allAssetCtxs",
+    "data": {
+      "ctxs": [
+        {
+          "coin": "1",
+          "ctx": {
+            "funding": "0.20000000",
+            "openInterest": "444.6908",
+            "oraclePx": "59661.3",
+            "markPx": "59661.3",
+            "midPx": "59661.3",
+            "impactPxs": [
+              "59661.3",
+              "59661.3"
+            ],
+            "lastPrice": "59656.5",
+            "nextFundingTime": 1796040000000,
+            "prevFundingTime": 1796036400000,
+            "blockTime": 1796038315685
+          }
+        },
+        {
+          "coin": "16",
+          "ctx": {
+            "funding": "0.03000000",
+            "openInterest": "82661.2",
+            "oraclePx": "0.518",
+            "markPx": "0.732",
+            "midPx": "0.733",
+            "impactPxs": [
+              "0.731",
+              "0.734"
+            ],
+            "lastPrice": "0.732",
+            "nextFundingTime": 1796040000000,
+            "prevFundingTime": 1796036400000,
+            "blockTime": 1796038315685
+          }
+        }
+      ]
+    }
+  }
+]
