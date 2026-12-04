@@ -147,7 +147,7 @@ describe('hyperliquidWithdrawableBalances', () => {
         'abc'
       )
     ).toThrowError(
-      "hyperliquid field `providers.withdrawalFeeUsd` is not a valid decimal: 'abc'"
+      "hyperliquid field `providers.rules.transfers.withdrawalFeeUsd` is not a valid decimal: 'abc'"
     )
   })
 })

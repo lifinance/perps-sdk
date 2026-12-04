@@ -72,6 +72,17 @@ export interface BaseMarket {
    */
   minOrderSize?: DecimalString
   /**
+   * Minimum order notional in USD, as a plain decimal string. Absent means no
+   * minimum. `Provider.rules.orders.minOrderValueScope` names the orders that
+   * it applies to.
+   */
+  minOrderValueUsd?: DecimalString
+  /**
+   * Minimum notional in USD of a reduce-only order, as a plain decimal
+   * string. Absent means that a reduce-only order uses `minOrderValueUsd`.
+   */
+  minReduceOrderValueUsd?: DecimalString
+  /**
    * Listings that must never share a group with this market. One declaration
    * excludes the pair in both directions. The pair never shares a group, even
    * through an intermediate listing. An absent list adds no exclusions.
@@ -98,12 +109,6 @@ export interface PerpsMarket extends BaseMarket {
    * setting. Absent when the venue publishes no default.
    */
   defaultLeverage?: number
-  /**
-   * Minimum order notional in USD for this market, as a plain decimal string.
-   * Lighter applies it to resting (post-only) orders only. This per-market
-   * floor is separate from the venue-wide `Provider.minOrderValueUsd`.
-   */
-  minOrderValueUsd?: DecimalString
   /** Maximum market-order notional in USD, as a plain decimal string. */
   maxMarketOrderUsd?: DecimalString
   /** Maximum limit-order notional in USD, as a plain decimal string. */

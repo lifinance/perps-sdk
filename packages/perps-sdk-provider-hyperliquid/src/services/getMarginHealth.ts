@@ -13,7 +13,7 @@ import {
   PerpsErrorCode,
 } from '@lifi/perps-types'
 import type { Address } from 'viem'
-import { MAIN_DEX_NAME, MAIN_MARKET_ID, PROVIDER_KEY } from '../constants.js'
+import { MAIN_MARKET_ID, PROVIDER_KEY } from '../constants.js'
 import type { HyperliquidContext } from '../context.js'
 import {
   HlAbstractionMode,
@@ -22,6 +22,7 @@ import {
 } from '../types/index.js'
 import { perpsDexNames } from '../utils/index.js'
 import { hlInfoOptions, infoRequest } from '../utils/infoClient.js'
+import { resolvePerpsDexName } from '../utils/marketDisplay.js'
 
 // Cross positions liquidate when account value falls below maintenance margin
 // (hyperliquid-docs/trading/margining).
@@ -143,7 +144,7 @@ export const getMarginHealth = async (
     case HlAbstractionMode.DEFAULT:
     case HlAbstractionMode.DISABLED: {
       const categoryId = params.categoryId ?? MAIN_MARKET_ID
-      const dex = categoryId === MAIN_MARKET_ID ? MAIN_DEX_NAME : categoryId
+      const dex = resolvePerpsDexName(categoryId)
       if (!perpsDexNames(markets).includes(dex)) {
         const err = new PerpsError(
           PerpsErrorCode.ValidationError,
@@ -163,10 +164,7 @@ export const getMarginHealth = async (
     }
     case HlAbstractionMode.UNIFIED_ACCOUNT: {
       const tokenByDex = new Map(
-        markets.map((m) => [
-          m.categoryId === MAIN_MARKET_ID ? MAIN_DEX_NAME : m.categoryId,
-          m.quoteAsset.id,
-        ])
+        markets.map((m) => [resolvePerpsDexName(m.categoryId), m.quoteAsset.id])
       )
       const dexNames = perpsDexNames(markets)
       const [states, spotState] = await Promise.all([

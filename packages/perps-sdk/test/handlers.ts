@@ -183,6 +183,43 @@ export const mockProviders: ProvidersResponse = {
         },
       ],
       categories: [],
+      rules: {
+        orders: {
+          minOrderValueScope: 'all',
+          reduceOnlyLimitIsIoc: false,
+          trigger: { modifyChangesType: true, marketSlippagePct: null },
+          twap: { childOrders: null },
+        },
+        margin: {
+          modes: [MarginMode.CROSS, MarginMode.ISOLATED],
+          leveragePrecision: 0,
+        },
+        fees: {
+          builderFeeRate: { perps: '0.0002', spot: '0.0005' },
+          schedule: {
+            baseMaker: '0.00015',
+            tiers: [
+              {
+                id: '0',
+                label: 'Tier 0',
+                threshold: '<$5M',
+                note: null,
+                endsAt: null,
+                taker: { perps: '0.00045', spot: '0.0007' },
+              },
+            ],
+            footnote: 'Tier set by your 14-day weighted volume.',
+          },
+        },
+        transfers: {
+          minDepositUsd: '5',
+          depositFeeUsd: null,
+          minWithdrawalUsd: null,
+          withdrawalFeeUsd: '1',
+          withdrawableAssetIds: null,
+        },
+        funding: { ratePeriodSeconds: 3600, payoutCadenceSeconds: 3600 },
+      },
       supportedIntervals: [],
       fundingHistoryRanges: ['7d', '30d', '90d'],
     },
@@ -278,6 +315,51 @@ export const mockProviders: ProvidersResponse = {
         },
       ],
       categories: [],
+      rules: {
+        orders: {
+          minOrderValueScope: 'resting',
+          reduceOnlyLimitIsIoc: false,
+          trigger: {
+            modifyChangesType: false,
+            marketSlippagePct: {
+              min: '1',
+              max: '10',
+              step: '0.01',
+              default: '1',
+            },
+          },
+          twap: { childOrders: null },
+        },
+        margin: {
+          modes: [MarginMode.CROSS, MarginMode.ISOLATED],
+          leveragePrecision: 2,
+        },
+        fees: {
+          builderFeeRate: { perps: '0.0001', spot: null },
+          schedule: {
+            baseMaker: '0',
+            tiers: [
+              {
+                id: 'base',
+                label: 'Base',
+                threshold: null,
+                note: null,
+                endsAt: null,
+                taker: { perps: '0', spot: '0' },
+              },
+            ],
+            footnote: null,
+          },
+        },
+        transfers: {
+          minDepositUsd: '5',
+          depositFeeUsd: '0',
+          minWithdrawalUsd: '5',
+          withdrawalFeeUsd: '1',
+          withdrawableAssetIds: null,
+        },
+        funding: { ratePeriodSeconds: 3600, payoutCadenceSeconds: 3600 },
+      },
       supportedIntervals: [],
       fundingHistoryRanges: ['7d', '30d', '90d'],
     },
@@ -519,6 +601,7 @@ export const mockAccount: AccountResponse = {
     abstractionMode: null,
     agents: [],
     dexStates: [],
+    pooledCollateral: false,
   },
 }
 

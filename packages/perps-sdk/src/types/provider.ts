@@ -501,6 +501,9 @@ export interface PerpsProviderPlugin {
    * Resolves `undefined` when the venue has no record of the transaction yet,
    * and a caller treats that as not yet credited. Optional: a provider that
    * cannot report a deposit status omits it.
+   *
+   * @throws {PerpsError} `SetupRequired` when the venue needs a credential for
+   *   the read and none is stored.
    */
   getDepositStatus?(
     params: ProviderGetDepositStatusParams,

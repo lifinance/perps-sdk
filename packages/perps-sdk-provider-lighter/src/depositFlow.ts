@@ -6,6 +6,7 @@ import {
   LIGHTER_USDC,
   ROBINHOOD_NATIVE_GAS,
   ROBINHOOD_USDG,
+  type VenueDepositGasUnits,
 } from '@lifi/perps-sdk'
 import { ActionType, type LighterProviderKey } from '@lifi/perps-types'
 import { LIGHTER_PROVIDER_KEY, LIGHTER_RH_PROVIDER_KEY } from './constants.js'
@@ -19,6 +20,8 @@ interface LighterDepositAssets {
   /** Collateral the venue deposit is made in, on the chain that deposit runs on. */
   venueDepositCollateral: DeclaredDepositAsset
   venueDepositGas: DeclaredDepositAsset
+  /** Measured on mainnet first deposits of this instance. */
+  venueDepositGasUnits: VenueDepositGasUnits
 }
 
 const DEPOSIT_ASSETS: Record<LighterProviderKey, LighterDepositAssets> = {
@@ -26,10 +29,12 @@ const DEPOSIT_ASSETS: Record<LighterProviderKey, LighterDepositAssets> = {
     venueCollateral: LIGHTER_USDC,
     venueDepositCollateral: ETHEREUM_USDC,
     venueDepositGas: ETHEREUM_NATIVE_GAS,
+    venueDepositGasUnits: { approve: 55_546, deposit: 288_649 },
   },
   [LIGHTER_RH_PROVIDER_KEY]: {
     venueDepositCollateral: ROBINHOOD_USDG,
     venueDepositGas: ROBINHOOD_NATIVE_GAS,
+    venueDepositGasUnits: { approve: 58_356, deposit: 294_026 },
   },
 }
 
@@ -57,5 +62,6 @@ export function lighterDepositFlow(
     gasAsset: assets.venueDepositGas,
     collateral: assets.venueDepositCollateral,
     bridgeAction: ActionType.DEPOSIT,
+    gasUnits: assets.venueDepositGasUnits,
   }
 }

@@ -6,6 +6,7 @@ import type {
   ActionParamsMap,
   PlaceTwapOrderParams as ActionPlaceTwapOrderParams,
   ActionStep,
+  ActionType,
   DecimalString,
   MarginMode,
   MarketRef,
@@ -14,6 +15,7 @@ import type {
   OnboardParams,
   OrderSide,
   OrderType,
+  PerpsErrorCode,
   PortfolioHistoryBounds,
   PortfolioHistoryRange,
   SetupAction,
@@ -22,9 +24,13 @@ import type {
   TriggerOrderInput,
   WithdrawalParams,
 } from '@lifi/perps-types'
+import type { Route } from '@lifi/sdk'
 import type { Account, Address, WalletClient } from 'viem'
+import type { StorageAdapter } from '../storage/types.js'
 import type { RetryConfig } from '../transport/retryPolicy.js'
 import type { RequestInterceptor, SwitchChainHook } from './config.js'
+import type { DepositSource } from './deposit.js'
+import type { DepositRunState } from './depositRun.js'
 import type { PerpsProviderPlugin } from './provider.js'
 
 /**
@@ -111,7 +117,37 @@ export interface PerpsClientOptions {
    * `setSwitchChain`.
    */
   switchChain?: SwitchChainHook
+  /**
+   * Holds the state of a deposit run that is not `credited` or `failed`, so
+   * `getPendingDeposit` and `resumeDeposit` can continue it. Defaults to the
+   * encrypted `localStorageAdapter`.
+   */
+  storage?: StorageAdapter
 }
+
+/**
+ * Event that {@link PerpsClient.onSetupStale} sends when a venue refuses a
+ * write because the trading credential is not valid. The cached `checkSetup`
+ * result of `provider` and `address` is then out of date.
+ *
+ * @public
+ */
+export interface SetupStaleEvent {
+  provider: string
+  address: Address
+  /** The action that the write asked the client to run. */
+  action: ActionType
+  /** A code in `SETUP_STALE_ERROR_CODES`. */
+  errorCode: PerpsErrorCode
+}
+
+/**
+ * Listener for {@link SetupStaleEvent}. The client does not wait for the
+ * listener. It logs a warning if the listener throws or returns a rejection.
+ *
+ * @public
+ */
+export type SetupStaleListener = (event: SetupStaleEvent) => void
 
 /**
  * Parameters for the internal `buildProviderSetup` helper that materialises
@@ -275,6 +311,46 @@ export interface GetSetupParams {
  * @public
  */
 export interface GetDepositFlowParams {
+  provider: string
+  address: Address
+}
+
+/**
+ * Parameters for {@link PerpsClient.planDeposit}.
+ *
+ * @public
+ */
+export interface PlanDepositParams {
+  provider: string
+  address: Address
+  source: DepositSource
+  /**
+   * A LI.FI route from `source` to the deposit destination, for the
+   * `lifiSwap` or `fundingSwap` step. Omit it to take the recommended route.
+   * A plan without such a step ignores it.
+   */
+  route?: Route
+}
+
+/**
+ * Options for {@link PerpsClient.executeDeposit} and
+ * {@link PerpsClient.resumeDeposit}.
+ *
+ * @public
+ */
+export interface ExecuteDepositOptions {
+  /** Receives the run state after each change. */
+  onUpdate?: (state: DepositRunState) => void
+  /** Stops the run and its polling. The saved state is kept. */
+  signal?: AbortSignal
+}
+
+/**
+ * Parameters for {@link PerpsClient.getPendingDeposit}.
+ *
+ * @public
+ */
+export interface GetPendingDepositParams {
   provider: string
   address: Address
 }

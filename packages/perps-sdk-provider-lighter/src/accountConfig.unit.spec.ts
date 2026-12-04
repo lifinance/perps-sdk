@@ -93,6 +93,7 @@ const baseConfig: LighterAccountConfig = {
   totalAssetValue: '500',
   collateralSpotBalance: '0',
   accountTradingMode: 0,
+  pooledCollateral: false,
   assetCollateral: [],
   readOnlyTokenApproved: false,
   referralPresent: false,

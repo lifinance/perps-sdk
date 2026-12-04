@@ -349,18 +349,52 @@ size. The remaining size never falls below zero. The filled size preserves the
 actual execution, even when it exceeds the original size.
 
 Hyperliquid can reduce the remaining size of a reduce-only order without a
-trade. When `sz` is below `origSz`, `getOrders`, `getOrder`, and `orderUpdates`
-report `filledSize: null` and do not infer a partial fill from the difference.
-They preserve `originalSize` as `origSz` and `remainingSize` as `sz`.
-These order reads do not query the account fills to calculate this value.
+trade. Thus, `getOrders`, `getOrder`, and `orderUpdates` use the status of a
+reduce-only order with `sz` below `origSz` to set `filledSize`:
 
-The venue returns at most 2,000 historical orders. The provider returns the
-available matching rows in one response; it does not expose older pages.
+| SDK status | `filledSize` |
+| --- | --- |
+| FILLED | `origSz` minus `sz` |
+| All other statuses, for example OPEN, TRIGGERED, and CANCELLED | `null` |
+
+A `null` value means that the order data does not give the traded size. The
+reads do not infer a partial fill from the difference. When a filled
+reduce-only order was larger than the position, Hyperliquid limits the trade
+to the position size. Then `filledSize` is larger than the traded size.
+All reads preserve `originalSize` as `origSz` and `remainingSize` as `sz`.
+These order reads do not query the account fills to calculate the filled size.
+
+`getOrders` merges the regular, trigger, and TWAP rows into one list, newest
+`createdAt` first. `createdAt` is the placement time, and it does not change
+when an order changes status. Two regular orders or two TWAP orders with the
+same `createdAt` put the larger order ID first. A TWAP row and a regular row
+with the same `createdAt` keep a fixed sequence across pages, but the API does
+not specify that sequence. Without `limit`, the response holds all matching
+rows. With `limit`, the response holds at most `limit` rows.
+`pagination.cursor` then continues after the last row. Pass the cursor back
+unchanged with the same address and filters. `limit` follows the rules of the
+history reads: it must be a positive safe integer, and values above 200 are
+capped at 200. A malformed cursor raises `PerpsErrorCode.ValidationError`.
+
+Each page reads the venue feeds again. An order placed after the first page
+appears only on a read without a cursor. The `historicalOrders` feed returns
+at most 2,000 orders, so no page holds a terminal regular or trigger order
+older than that window. Open orders and TWAP orders come from other feeds, and
+this cap does not apply to them.
 
 The `orderUpdates` WebSocket feed omits execution metadata. The provider reads
 `orderStatus` for each update, then retains the stream's status and quantities.
 The provider emits frames in stream order after these HTTP reads finish.
 Unavailable metadata reports a decode failure instead of inventing an order type.
+An open trigger order that is not a position TP/SL needs one more read. The
+provider reads `frontendOpenOrders` for the dex of its market, one time for each
+frame. When that read lists the order under a resting parent, the update gives
+PENDING and the parent's `oid` in `parentOrderId`, as `getOrders` does.
+The parent read is optional. A failed read, or a read that takes more than
+`WS_FRAME_ENRICHMENT_TIMEOUT_MS` (5 seconds), logs a warning. The update then
+keeps the stream status OPEN without `parentOrderId`. The update also keeps OPEN
+when the read does not list the order under a parent. A later `getOrders` read
+gives PENDING while the parent rests.
 
 ## Liquidations
 

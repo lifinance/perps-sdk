@@ -34,16 +34,21 @@ import {
   SigningMethod,
   UserActionStatus,
 } from '@lifi/perps-types'
+import type { SDKClient } from '@lifi/sdk'
 import type { Address } from 'viem'
 import { isDecimalStringGreaterThan } from '../decimal/compare.js'
 import { unknownToDecimalString } from '../decimal/parse.js'
 import { PerpsError } from '../errors/PerpsError.js'
-import { rethrowWithKnownResults } from '../errors/PerpsExecutionError.js'
+import {
+  PerpsExecutionError,
+  rethrowWithKnownResults,
+} from '../errors/PerpsExecutionError.js'
 import { getAssetRegistry, toAssetDisplay } from '../registry/assetRegistry.js'
 import { getMarketRegistry } from '../registry/marketRegistry.js'
 import { createAction } from '../services/createAction.js'
 import { executeAction } from '../services/executeAction.js'
 import { getAccount as fetchAccount } from '../services/getAccount.js'
+import { LIFI_API_URL } from '../services/getGasRecommendation.js'
 import {
   getOrder as fetchOrder,
   type GetOrderParams,
@@ -53,16 +58,20 @@ import {
   type GetOrdersParams,
 } from '../services/getOrders.js'
 import { getProviders } from '../services/getProviders.js'
+import { localStorageAdapter } from '../storage/encryptedStorage.js'
+import type { StorageAdapter } from '../storage/types.js'
 import type {
   BuildProviderSetupParams,
   CancelOrdersParams,
   CancelTwapOrderParams,
   CreateReferralCodeActionParams,
+  ExecuteDepositOptions,
   ExecuteMetaActionParams,
   GetAccountResult,
   GetDepositFlowParams,
   GetDepositStatusParams,
   GetMarginHealthParams,
+  GetPendingDepositParams,
   GetPortfolioHistoryParams,
   GetSetupParams,
   GetWithdrawableBalancesParams,
@@ -73,9 +82,11 @@ import type {
   PlaceOrderParams,
   PlaceTriggerOrderParams,
   PlaceTwapOrderParams,
+  PlanDepositParams,
   ProviderSetup,
   SendAssetActionParams,
   SetupChecklistItem,
+  SetupStaleListener,
   SubmitOnboardingParams,
   WithdrawParams,
 } from '../types/api.js'
@@ -84,7 +95,12 @@ import type {
   SDKRequestOptions,
   SwitchChainHook,
 } from '../types/config.js'
-import type { DepositFlow } from '../types/deposit.js'
+import type {
+  DepositFlow,
+  DepositPlan,
+  DepositPlanReady,
+} from '../types/deposit.js'
+import type { DepositRunState } from '../types/depositRun.js'
 import type {
   ActionSignerContribution,
   PerpsProvider,
@@ -110,7 +126,15 @@ import {
   userEip712TargetChainId,
 } from '../utils/switchChain.js'
 import { createPerpsClient } from './createPerpsClient.js'
+import {
+  buildDepositRunState,
+  buildDepositRunStorageKey,
+  readPendingDeposit,
+} from './depositRunRecord.js'
 import { requireProvider as resolveProvider } from './requireProvider.js'
+
+/** LI.FI integrator of a client built without an `integrator`. */
+const DEFAULT_LIFI_INTEGRATOR = 'perps-sdk'
 
 /** Absent `sequence` sorts last, so an unordered step gates nothing. */
 function sequenceOf(descriptor: ProviderAction): number {
@@ -119,6 +143,50 @@ function sequenceOf(descriptor: ProviderAction): number {
 
 const SIGNERS: ReadonlySet<string> = new Set(Object.values(PerpsSigner))
 const RELAYS: ReadonlySet<string> = new Set(Object.values(ActionRelay))
+
+/**
+ * The codes that tell that a venue refused a write because the trading
+ * credential is not valid. A `Failed` result or a thrown `PerpsError` with
+ * one of these codes calls the {@link PerpsClient.onSetupStale} listeners.
+ *
+ * @public
+ */
+export const SETUP_STALE_ERROR_CODES: ReadonlySet<PerpsErrorCode> = new Set([
+  PerpsErrorCode.SetupRequired,
+  PerpsErrorCode.AgentUnauthorized,
+  PerpsErrorCode.Unauthorized,
+  PerpsErrorCode.SignatureInvalid,
+])
+
+/** The code of the first `Failed` result with a setup-stale code. */
+function resolveSetupStaleCode(
+  results: ActionResult[]
+): PerpsErrorCode | undefined {
+  return results.find(
+    (result) =>
+      result.status === UserActionStatus.Failed &&
+      result.errorCode !== undefined &&
+      SETUP_STALE_ERROR_CODES.has(result.errorCode)
+  )?.errorCode
+}
+
+function resolveThrownSetupStaleCode(
+  error: unknown
+): PerpsErrorCode | undefined {
+  if (!(error instanceof PerpsError)) {
+    return undefined
+  }
+  if (SETUP_STALE_ERROR_CODES.has(error.code)) {
+    return error.code
+  }
+  return error instanceof PerpsExecutionError
+    ? resolveSetupStaleCode(error.response.results)
+    : undefined
+}
+
+function reportSetupStaleListenerFailure(): void {
+  console.warn('[perps-sdk] A setup-stale listener failed.')
+}
 
 /**
  * Reject provider metadata whose steps the SDK cannot classify. A step with no
@@ -311,6 +379,15 @@ export class PerpsClient {
   private providerMetadataCache: Map<string, Provider> = new Map()
   private _userWallet: PerpsSDKClient['userWallet'] | undefined
   private _switchChain: SwitchChainHook | undefined
+  private lifiClient: Promise<SDKClient> | undefined
+  private lifiExecutionClient: Promise<SDKClient> | undefined
+  private readonly storage: StorageAdapter
+  private readonly activeDepositRuns = new Set<string>()
+  private readonly setupStaleListeners = new Set<SetupStaleListener>()
+  private readonly pendingSetupChecks = new Map<
+    string,
+    Promise<ProviderSetup>
+  >()
 
   constructor(options: PerpsClientOptions) {
     this.sdkClient = createPerpsClient({
@@ -320,6 +397,7 @@ export class PerpsClient {
       providers: options.providers,
     })
     this._switchChain = options.switchChain
+    this.storage = options.storage ?? localStorageAdapter
   }
 
   /**
@@ -348,6 +426,52 @@ export class PerpsClient {
   }
 
   /**
+   * Register `listener` for the setup-stale signal. The client calls it when
+   * a venue refuses a write with a code in {@link SETUP_STALE_ERROR_CODES}:
+   * one time for each execution report, and one time for each thrown error.
+   * Mark the cached setup result as stale. Read {@link checkSetup} outside
+   * the listener because it can run setup steps that send the signal.
+   *
+   * @returns A function that removes this registration.
+   * @public
+   */
+  onSetupStale(listener: SetupStaleListener): () => void {
+    // One entry per registration, so a removal never drops a second
+    // registration of the same function.
+    const registration: SetupStaleListener = (event) => listener(event)
+    this.setupStaleListeners.add(registration)
+    return () => {
+      this.setupStaleListeners.delete(registration)
+    }
+  }
+
+  private notifySetupStale(
+    provider: string,
+    address: Address,
+    action: ActionType,
+    errorCode: PerpsErrorCode | undefined
+  ): void {
+    if (errorCode === undefined) {
+      return
+    }
+    const event = { provider, address, action, errorCode }
+    for (const listener of this.setupStaleListeners) {
+      try {
+        const result: unknown = listener(event)
+        if (
+          ((typeof result === 'object' && result !== null) ||
+            typeof result === 'function') &&
+          'then' in result
+        ) {
+          void Promise.resolve(result).catch(reportSetupStaleListenerFailure)
+        }
+      } catch {
+        reportSetupStaleListenerFailure()
+      }
+    }
+  }
+
+  /**
    * The underlying low-level {@link PerpsSDKClient} (config, user wallet,
    * provider registry) backing this instance.
    *
@@ -355,6 +479,73 @@ export class PerpsClient {
    */
   get client(): PerpsSDKClient {
     return this.sdkClient
+  }
+
+  /**
+   * The LI.FI SDK client for route and token reads, built once with this
+   * client's integrator and API key. `@lifi/sdk` is an optional peer, so it
+   * loads on first use and a client that never plans a deposit does not need it.
+   */
+  private getLifiClient(): Promise<SDKClient> {
+    this.lifiClient ??= import('@lifi/sdk')
+      .then(({ createClient }) =>
+        createClient({
+          integrator:
+            this.sdkClient.config.integrator ?? DEFAULT_LIFI_INTEGRATOR,
+          apiKey: this.sdkClient.config.apiKey || undefined,
+          apiUrl: LIFI_API_URL,
+          disableVersionCheck: true,
+        })
+      )
+      .catch((error: unknown) => {
+        this.lifiClient = undefined
+        throw error
+      })
+    return this.lifiClient
+  }
+
+  /**
+   * {@link getLifiClient} with the EVM execution provider that signs with
+   * the configured user wallet and switches chains through the `switchChain`
+   * hook. `@lifi/sdk-provider-ethereum` is an optional peer, so it loads on
+   * the first deposit run.
+   */
+  private getLifiExecutionClient(): Promise<SDKClient> {
+    this.lifiExecutionClient ??= Promise.all([
+      this.getLifiClient(),
+      import('@lifi/sdk-provider-ethereum'),
+    ])
+      .then(([lifi, { EthereumProvider }]) => {
+        lifi.setProviders([
+          EthereumProvider({
+            getWalletClient: async () => this.requireUserWallet(),
+            switchChain: (chainId) =>
+              switchSigningChain(
+                this.requireUserWallet(),
+                chainId,
+                this._switchChain
+              ),
+          }),
+        ])
+        return lifi
+      })
+      .catch((error: unknown) => {
+        this.lifiExecutionClient = undefined
+        throw error
+      })
+    return this.lifiExecutionClient
+  }
+
+  /** @throws {PerpsError} `SDKError` when no user wallet is configured. */
+  private requireUserWallet(): PerpsClientSigner {
+    const wallet = this.sdkClient.userWallet
+    if (!wallet) {
+      throw new PerpsError(
+        PerpsErrorCode.SDKError,
+        'No user wallet configured; call setUserWallet() before a deposit.'
+      )
+    }
+    return wallet
   }
 
   private async getProviderMetadata(provider: string): Promise<Provider> {
@@ -550,6 +741,12 @@ export class PerpsClient {
     } catch (error) {
       rethrowWithKnownResults(results, error)
     }
+    this.notifySetupStale(
+      provider,
+      address,
+      action,
+      resolveSetupStaleCode(results)
+    )
     return { results, retry }
   }
 
@@ -692,33 +889,43 @@ export class PerpsClient {
     address: Address,
     step: ActionStep
   ): Promise<ActionResult[]> {
-    const metadata = await this.getProviderMetadata(provider)
-    const descriptor = findActionDescriptor(metadata, step.action)
-    const signResult = await this.delegateSignActions(
-      provider,
-      address,
-      metadata,
-      [step]
-    )
-    let signerAddress: Address | undefined
     try {
-      const request = await this.resolveActionRequest(
+      const metadata = await this.getProviderMetadata(provider)
+      const descriptor = findActionDescriptor(metadata, step.action)
+      const signResult = await this.delegateSignActions(
         provider,
-        descriptor,
-        address
+        address,
+        metadata,
+        [step]
       )
-      signerAddress = request.signerAddress
+      let signerAddress: Address | undefined
+      try {
+        const request = await this.resolveActionRequest(
+          provider,
+          descriptor,
+          address
+        )
+        signerAddress = request.signerAddress
+      } catch (error) {
+        rethrowWithKnownResults(signResult.executed, error)
+      }
+      const { results } = await this.submitSignedActions(
+        provider,
+        address,
+        step.action,
+        signerAddress,
+        signResult
+      )
+      return results
     } catch (error) {
-      rethrowWithKnownResults(signResult.executed, error)
+      this.notifySetupStale(
+        provider,
+        address,
+        step.action,
+        resolveThrownSetupStaleCode(error)
+      )
+      throw error
     }
-    const { results } = await this.submitSignedActions(
-      provider,
-      address,
-      step.action,
-      signerAddress,
-      signResult
-    )
-    return results
   }
 
   /**
@@ -942,6 +1149,8 @@ export class PerpsClient {
    *   no record of the transaction yet. Treat `undefined` as not yet credited.
    * @throws {PerpsError} When the provider plugin is not registered, or the
    *   venue read fails.
+   * @throws {PerpsError} `SetupRequired` when the venue needs a credential (a
+   *   Lighter auth token) and none is stored.
    * @public
    */
   async getDepositStatus(
@@ -957,6 +1166,128 @@ export class PerpsClient {
       },
       options
     )
+  }
+
+  /**
+   * The ordered steps that fund `params.address` at `params.provider` from
+   * `params.source`: the venue deposit flow, the wallet's native gas on the
+   * flow's chain, and the LI.FI route decide them. The plan is plain data
+   * that a runner executes and can save.
+   *
+   * @returns A `setupRequired` plan when the venue flow needs setup first,
+   *   else a `ready` plan with `createsAccount` set when the provider reports
+   *   no account for the address.
+   * @throws {PerpsError} When the provider plugin is not registered or
+   *   declares no deposit flow, when a venue read fails, when LI.FI offers no
+   *   route (`RouteNotFound`), when `params.route` moves another asset or
+   *   `source.amount` is not a positive base-unit integer (`ValidationError`),
+   *   or when the wallet cannot pay the deposit gas or a refuel beside
+   *   `source.amount` (`InsufficientBalance`). A LI.FI SDK or RPC read failure throws that
+   *   library's own error. Without the optional `@lifi/sdk` peer, the import
+   *   of that package rejects.
+   * @public
+   */
+  async planDeposit(
+    params: PlanDepositParams,
+    options?: SDKRequestOptions
+  ): Promise<DepositPlan> {
+    const plugin = this.requireProvider(params.provider)
+    const [{ buildDepositPlan }, lifi] = await Promise.all([
+      import('./planDeposit.js'),
+      this.getLifiClient(),
+    ])
+    return buildDepositPlan(
+      { sdk: this.sdkClient, lifi, plugin },
+      params,
+      options
+    )
+  }
+
+  /**
+   * Run the steps of `plan` in order with the configured user wallet and
+   * `switchChain` hook, then wait for the venue credit. Each step completes
+   * on its own signal: LI.FI `/status` `DONE` for a route step, the receipt
+   * for a `rawTransfer` or `venueDeposit` step. A `lifiSwap` final step and
+   * an account-creating plan are credited by that signal and the account;
+   * any other final step by {@link getDepositStatus}. The `storage` option
+   * holds the state while the phase is `sending` or `sent`.
+   *
+   * @returns The `credited` or `failed` state.
+   * @throws The abort reason of `options.signal`, with the saved state kept.
+   * @throws {PerpsError} `SDKError` when no user wallet is configured, when
+   *   the wallet holds another account than `plan.address`, when a wallet
+   *   without a `switchChain` hook is on another chain than a step needs, or
+   *   when this client already runs a deposit for the same provider and
+   *   address. An error after a step broadcast a transaction keeps the
+   *   saved state for a resume; before any broadcast of the current step it
+   *   gives a `failed` state instead. Without the optional `@lifi/sdk` and
+   *   `@lifi/sdk-provider-ethereum` peers, the import of those packages
+   *   rejects.
+   * @public
+   */
+  async executeDeposit(
+    plan: DepositPlanReady,
+    options: ExecuteDepositOptions = {}
+  ): Promise<DepositRunState> {
+    return this.resumeDeposit(buildDepositRunState(plan), options)
+  }
+
+  /**
+   * Continue a run that {@link executeDeposit} saved, with the contract of
+   * that method. A step whose transaction is broadcast waits for that
+   * transaction instead of a second broadcast. A `credited` or `failed`
+   * state resolves unchanged.
+   *
+   * @public
+   */
+  async resumeDeposit(
+    state: DepositRunState,
+    options: ExecuteDepositOptions = {}
+  ): Promise<DepositRunState> {
+    const key = buildDepositRunStorageKey(
+      state.plan.provider,
+      state.plan.address
+    )
+    if (this.activeDepositRuns.has(key)) {
+      throw new PerpsError(
+        PerpsErrorCode.SDKError,
+        `A deposit run for ${state.plan.provider} ${state.plan.address} is already active on this client.`
+      )
+    }
+    this.activeDepositRuns.add(key)
+    try {
+      const [{ runDeposit }, lifi] = await Promise.all([
+        import('./runDeposit.js'),
+        this.getLifiExecutionClient(),
+      ])
+      return await runDeposit(
+        {
+          client: this,
+          lifi,
+          storage: this.storage,
+          userWallet: () => this.requireUserWallet(),
+          switchChain: this._switchChain,
+        },
+        state,
+        options
+      )
+    } finally {
+      this.activeDepositRuns.delete(key)
+    }
+  }
+
+  /**
+   * The saved run of `params.provider` and `params.address` whose phase is
+   * `sending` or `sent`, or `undefined`. A corrupt record, a terminal
+   * record, and a record older than `DEPOSIT_RUN_MAX_AGE_MS` that broadcast
+   * no transaction are removed.
+   *
+   * @public
+   */
+  async getPendingDeposit(
+    params: GetPendingDepositParams
+  ): Promise<DepositRunState | undefined> {
+    return readPendingDeposit(this.storage, params.provider, params.address)
   }
 
   /**
@@ -1184,12 +1515,30 @@ export class PerpsClient {
    * or executed, whatever its `signer`: the user picks an option through
    * {@link executeProviderOption}, and `isReady` stays `false` until every
    * choice on `checklist` is satisfied.
+   * Concurrent calls for the same provider and address share one result.
    *
    * @public
    */
   async checkSetup(params: GetSetupParams): Promise<ProviderSetup> {
-    const { provider, address } = params
+    const key = `${params.provider}:${params.address.toLowerCase()}`
+    const pending = this.pendingSetupChecks.get(key)
+    if (pending !== undefined) {
+      return pending
+    }
 
+    const check = this.resolveSetup(params)
+    this.pendingSetupChecks.set(key, check)
+    try {
+      return await check
+    } finally {
+      this.pendingSetupChecks.delete(key)
+    }
+  }
+
+  private async resolveSetup({
+    provider,
+    address,
+  }: GetSetupParams): Promise<ProviderSetup> {
     const metadata = await this.getProviderMetadata(provider)
     const setupBeforeDeposit = metadata.setup.some(
       (descriptor) =>
@@ -1732,13 +2081,23 @@ export class PerpsClient {
     params: ActionParamsMap[T]
     onProgress?: (progress: SignActionProgress) => void
   }): Promise<{ staged: ActionStep[]; results: ActionResult[] }> {
-    const first = await this.attemptAction(params)
-    const nothingApplied = first.results.every(
-      (result) => result.status === UserActionStatus.Failed
-    )
-    const { staged, results } =
-      first.retry && nothingApplied ? await this.attemptAction(params) : first
-    return { staged, results }
+    try {
+      const first = await this.attemptAction(params)
+      const nothingApplied = first.results.every(
+        (result) => result.status === UserActionStatus.Failed
+      )
+      const { staged, results } =
+        first.retry && nothingApplied ? await this.attemptAction(params) : first
+      return { staged, results }
+    } catch (error) {
+      this.notifySetupStale(
+        params.provider,
+        params.address,
+        params.action,
+        resolveThrownSetupStaleCode(error)
+      )
+      throw error
+    }
   }
 
   /** Create, sign and submit `action` once. */

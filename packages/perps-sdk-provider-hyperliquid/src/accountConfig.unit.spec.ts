@@ -87,6 +87,7 @@ const baseConfig: HyperliquidAccountConfig = {
   abstractionMode: 'dexAbstraction',
   agents: [],
   dexStates: [],
+  pooledCollateral: false,
 }
 
 describe('projectHyperliquidConfigSettings', () => {

@@ -4,6 +4,7 @@ import type { DecimalString } from './decimal.js'
 import { PositionMarginAdjustment } from './enums.js'
 import {
   type BaseMarket,
+  type Market,
   type MarketContext,
   type MarketDisplay,
   type OhlcvInterval,
@@ -195,6 +196,26 @@ describe('BaseMarket', () => {
     expectTypeOf<ProviderMarketRef>().toEqualTypeOf<{
       providerId: string
       marketId: string
+    }>()
+  })
+
+  it('carries the order-value minimums on perps and spot markets', () => {
+    const perps: Market = {
+      ...perpsMarket,
+      minOrderValueUsd: '10',
+      minReduceOrderValueUsd: '1',
+    }
+    const spot: Market = { ...spotMarket, minOrderValueUsd: '10' }
+
+    expect(perps.minOrderValueUsd).toBe('10')
+    expect(perps.minReduceOrderValueUsd).toBe('1')
+    expect(spot.minOrderValueUsd).toBe('10')
+    expect(spot.minReduceOrderValueUsd).toBeUndefined()
+    expectTypeOf<
+      Pick<Market, 'minOrderValueUsd' | 'minReduceOrderValueUsd'>
+    >().toEqualTypeOf<{
+      minOrderValueUsd?: DecimalString
+      minReduceOrderValueUsd?: DecimalString
     }>()
   })
 })

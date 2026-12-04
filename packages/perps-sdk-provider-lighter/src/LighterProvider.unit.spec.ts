@@ -19,6 +19,7 @@ import {
   ActionRelay,
   ActionType,
   ActivityType,
+  DepositStatus,
   type EvmTxActionStep,
   type LighterAccountConfig,
   type LiquidationActivity,
@@ -920,7 +921,34 @@ describe('LighterProvider — auth token plumbing', () => {
 
     expect(account.config).toMatchObject({
       accountTradingMode: LT_ACCOUNT_TRADING_MODE_SIMPLE,
+      pooledCollateral: false,
     })
+  })
+})
+
+describe('LighterProvider — pooled collateral', () => {
+  it.each([
+    ['lighter', LT_ACCOUNT_TRADING_MODE_UNIFIED, true, lighterProvider],
+    ['lighter', LT_ACCOUNT_TRADING_MODE_SIMPLE, false, lighterProvider],
+    ['lighter-rh', LT_ACCOUNT_TRADING_MODE_UNIFIED, true, lighterRhProvider],
+    ['lighter-rh', LT_ACCOUNT_TRADING_MODE_SIMPLE, false, lighterRhProvider],
+  ])('%s reports account_trading_mode %i as pooledCollateral %s', async (_key, mode, pooled, create) => {
+    overrideFetch((url) =>
+      url.includes('/api/v1/account?')
+        ? respond({
+            ...ACCOUNT_PAYLOAD,
+            accounts: [
+              { ...ACCOUNT_PAYLOAD.accounts[0], account_trading_mode: mode },
+            ],
+          })
+        : undefined
+    )
+    const provider = create({ storage: createMemoryStorage() })
+    provider.bind(STUB_CLIENT)
+
+    const account = await provider.getAccount({ address: ADDRESS })
+
+    expect(account.config).toMatchObject({ pooledCollateral: pooled })
   })
 })
 
@@ -5424,6 +5452,62 @@ describe('LighterProvider — getActivity ledger and liquidation surfaces', () =
     )
   })
 
+  it.each([
+    ['lighter', lighterProvider, 3, STORED_API_KEY, ASSETS_RESPONSE],
+    ['lighter-rh', lighterRhProvider, 4, RH_STORED_API_KEY, RH_ASSETS_RESPONSE],
+  ] as const)('%s deposit rows carry the L1 hash and the venue status', async (_key, create, assetId, apiKey, assets) => {
+    const row = (id: string, status: string, l1TxHash: string) => ({
+      ...depositRow(assetId),
+      id,
+      status,
+      l1_tx_hash: l1TxHash,
+    })
+    stubHistory({
+      deposits: [
+        row('pending', 'pending', '0xd1'),
+        row('completed', 'completed', '0xd2'),
+        row('failed', 'failed', '0xd3'),
+        row('claimable', 'claimable', '0xd4'),
+        row('undocumented', 'refunded', '0xd5'),
+        row('no-hash', 'completed', ''),
+      ],
+      assets,
+    })
+    const provider = create({
+      storage: await storageWithReadOnlyToken('tok', apiKey),
+    })
+    provider.bind(STUB_CLIENT)
+
+    const { items } = await provider.getActivity({
+      address: ADDRESS,
+      type: [ActivityType.DEPOSIT],
+    })
+    const byId = new Map(items.map((i) => [i.id, i]))
+
+    expect(byId.get('pending')).toMatchObject({
+      txHash: '0xd1',
+      status: DepositStatus.PENDING,
+    })
+    expect(byId.get('completed')).toMatchObject({
+      txHash: '0xd2',
+      status: DepositStatus.CREDITED,
+    })
+    expect(byId.get('failed')).toMatchObject({
+      txHash: '0xd3',
+      status: DepositStatus.FAILED,
+    })
+    expect(byId.get('claimable')).toMatchObject({
+      txHash: '0xd4',
+      status: DepositStatus.FAILED,
+    })
+    expect(byId.get('undocumented')).toMatchObject({ txHash: '0xd5' })
+    expect(byId.get('undocumented')).not.toHaveProperty('status')
+    expect(byId.get('no-hash')).toMatchObject({
+      status: DepositStatus.CREDITED,
+    })
+    expect(byId.get('no-hash')).not.toHaveProperty('txHash')
+  })
+
   it('excludes a same-account route move from the transfer feed', async () => {
     stubHistory({
       transfers: [
@@ -5661,6 +5745,295 @@ describe('LighterProvider — getActivity ledger and liquidation surfaces', () =
 
     expect(ledger).toEqual(['dep-1', 'wdr-1'])
     expect(liquidations).toEqual(['liquidation-7', 'liquidation-8'])
+  })
+})
+
+describe('LighterProvider — getDepositStatus', () => {
+  const DEPOSIT_TX = `0x${'ab'.repeat(32)}`
+  const OTHER_TX = `0x${'cd'.repeat(32)}`
+
+  const depositRow = (id: string, status: string, l1TxHash: string) => ({
+    id,
+    asset_id: 3,
+    amount: '100',
+    timestamp: 1700000005000,
+    status,
+    l1_tx_hash: l1TxHash,
+  })
+
+  /** Serves `pages` in sequence, keyed by the `cursor` each page answers. */
+  const stubDepositPages = (
+    pages: Record<string, { deposits: unknown[]; cursor: string }>
+  ) =>
+    overrideFetch((url) => {
+      if (!url.includes('/api/v1/deposit/history')) {
+        return undefined
+      }
+      const cursor = new URL(url).searchParams.get('cursor') ?? ''
+      const page = pages[cursor]
+      if (page === undefined) {
+        throw new Error(`Unexpected deposit history cursor: ${cursor}`)
+      }
+      return respond({ code: 200, ...page })
+    })
+
+  const depositHistoryRequests = (): URLSearchParams[] =>
+    recorded
+      .filter((r) => r.url.includes('/api/v1/deposit/history'))
+      .map((r) => new URL(r.url).searchParams)
+
+  const accountNotFound: FetchOverride = (url) =>
+    url.includes('/api/v1/account?')
+      ? respond({ code: 21100, message: 'account not found' }, 400)
+      : undefined
+
+  it.each([
+    ['lighter', lighterProvider, STORED_API_KEY],
+    ['lighter-rh', lighterRhProvider, RH_STORED_API_KEY],
+  ] as const)('%s resolves the status of the row whose l1_tx_hash matches, in any case', async (_key, create, apiKey) => {
+    stubDepositPages({
+      '': {
+        deposits: [
+          depositRow('other', 'pending', OTHER_TX),
+          depositRow('match', 'completed', DEPOSIT_TX.toUpperCase()),
+        ],
+        cursor: '',
+      },
+    })
+    const provider = create({
+      storage: await storageWithReadOnlyToken('tok', apiKey),
+    })
+    provider.bind(STUB_CLIENT)
+
+    await expect(
+      provider.getDepositStatus!({
+        address: ADDRESS,
+        chainId: 1,
+        txHash: DEPOSIT_TX,
+      })
+    ).resolves.toBe(DepositStatus.CREDITED)
+    const [request] = depositHistoryRequests()
+    expect(request?.get('account_index')).toBe('42')
+    expect(request?.get('l1_address')).toBe(ADDRESS)
+    expect(request?.has('cursor')).toBe(false)
+  })
+
+  it.each([
+    ['lighter', lighterProvider, STORED_API_KEY],
+    ['lighter-rh', lighterRhProvider, RH_STORED_API_KEY],
+  ] as const)('%s reads further pages with the cursor until a row matches', async (_key, create, apiKey) => {
+    stubDepositPages({
+      '': { deposits: [depositRow('a', 'completed', OTHER_TX)], cursor: 'c2' },
+      c2: { deposits: [], cursor: 'c3' },
+      c3: { deposits: [depositRow('b', 'pending', DEPOSIT_TX)], cursor: 'c4' },
+    })
+    const provider = create({
+      storage: await storageWithReadOnlyToken('tok', apiKey),
+    })
+    provider.bind(STUB_CLIENT)
+
+    await expect(
+      provider.getDepositStatus!({
+        address: ADDRESS,
+        chainId: 1,
+        txHash: DEPOSIT_TX,
+      })
+    ).resolves.toBe(DepositStatus.PENDING)
+    expect(depositHistoryRequests().map((p) => p.get('cursor'))).toEqual([
+      null,
+      'c2',
+      'c3',
+    ])
+  })
+
+  it.each([
+    ['lighter', lighterProvider, STORED_API_KEY],
+    ['lighter-rh', lighterRhProvider, RH_STORED_API_KEY],
+  ] as const)('%s resolves undefined when no row matches before the history ends', async (_key, create, apiKey) => {
+    stubDepositPages({
+      '': { deposits: [depositRow('a', 'completed', OTHER_TX)], cursor: 'c2' },
+      c2: { deposits: [depositRow('b', 'failed', OTHER_TX)], cursor: '' },
+    })
+    const provider = create({
+      storage: await storageWithReadOnlyToken('tok', apiKey),
+    })
+    provider.bind(STUB_CLIENT)
+
+    await expect(
+      provider.getDepositStatus!({
+        address: ADDRESS,
+        chainId: 1,
+        txHash: DEPOSIT_TX,
+      })
+    ).resolves.toBeUndefined()
+    expect(depositHistoryRequests()).toHaveLength(2)
+  })
+
+  it.each([
+    ['lighter', lighterProvider, STORED_API_KEY],
+    ['lighter-rh', lighterRhProvider, RH_STORED_API_KEY],
+  ] as const)('%s maps a claimable deposit to FAILED', async (_key, create, apiKey) => {
+    stubDepositPages({
+      '': {
+        deposits: [depositRow('a', 'claimable', DEPOSIT_TX)],
+        cursor: '',
+      },
+    })
+    const provider = create({
+      storage: await storageWithReadOnlyToken('tok', apiKey),
+    })
+    provider.bind(STUB_CLIENT)
+
+    await expect(
+      provider.getDepositStatus!({
+        address: ADDRESS,
+        chainId: 1,
+        txHash: DEPOSIT_TX,
+      })
+    ).resolves.toBe(DepositStatus.FAILED)
+  })
+
+  it.each([
+    ['lighter', lighterProvider],
+    ['lighter-rh', lighterRhProvider],
+  ] as const)('%s resolves undefined without a credential when no Lighter account exists', async (_key, create) => {
+    overrideFetch(accountNotFound)
+    const provider = create()
+    provider.bind(STUB_CLIENT)
+
+    await expect(
+      provider.getDepositStatus!({
+        address: ADDRESS,
+        chainId: 1,
+        txHash: DEPOSIT_TX,
+      })
+    ).resolves.toBeUndefined()
+    expect(depositHistoryRequests()).toEqual([])
+  })
+
+  it.each([
+    ['lighter', lighterProvider],
+    ['lighter-rh', lighterRhProvider],
+  ] as const)('%s throws SetupRequired for an existing account without a credential', async (_key, create) => {
+    const provider = create()
+    provider.bind(STUB_CLIENT)
+
+    await expect(
+      provider.getDepositStatus!({
+        address: ADDRESS,
+        chainId: 1,
+        txHash: DEPOSIT_TX,
+      })
+    ).rejects.toMatchObject({ code: PerpsErrorCode.SetupRequired })
+    expect(depositHistoryRequests()).toEqual([])
+  })
+  it('resolves undefined for an empty txHash without a venue read', async () => {
+    const provider = lighterProvider({
+      storage: await storageWithReadOnlyToken('tok'),
+    })
+    provider.bind(STUB_CLIENT)
+
+    await expect(
+      provider.getDepositStatus!({ address: ADDRESS, chainId: 1, txHash: '' })
+    ).resolves.toBeUndefined()
+    expect(recorded.filter((r) => r.url.includes('/api/v1/'))).toEqual([])
+  })
+
+  it('ends the scan when the venue repeats a cursor', async () => {
+    stubDepositPages({
+      '': { deposits: [depositRow('a', 'completed', OTHER_TX)], cursor: 'c2' },
+      c2: { deposits: [depositRow('b', 'pending', OTHER_TX)], cursor: 'c2' },
+    })
+    const provider = lighterProvider({
+      storage: await storageWithReadOnlyToken('tok'),
+    })
+    provider.bind(STUB_CLIENT)
+
+    await expect(
+      provider.getDepositStatus!({
+        address: ADDRESS,
+        chainId: 1,
+        txHash: DEPOSIT_TX,
+      })
+    ).resolves.toBeUndefined()
+    expect(depositHistoryRequests().map((p) => p.get('cursor'))).toEqual([
+      null,
+      'c2',
+    ])
+  })
+
+  it('ends the scan on a page with null deposits and no cursor', async () => {
+    overrideFetch((url) =>
+      url.includes('/api/v1/deposit/history')
+        ? respond({ code: 200, deposits: null })
+        : undefined
+    )
+    const provider = lighterProvider({
+      storage: await storageWithReadOnlyToken('tok'),
+    })
+    provider.bind(STUB_CLIENT)
+
+    await expect(
+      provider.getDepositStatus!({
+        address: ADDRESS,
+        chainId: 1,
+        txHash: DEPOSIT_TX,
+      })
+    ).resolves.toBeUndefined()
+    expect(depositHistoryRequests()).toHaveLength(1)
+  })
+
+  it('restarts the scan from the first page with a fresh token after a 61006 revocation', async () => {
+    const storage = await storageWithApiKey()
+    let createCount = 0
+    overrideFetch((url, init) => {
+      if (url.includes('/api/v1/tokens/create')) {
+        createCount += 1
+        return respond(
+          readOnlyTokenResponse(createCount === 1 ? 'ro-stale' : 'ro-fresh')
+        )
+      }
+      if (url.includes('/api/v1/tokens?')) {
+        return respond({ code: 200, api_tokens: [] })
+      }
+      if (!url.includes('/api/v1/deposit/history')) {
+        return undefined
+      }
+      if (new URL(url).searchParams.get('cursor') === null) {
+        return respond({
+          code: 200,
+          deposits: [depositRow('a', 'completed', OTHER_TX)],
+          cursor: 'c2',
+        })
+      }
+      return sentToken(init) === 'ro-stale'
+        ? respond(
+            { code: 61006, message: 'api token has already been revoked' },
+            400
+          )
+        : respond({
+            code: 200,
+            deposits: [depositRow('b', 'pending', DEPOSIT_TX)],
+            cursor: '',
+          })
+    })
+    const provider = lighterProvider({ storage })
+    provider.bind(STUB_CLIENT)
+
+    await expect(
+      provider.getDepositStatus!({
+        address: ADDRESS,
+        chainId: 1,
+        txHash: DEPOSIT_TX,
+      })
+    ).resolves.toBe(DepositStatus.PENDING)
+    expect(createCount).toBe(2)
+    expect(depositHistoryRequests().map((p) => p.get('cursor'))).toEqual([
+      null,
+      'c2',
+      null,
+      'c2',
+    ])
   })
 })
 
@@ -6589,6 +6962,7 @@ describe('LighterProvider — getDepositFlow', () => {
       gasAsset: ETHEREUM_NATIVE_GAS,
       collateral: ETHEREUM_USDC,
       bridgeAction: ActionType.DEPOSIT,
+      gasUnits: { approve: 55_546, deposit: 288_649 },
     })
   })
 
@@ -6603,6 +6977,7 @@ describe('LighterProvider — getDepositFlow', () => {
       gasAsset: ROBINHOOD_NATIVE_GAS,
       collateral: ROBINHOOD_USDG,
       bridgeAction: ActionType.DEPOSIT,
+      gasUnits: { approve: 58_356, deposit: 294_026 },
     })
   })
 

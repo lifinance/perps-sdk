@@ -49,6 +49,30 @@ uses the asset's units and retains the venue decimal string, including its
 precision. Providers do not negate, round, or convert the amount to a number.
 Fees embedded in trades, transfers, and withdrawals keep their existing fields.
 
+## Provider rules
+
+`Provider.rules` is a `ProviderRuleSet`: the static venue rules that the
+backend reports on `/providers`. The value is `null` only for a provider with
+`active: false`.
+
+Each key of `ProviderRuleSet` is required. A `null` value means that the venue
+has no such rule. The rule set has these groups:
+
+- `orders`: the orders that the market minimum order value applies to, the
+  reduce-only limit behavior, the trigger order rules, and the TWAP
+  child-order range.
+- `margin`: the accepted `MarginMode` values and the decimal places of leverage.
+- `fees`: the LI.FI builder fee for each `TradeType`, and the published
+  `VenueFeeSchedule` of the venue.
+- `transfers`: the deposit and withdrawal minimums and fees in USD, and the
+  assets that a user can withdraw.
+- `funding`: the `ProviderFunding` rate period and payout cadence.
+
+The minimum order values are market rules. `Market.minOrderValueUsd` and
+`Market.minReduceOrderValueUsd` hold them, and
+`rules.orders.minOrderValueScope` names the orders that the market minimum
+applies to.
+
 ## Documentation
 
 - [Full documentation](https://public-perps-docs.mintlify.app/)

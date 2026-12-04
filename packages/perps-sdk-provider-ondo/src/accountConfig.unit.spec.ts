@@ -15,6 +15,7 @@ const baseConfig: OndoAccountConfig = {
   apiKeyRegistered: false,
   referralSet: false,
   depositAddress: null,
+  pooledCollateral: false,
 }
 
 const syncFeeAttributionDescriptor: SetupAction = {

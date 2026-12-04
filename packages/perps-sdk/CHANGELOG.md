@@ -1,5 +1,52 @@
 # @lifi/perps-sdk
 
+## 38.0.0
+
+### Major Changes
+
+- [#806](https://github.com/lifinance/perps-sdk/pull/806) [`02f114e`](https://github.com/lifinance/perps-sdk/commit/02f114ef3ed4825afffb6331575edb284a0a8807) Thanks [@aaronmboyd](https://github.com/aaronmboyd)! - Add `PerpsClient.planDeposit`. It resolves a provider, an address, and a source asset into a `DepositPlan`.
+
+  - A `setupRequired` plan names the venue setup that must complete first.
+  - A `ready` plan lists the ordered `refuel`, `fundingSwap`, `lifiSwap`, `rawTransfer`, and `venueDeposit` steps with the data that a runner needs.
+  - A `ready` plan sets `createsAccount` when the provider reports no account for the address.
+  - The planner uses the LI.FI route that the caller passes, or the recommended route.
+  - The planner adds a `refuel` step when the wallet holds less native gas than the available estimate.
+  - `planDeposit` throws `InsufficientBalance` when the wallet cannot pay the gas or the refuel beside `source.amount`.
+
+  The Lighter provider declares the approve and deposit gas units of each chain.
+
+  When a `venueDepositPipeline` flow does not declare `gasUnits`, the planner uses only the LI.FI gas suggestion.
+
+  `@lifi/sdk` (`^4.12.1`) is an optional peer dependency of `@lifi/perps-sdk`. Action: install `@lifi/sdk` to call `planDeposit`. Other features do not need it.
+
+- [#820](https://github.com/lifinance/perps-sdk/pull/820) [`155402b`](https://github.com/lifinance/perps-sdk/commit/155402ba719dded18a2ff03d0637f059014b85d8) Thanks [@aaronmboyd](https://github.com/aaronmboyd)! - Add `Provider.rules`, a `ProviderRuleSet` that holds the static venue rules from `/providers`. `Provider` no longer has `minDepositUsd`, `minOrderValueUsd`, `minReduceOrderValueUsd`, `minWithdrawalUsd`, `depositFeeUsd`, `withdrawalFeeUsd`, `leveragePrecision`, or `funding`. Read the transfer values from `rules.transfers`, the leverage precision from `rules.margin.leveragePrecision`, and the funding cadence from `rules.funding`. `Market` now holds `minOrderValueUsd` and `minReduceOrderValueUsd` for perps and spot markets, and `rules.orders.minOrderValueScope` names the orders that the minimum applies to. Hyperliquid `getWithdrawableBalances` reads the withdrawal fee from `rules.transfers.withdrawalFeeUsd`.
+
+### Minor Changes
+
+- [#815](https://github.com/lifinance/perps-sdk/pull/815) [`7e268dd`](https://github.com/lifinance/perps-sdk/commit/7e268dd1d89572896fbc7b7a9dcb521016c4c18a) Thanks [@aaronmboyd](https://github.com/aaronmboyd)! - Add `PerpsClient.executeDeposit`, `PerpsClient.resumeDeposit`, and `PerpsClient.getPendingDeposit`. They run the steps of a `ready` `DepositPlan` with the configured `userWallet` and `switchChain` hook, and report each change as a serializable `DepositRunState`.
+
+  - A `lifiSwap`, `refuel`, or `fundingSwap` step runs through `@lifi/sdk` `executeRoute` and completes when LI.FI `/status` is `DONE`.
+  - A `rawTransfer` step sends an ERC-20 `transfer` and completes at its receipt.
+  - A `venueDeposit` step runs the venue `DEPOSIT` action and completes at its receipt. Its `legs` hold the `SignActionProgress` of each transaction.
+  - After the last step the phase is `sent`. The runner then polls `getDepositStatus` and sets `credited` or `failed`. A `lifiSwap` final step is `credited` when LI.FI reports `DONE`. A plan that creates the account is `credited` when the venue reports the account.
+  - When `plan.createsAccount` is `true`, the runner also waits until `accountExists` is `true` and sets `accountCreated: true`.
+  - The new `PerpsClientOptions.storage` (default: `localStorageAdapter`) holds a run that is not `credited` or `failed`. `getPendingDeposit` reads it, and `resumeDeposit` continues it without a second broadcast of a sent transaction. A record older than `DEPOSIT_RUN_MAX_AGE_MS` is dropped only when no step completed or broadcast a transaction.
+  - An aborted `signal` stops the polling and keeps the saved state.
+  - Each step checks that the user wallet holds `plan.address` before a broadcast. One client runs one deposit per provider and address at a time.
+
+  A `ready` `DepositPlan` now carries its `provider` and `address`.
+
+  `@lifi/sdk-provider-ethereum` (`^4.2.12`) is a new optional peer dependency of `@lifi/perps-sdk`. Action: install it with `@lifi/sdk` to call `executeDeposit` or `resumeDeposit`. It depends on one exact `@lifi/sdk` version, for example `4.2.12` on `4.12.1`. Install that same `@lifi/sdk` version, so that one copy of `@lifi/sdk` runs. Other features do not need it.
+
+- [#809](https://github.com/lifinance/perps-sdk/pull/809) [`c20bbc9`](https://github.com/lifinance/perps-sdk/commit/c20bbc9a4638b0d3fcf0b79ca0c7a25d12e4dce7) Thanks [@aaronmboyd](https://github.com/aaronmboyd)! - Add `PerpsClient.onSetupStale(listener)`. The client calls the listener when a venue refuses a write with a code in `SETUP_STALE_ERROR_CODES`, so a consumer can mark the cached setup result as stale. The client logs listener failures without interrupting the write. Concurrent `checkSetup()` calls for the same provider and address share one result.
+
+### Patch Changes
+
+- [#805](https://github.com/lifinance/perps-sdk/pull/805) [`a39bf23`](https://github.com/lifinance/perps-sdk/commit/a39bf23b9d1a9ce7fbef237888cedf5a3e9b80a5) Thanks [@aaronmboyd](https://github.com/aaronmboyd)! - Ondo now implements `getDepositStatus`. The read finds the wallet deposits whose `txid` equals `txHash` on the same chain. It gives `PENDING` while any of them is pending, and `CREDITED` when all of them are confirmed. It gives `undefined` for an empty `txHash`, when no deposit matches, or when no session exists. The Ondo wire `chainId` resolves in its slug form and in its numeric form. Each Ondo `DepositActivity` row now carries `txHash` and `status`: `pending` maps to `PENDING`, and `confirmed` maps to `CREDITED`.
+
+- Updated dependencies [[`155402b`](https://github.com/lifinance/perps-sdk/commit/155402ba719dded18a2ff03d0637f059014b85d8), [`79286d9`](https://github.com/lifinance/perps-sdk/commit/79286d9f84f5af1a699c58e29e3c63175956bf60)]:
+  - @lifi/perps-types@32.0.0
+
 ## 37.1.0
 
 ### Minor Changes

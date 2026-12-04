@@ -130,11 +130,12 @@ negative when the rebate exceeds the fee.
 Only an unknown status throws `PerpsError`.
 
 `getOrders({ statuses })` defaults to `ACTIVE_ORDER_STATUSES`: `PENDING`,
-`OPEN`, `PARTIALLY_FILLED`, and `TRIGGERED`. Active reads use
-`/v1/perps/orders?status=open` and `/v1/perps/twap/orders/running`.
-Terminal reads use the documented order history queries
-`/v1/perps/orders?status=canceled` and `/v1/perps/orders?status=fullyfilled`,
-plus `/v1/perps/twap/orders/history`. A mixed filter reads both endpoint groups.
+`OPEN`, `PARTIALLY_FILLED`, and `TRIGGERED`. An active read uses
+`/v1/perps/orders?activeOnly=true` and `/v1/perps/twap/orders/running`.
+A terminal read uses `/v1/perps/orders` with no status filter, because the
+venue rejects a `status` query. It also uses `/v1/perps/twap/orders/history`.
+A mixed filter reads both endpoint groups. In that case, the terminal read
+replaces the `activeOnly=true` read.
 The provider applies the exact requested status filter after the mapper.
 
 ```ts
@@ -146,6 +147,15 @@ const history = await getOrders(client, {
   statuses: [OrderStatus.FILLED, OrderStatus.CANCELLED],
 })
 ```
+
+`getOrders` returns the regular, trigger, and TWAP rows in one list. The
+list starts with the row of the newest `createdAt`. The `createdAt` of a TWAP
+row is the venue `startTime`.
+
+A page can hold fewer rows than `limit` while `pagination.hasMore` is `true`.
+This occurs when an Ondo endpoint has more rows on a next page. The provider
+cannot place the rows of the other endpoints before it reads that page. To get
+the next rows, pass the returned cursor unchanged.
 
 `marketId` restricts provider reads to one market. The pagination cursor keeps
 each endpoint's position independent. Pass the returned cursor unchanged to
@@ -197,6 +207,21 @@ consumer that formats the fee must read `fee.asset` and never reuse the
 withdrawal's own `asset`. A withdrawal Ondo reports as
 `failure` or `cancelled` moved no value and is dropped.
 
+A `DEPOSIT` carries `txHash` from Ondo's `txid` when it is not empty. Its
+`status` comes from Ondo's `status`: `pending` maps to `PENDING`, and
+`confirmed` maps to `CREDITED`. The feed keeps pending deposits.
+
+`getDepositStatus` reads `/v1/wallet/deposits` and finds the deposits whose
+`txid` equals `txHash`, without case, on the same chain. The provider converts
+the Ondo wire `chainId` to its EVM chain id. The Ondo REST spec shows two forms,
+a slug (for example `eth-mainnet`) and the EVM chain id as a string (for
+example `'1'`), and the provider accepts both. Only Ethereum, Avalanche C-Chain,
+and BNB Smart Chain have an EVM chain id. One transaction can carry several
+deposits: the read gives `PENDING` while any of them is pending, and `CREDITED`
+when all of them are confirmed. Ondo reports no failed deposit, so the read
+never gives `FAILED`. The read gives `undefined` for an empty `txHash`, when no
+deposit matches, and for a status that the REST spec does not list.
+
 `getWithdrawableBalances` reads the account's `/v1/account` `withdrawalFeeUSD`
 and sets it as `withdrawalFee` on the collateral row. That row is in collateral
 units, not USD. The provider uses the USD fee 1:1 because the Ondo collateral
@@ -240,14 +265,15 @@ example reads `getAvailableToTrade` with the session from onboarding.
 `getAccount` reads `/v1/account/referral` with the session token.
 `config.referralSet` is `true` when a referral code applies to the account.
 `config.referralRebateRate` is the current fraction of eligible trading fees
-that Ondo credits back to the user. For example, `0.1` is 10%. The provider
-copies the venue `rebate` value unchanged, so an explicit `0` stays `0`.
+that Ondo credits back to the user. For example, `0.1` is 10%. Ondo sends the
+rate as decimal text, for example `"0.05"`, and the provider reads it as a
+number. A numeric `rebate` stays unchanged. An explicit `"0"` or `0` gives `0`.
 
 The field is absent in these cases:
 
 - No session is stored, or Ondo rejects the session.
 - No referral applies to the account.
-- Ondo omits `rebate` from the referral, or `rebate` is not a finite number.
+- Ondo omits `rebate` from the referral, or `rebate` is not a valid decimal.
 
 The rate is not the builder fee. It is also not the amount that Ondo credited
 on a past fill. Fills give that amount as `fee.rebate`.
@@ -301,7 +327,7 @@ that token and throws `OndoSessionExpiredError` (`PerpsErrorCode.Unauthorized`).
 These status and flow reads do not throw without a session, or after Ondo
 rejects the session. `getAccount` returns an empty account, and `accountExists`
 returns `false`. `getDepositFlow` and `getWithdrawFlow` return
-`kind: 'setupRequired'`.
+`kind: 'setupRequired'`. `getDepositStatus` returns `undefined`.
 
 ### WebSocket login rejection
 

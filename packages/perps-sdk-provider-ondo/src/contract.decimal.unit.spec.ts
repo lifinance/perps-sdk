@@ -6,6 +6,7 @@ import {
 import type { Provider } from '@lifi/perps-types'
 import { PositionMarginAdjustment, SigningMethod } from '@lifi/perps-types'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
+import { ONDO_RULES } from '../test/fixtures.js'
 import { OndoTokenStore } from './auth/OndoTokenStore.js'
 import { ondoProvider } from './OndoProvider.js'
 import type { OndoAuthToken } from './types/auth.js'
@@ -126,6 +127,7 @@ const PROVIDER_METADATA: Provider = {
   actions: [],
   supportedIntervals: [],
   fundingHistoryRanges: [],
+  rules: ONDO_RULES,
   categories: [{ id: 'ondo', quoteAsset: COLLATERAL_ASSET }],
 }
 

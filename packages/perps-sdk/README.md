@@ -23,11 +23,21 @@ Core of the [LI.FI Perps SDK](https://public-perps-docs.mintlify.app/) — a Typ
 Install the core SDK plus the provider plugin(s) for the DEX(es) you target:
 
 ```bash
-pnpm add @lifi/perps-sdk @lifi/perps-sdk-provider-hyperliquid viem@2.58.7
+pnpm add @lifi/perps-sdk @lifi/perps-sdk-provider-hyperliquid @lifi/sdk viem@2.58.7
 ```
 
 `viem` is a peer dependency of each SDK package. The host app supplies the
 `viem` copy that the SDK uses. The peer dependency range is `2.57.11 || ^2.57.17`.
+`@lifi/sdk` (`^4.12.1`) is an optional peer dependency of `@lifi/perps-sdk`.
+The deposit planner reads LI.FI routes and tokens through it, and loads it on
+the first `planDeposit()` call. Install it to plan a deposit. Other features do
+not need it. `@lifi/sdk-provider-ethereum` (`^4.2.12`) is a second optional
+peer dependency. The deposit runner executes LI.FI routes through it, and loads
+it on the first `executeDeposit()` or `resumeDeposit()` call. Install both to
+run a deposit. `@lifi/sdk-provider-ethereum` depends on one exact `@lifi/sdk`
+version, for example `4.2.12` on `4.12.1` and `4.3.2` on `4.14.0`. Install
+that same `@lifi/sdk` version, so that one copy of `@lifi/sdk` holds the
+route execution state that `executeDeposit()` and `resumeDeposit()` read.
 
 | Package | Install for |
 | --- | --- |
@@ -84,6 +94,7 @@ The two constructors accept different options:
 | `userWallet` | Yes | No. Call `setUserWallet()`. |
 | `retry`, `fetch`, `requestInterceptor` | Yes | No |
 | `switchChain` | No | Yes. You can also call `setSwitchChain()`. |
+| `storage` | No | Yes. Holds a deposit run that is not complete. Defaults to `localStorageAdapter`. |
 
 ## Reference registry caching
 
@@ -172,8 +183,8 @@ no cache. The HTTP cache follows the backend `Cache-Control` header.
 
 `annualizeFundingRate(rate, ratePeriodSeconds)` gives the simple APR of a
 rate as a signed fraction: `rate × (365 × 24 × 60 × 60 ÷ ratePeriodSeconds)`.
-It does not compound. Use `Provider.funding.ratePeriodSeconds` for the live
-rate and for the settled rates, because they have the same unit.
+It does not compound. Use `Provider.rules.funding.ratePeriodSeconds` for the
+live rate and for the settled rates, because they have the same unit.
 
 The [`hyperliquid/01-market-data.ts`](https://github.com/lifinance/perps-sdk/tree/main/examples/hyperliquid/01-market-data.ts)
 example reads the funding history of one market.
@@ -303,9 +314,9 @@ joins each row onto the registry `Asset` and drops a row below the per-asset
 venue minimum. A row carries `withdrawalFee`, in the asset's own units, when a
 fee source is known for that asset:
 
-- Hyperliquid: the backend `/providers` `withdrawalFeeUsd`, on USDC rows only.
-  This read also calls the backend. A missing descriptor value leaves the key
-  absent. `isFeeDeducted` is `true`.
+- Hyperliquid: the backend `/providers` `rules.transfers.withdrawalFeeUsd`, on
+  USDC rows only. This read also calls the backend. A `null` fee rule, or
+  `null` rules, leaves the key absent. `isFeeDeducted` is `true`.
 - Ondo: the account's `/v1/account` `withdrawalFeeUSD`, on the collateral row.
   The USD fee counts 1:1 as collateral units, because Ondo collateral is USDC.
   `isFeeDeducted` is `false`.
@@ -344,9 +355,136 @@ example reads the withdrawal types and withdraws with the selected type.
 `PENDING`, `CREDITED`, or `FAILED`. Pass the `address`, and the `chainId` and
 `txHash` of the source-chain transaction that funded the deposit. The read gives
 `undefined` when the venue has no record of the transaction yet. Treat
-`undefined` as not yet credited. Hyperliquid, Lighter, and Ondo do not
-implement the read, so the client resolves `undefined` for them. A
-`DepositActivity` row carries `txHash` and `status` when the venue reports them.
+`undefined` as not yet credited. Lighter, Lighter RH, and Ondo implement the
+read. Hyperliquid does not implement it, so the client resolves `undefined`
+for it. A `DepositActivity` row carries `txHash` and `status` when the venue
+reports them.
+
+`planDeposit()` resolves the ordered steps that fund an account from one
+source asset. Pass the `provider`, the `address`, and the `source`: its
+`chainId`, `tokenAddress`, and `amount` in base units. The result is a
+`DepositPlan` of plain data that a runner executes and can save:
+
+- `{ kind: 'setupRequired', setup }` when the venue flow needs setup first,
+  for example an Ondo login or deposit address.
+- `{ kind: 'ready', provider, address, flow, createsAccount, steps }`
+  otherwise. `createsAccount` is `true` when the provider reports no account
+  for the address before the deposit.
+
+Each step carries the data that its runner needs. A `lifiSwap`, `fundingSwap`,
+or `refuel` step holds a LI.FI `Route`. A `rawTransfer` step holds the chain,
+the token, the base-unit amount, and the recipient. A `venueDeposit` step holds
+the params of the venue `DEPOSIT` action. The planner takes the route in
+`params.route` for the `lifiSwap` or `fundingSwap` step when the caller passes
+one that moves the source to the destination, else the recommended LI.FI route.
+
+The flow decides the steps:
+
+- A `lifiSwap` flow gives one `lifiSwap` step.
+- When a `lifiSwap` flow names a venue deposit address and the source is the
+  destination token itself, the plan gives a `rawTransfer` step instead. A
+  `refuel` step comes first when the wallet holds less native gas on that chain
+  than the LI.FI gas suggestion.
+- A `lifiSwap` flow without a venue deposit address rejects a source that is
+  the destination token itself with `ValidationError`, because the wallet
+  already holds the venue collateral.
+- A `venueDepositPipeline` flow gives a `venueDeposit` step of the source
+  amount when the source is the pipeline collateral.
+- For another source, a `venueDepositPipeline` flow gives a `fundingSwap` step
+  into the collateral and a `venueDeposit` step of the route `toAmountMin`.
+- A `venueDepositPipeline` flow puts a `refuel` step first when the wallet
+  holds less native gas on the pipeline chain than the requirement. The
+  planner uses the LI.FI gas suggestion when the flow does not declare
+  `gasUnits`. When the flow declares `gasUnits`, as Lighter does, the planner
+  uses the larger of the suggestion and the gas units at the live fees
+  (`2 × baseFee + max(maxPriorityFee, 2 gwei)`). If neither estimate is
+  available, the planner does not add a `refuel` step.
+
+A `refuel` step spends source tokens in addition to `source.amount`, sized by
+`calculateRefuelAmount`. A source that is the native gas token on the gas chain
+pays for the deposit out of the same balance. The planner checks the gas
+against the balance that remains after `source.amount`. It throws
+`InsufficientBalance` when that balance is too small, and when the wallet cannot
+pay a refuel beside `source.amount`. The planner reads the balances and the
+fees from the chain's RPC in the LI.FI chain list. It throws `ValidationError`
+when `source.amount` is not a positive base-unit integer, and `RouteNotFound`
+when LI.FI offers no route.
+
+```ts
+const plan = await client.planDeposit({
+  provider: 'lighter',
+  address: '0xUser',
+  source: { chainId: 42161, tokenAddress: '0xUsdc', amount: '100000000' },
+})
+if (plan.kind === 'ready') {
+  console.log(plan.createsAccount, plan.steps.map((step) => step.kind))
+}
+```
+
+`executeDeposit(plan, { onUpdate?, signal? })` runs the steps of a `ready`
+plan in order with the configured `userWallet` and `switchChain` hook, and
+then waits for the venue credit. Each step completes on a signal that belongs
+to that step:
+
+- A `lifiSwap`, `refuel`, or `fundingSwap` step runs through `@lifi/sdk`
+  `executeRoute` and completes when LI.FI `/status` is `DONE`.
+- A `rawTransfer` step sends an ERC-20 `transfer` and completes at its
+  receipt.
+- A `venueDeposit` step runs the venue `DEPOSIT` action through `execute()`
+  and completes at its receipt. Its `legs` hold the `SignActionProgress` of
+  each transaction.
+
+`onUpdate` receives a serializable `DepositRunState` after each change. It
+holds the `plan`, one `DepositStepState` per step (`pending`, `sending`,
+`sent`, or `failed`, with its `txHash`), and the `phase`:
+
+- `sending` while a step runs.
+- `sent` after the last step completed. The runner then polls
+  `getDepositStatus()` for the final transaction and sets `credited` or
+  `failed` from the result. A `lifiSwap` final step is `credited` when LI.FI
+  reports `DONE`. A plan that creates the account is `credited` when the
+  venue reports the account, because the venue holds no credential to read
+  the deposit before that.
+- `credited` or `failed`. The call resolves with this state. No completion
+  check uses balance growth.
+
+When `plan.createsAccount` is `true`, the runner also waits until
+`accountExists()` is `true` before `credited`, and sets `accountCreated: true`.
+
+The `storage` option holds the state while the phase is `sending` or `sent`.
+`getPendingDeposit({ provider, address })` reads it, and
+`resumeDeposit(state, { onUpdate?, signal? })` continues it. A step whose
+transaction is broadcast waits for that transaction instead of a second
+broadcast: a LI.FI step resumes its saved route with `resumeRoute`, and a
+`rawTransfer` or a submitted `venueDeposit` leg waits for its receipt. A
+record older than `DEPOSIT_RUN_MAX_AGE_MS` (one hour) is dropped only when
+no step completed or broadcast a transaction. A record with a broadcast is
+kept at any age, so that `executeDeposit()` never replaces it with a second
+broadcast.
+
+An aborted `signal` stops the polling and keeps the saved state. The call
+rejects with the abort reason. An error after a step broadcast a transaction
+also keeps the saved state and rejects, so the consumer can resume. An error
+before any broadcast of the current step, for example a rejected signature,
+resolves with a `failed` state and removes the record. A failed storage write
+logs a warning and does not stop the run.
+
+Each step checks that the user wallet holds `plan.address` before it
+broadcasts. One `PerpsClient` runs one deposit per provider and address at a
+time: a second `executeDeposit()` or `resumeDeposit()` for the same pair
+rejects with `SDKError` while the first runs. Read `getPendingDeposit()`
+before `executeDeposit()`, because a new run replaces the saved record of the
+same pair.
+
+```ts
+const pending = await client.getPendingDeposit({ provider: 'lighter', address })
+const state = pending
+  ? await client.resumeDeposit(pending, { onUpdate })
+  : await client.executeDeposit(plan, { onUpdate })
+if (state.phase === 'credited') {
+  console.log(state.accountCreated, state.steps.map((step) => step.txHash))
+}
+```
 
 ```ts
 import { PerpsClient, isTwapOrder } from '@lifi/perps-sdk'
@@ -433,6 +571,46 @@ try {
     console.log(error.response.results, error.cause)
   }
 }
+```
+
+### Setup-stale signal
+
+`onSetupStale(listener)` registers a listener for one signal: a venue refused
+a write because the trading credential is not valid. The method returns a
+function that removes the registration. Use the signal to mark the cached
+setup result as stale in one place, not in each write path.
+
+The listener receives a `SetupStaleEvent`: `{ provider, address, action,
+errorCode }`. `action` is the action that the write asked the client to run.
+`SETUP_STALE_ERROR_CODES` holds the codes `SetupRequired`,
+`AgentUnauthorized`, `Unauthorized`, and `SignatureInvalid`.
+
+- The client calls each listener one time for each execution report that
+  holds a `Failed` result with one of these codes.
+- The client calls the listeners after the provider plugin reads the report.
+  Thus, a plugin removes a refused credential before the listener runs.
+- The client also calls each listener one time when a write throws a
+  `PerpsError` with one of these codes. A `PerpsExecutionError` whose
+  `response` holds such a result also calls the listeners.
+- An action that runs again sends one signal for each report.
+- A `Failed` result with another code, an `Indeterminate` result, and a
+  result without `errorCode` send no signal.
+- The client does not wait for listeners. If a listener throws or returns a
+  rejection, the client logs a warning without the error details.
+
+The signal covers each write wrapper, setup step, setup option, and revoke.
+Meta actions, such as `submitOnboarding()`, have no provider and send no
+signal. The SDK reads the error codes only. It does not read the venue error
+text.
+
+`checkSetup()` can send the signal when it runs an SDK-signed setup step.
+Concurrent calls for the same provider and address share one result. Read
+`checkSetup()` outside the listener, when you need the setup result.
+
+```ts
+const removeListener = client.onSetupStale(({ provider, address }) => {
+  setupCache.markStale(provider, address)
+})
 ```
 
 ### Available balance reads

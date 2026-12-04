@@ -10,10 +10,20 @@ import type {
 } from './account.js'
 import type { ActionParamsMap } from './action.js'
 import type { Asset } from './asset.js'
-import { DECIMAL_PATTERN } from './decimal.js'
-import { ActionRelay, ActionType, PerpsSigner, SigningMethod } from './enums.js'
+import { DECIMAL_PATTERN, type DecimalString } from './decimal.js'
+import {
+  ActionRelay,
+  ActionType,
+  MarginMode,
+  PerpsSigner,
+  SigningMethod,
+} from './enums.js'
 import type { FundingHistoryRange } from './funding.js'
-import type { ProviderFunding as ExportedProviderFunding } from './index.js'
+import type {
+  ProviderFunding as ExportedProviderFunding,
+  ProviderRuleSet as ExportedProviderRuleSet,
+  VenueFeeSchedule as ExportedVenueFeeSchedule,
+} from './index.js'
 import type { MarketContext, OhlcvInterval } from './market.js'
 import type { ProviderId } from './primitives.js'
 import type {
@@ -22,14 +32,136 @@ import type {
   ProviderAction,
   ProviderCategory,
   ProviderFunding,
+  ProviderRuleSet,
   SetupAction,
   SetupOption,
   TradeNotice,
+  VenueFeeSchedule,
+  VenueFeeScheduleTier,
 } from './providers.js'
+import type { TradeType } from './quote.js'
 
 const hourlyProviderFunding: ProviderFunding = {
   ratePeriodSeconds: 60 * 60,
   payoutCadenceSeconds: 60 * 60,
+}
+
+const hyperliquidRules: ProviderRuleSet = {
+  orders: {
+    minOrderValueScope: 'all',
+    reduceOnlyLimitIsIoc: false,
+    trigger: { modifyChangesType: true, marketSlippagePct: null },
+    twap: { childOrders: null },
+  },
+  margin: {
+    modes: [MarginMode.CROSS, MarginMode.ISOLATED],
+    leveragePrecision: 0,
+  },
+  fees: {
+    builderFeeRate: { perps: '0.0002', spot: '0.0005' },
+    schedule: {
+      baseMaker: '0.00015',
+      tiers: [
+        {
+          id: '0',
+          label: 'Tier 0',
+          threshold: '<$5M',
+          note: null,
+          endsAt: null,
+          taker: { perps: '0.00045', spot: '0.0007' },
+        },
+        {
+          id: '1',
+          label: 'Tier 1',
+          threshold: '>$5M',
+          note: null,
+          endsAt: null,
+          taker: { perps: '0.0004', spot: '0.0006' },
+        },
+      ],
+      footnote: 'Tier set by your 14-day weighted volume.',
+    },
+  },
+  transfers: {
+    minDepositUsd: '5',
+    depositFeeUsd: null,
+    minWithdrawalUsd: null,
+    withdrawalFeeUsd: '1',
+    withdrawableAssetIds: ['0'],
+  },
+  funding: hourlyProviderFunding,
+}
+
+const lighterRules: ProviderRuleSet = {
+  orders: {
+    minOrderValueScope: 'resting',
+    reduceOnlyLimitIsIoc: false,
+    trigger: {
+      modifyChangesType: false,
+      marketSlippagePct: { min: '1', max: '10', step: '0.01', default: '1' },
+    },
+    twap: { childOrders: null },
+  },
+  margin: {
+    modes: [MarginMode.CROSS, MarginMode.ISOLATED],
+    leveragePrecision: 2,
+  },
+  fees: {
+    builderFeeRate: { perps: '0.0001', spot: null },
+    schedule: {
+      baseMaker: '0',
+      tiers: [
+        {
+          id: 'base',
+          label: 'Base',
+          threshold: null,
+          note: null,
+          endsAt: null,
+          taker: { perps: '0', spot: '0' },
+        },
+        {
+          id: 'premium',
+          label: 'Premium',
+          threshold: null,
+          note: null,
+          endsAt: null,
+          taker: { perps: '0.00028', spot: null },
+        },
+      ],
+      footnote: null,
+    },
+  },
+  transfers: {
+    minDepositUsd: '5',
+    depositFeeUsd: '0',
+    minWithdrawalUsd: '5',
+    withdrawalFeeUsd: '1',
+    withdrawableAssetIds: null,
+  },
+  funding: hourlyProviderFunding,
+}
+
+// A venue with no optional rule: every nullable rule is `null`.
+const ruleSetWithoutOptionalRules: ProviderRuleSet = {
+  orders: {
+    minOrderValueScope: 'all',
+    reduceOnlyLimitIsIoc: false,
+    trigger: { modifyChangesType: false, marketSlippagePct: null },
+    twap: { childOrders: null },
+  },
+  margin: { modes: [MarginMode.CROSS], leveragePrecision: 0 },
+  fees: {
+    builderFeeRate: { perps: null, spot: null },
+    schedule: { baseMaker: '0', tiers: [], footnote: null },
+  },
+  transfers: {
+    minDepositUsd: null,
+    depositFeeUsd: null,
+    minWithdrawalUsd: null,
+    withdrawalFeeUsd: null,
+    withdrawableAssetIds: null,
+  },
+  funding: hourlyProviderFunding,
 }
 
 const usdcAsset: Asset = {
@@ -163,9 +295,8 @@ const hyperliquidProvider: Provider = {
     },
   ],
   categories: [{ id: 'hyperliquid', quoteAsset: usdcAsset }],
-  funding: hourlyProviderFunding,
+  rules: hyperliquidRules,
   chainId: 1337,
-  minOrderValueUsd: '10',
   supportedIntervals: ['1m', '5m', '15m', '1h', '4h', '1d'],
   fundingHistoryRanges: ['7d', '30d', '90d'],
 }
@@ -190,14 +321,8 @@ const lighterProvider: Provider = {
   categories: [
     { id: 'lighter', quoteAsset: { ...usdcAsset, providerId: 'lighter' } },
   ],
-  funding: hourlyProviderFunding,
+  rules: lighterRules,
   chainId: 3586256,
-  minOrderValueUsd: '10',
-  minReduceOrderValueUsd: '1',
-  minDepositUsd: '5',
-  minWithdrawalUsd: '5',
-  depositFeeUsd: '0',
-  withdrawalFeeUsd: '1',
   supportedIntervals: ['1m', '5m', '15m', '1h', '1d'],
   fundingHistoryRanges: ['7d', '30d'],
 }
@@ -264,6 +389,7 @@ const providerWithNoDescriptors: Provider = {
   active: true,
   setup: [],
   actions: [],
+  rules: ruleSetWithoutOptionalRules,
   categories: [],
   supportedIntervals: [],
   fundingHistoryRanges: [],
@@ -279,6 +405,7 @@ const announcedProvider: Provider = {
   active: false,
   setup: [],
   actions: [],
+  rules: null,
   categories: [],
   supportedIntervals: [],
   fundingHistoryRanges: [],
@@ -316,6 +443,7 @@ const hyperliquidConfig: HyperliquidAccountConfig = {
       withdrawable: '950',
     },
   ],
+  pooledCollateral: false,
 }
 
 // abstractionMode: null is valid (account has never had abstraction set).
@@ -324,6 +452,7 @@ const hyperliquidConfigUnset: HyperliquidAccountConfig = {
   abstractionMode: null,
   agents: [{ address: '0xabc', validUntil: 123 }],
   dexStates: [],
+  pooledCollateral: false,
 }
 
 const lighterConfig: LighterAccountConfig = {
@@ -338,6 +467,7 @@ const lighterConfig: LighterAccountConfig = {
   totalAssetValue: '500',
   collateralSpotBalance: '0',
   accountTradingMode: 0,
+  pooledCollateral: false,
   assetCollateral: [],
   readOnlyTokenApproved: false,
   referralPresent: false,
@@ -356,6 +486,7 @@ const lighterConfigRoApproved: LighterAccountConfig = {
   totalAssetValue: '500',
   collateralSpotBalance: '0',
   accountTradingMode: 0,
+  pooledCollateral: false,
   assetCollateral: [],
   readOnlyTokenApproved: true,
   readOnlyTokenExpiry: 1_999_999_999,
@@ -478,11 +609,85 @@ type _ProviderFundingPayoutCadence = Expect<
 type _ProviderFundingExport = Expect<
   Equals<ExportedProviderFunding, ProviderFunding>
 >
-type _ProviderFundingOptional = Expect<
-  Equals<Provider['funding'], ProviderFunding | undefined>
+type _RulesShape = Expect<Equals<Provider['rules'], ProviderRuleSet | null>>
+type _RulesIsRequired = Expect<
+  Equals<Extract<RequiredKeys<Provider>, 'rules'>, 'rules'>
 >
-type _ProviderFundingIsOptional = Expect<
-  Equals<Extract<RequiredKeys<Provider>, 'funding'>, never>
+type _RuleSetExport = Expect<Equals<ExportedProviderRuleSet, ProviderRuleSet>>
+type _VenueFeeScheduleExport = Expect<
+  Equals<ExportedVenueFeeSchedule, VenueFeeSchedule>
+>
+// Every rule key is required, so a descriptor that omits a rule does not
+// compile.
+type AllKeysRequired<T> = Equals<RequiredKeys<T>, keyof T>
+type _RuleSetKeysRequired = Expect<AllKeysRequired<ProviderRuleSet>>
+type _OrderRulesKeysRequired = Expect<
+  AllKeysRequired<ProviderRuleSet['orders']>
+>
+type _TriggerRulesKeysRequired = Expect<
+  AllKeysRequired<ProviderRuleSet['orders']['trigger']>
+>
+type _TwapRulesKeysRequired = Expect<
+  AllKeysRequired<ProviderRuleSet['orders']['twap']>
+>
+type _MarginRulesKeysRequired = Expect<
+  AllKeysRequired<ProviderRuleSet['margin']>
+>
+type _FeeRulesKeysRequired = Expect<AllKeysRequired<ProviderRuleSet['fees']>>
+type _TransferRulesKeysRequired = Expect<
+  AllKeysRequired<ProviderRuleSet['transfers']>
+>
+type _VenueFeeScheduleKeysRequired = Expect<AllKeysRequired<VenueFeeSchedule>>
+type _VenueFeeScheduleTierKeysRequired = Expect<
+  AllKeysRequired<VenueFeeScheduleTier>
+>
+type _MinOrderValueScopeShape = Expect<
+  Equals<ProviderRuleSet['orders']['minOrderValueScope'], 'all' | 'resting'>
+>
+type _TriggerMarketSlippageShape = Expect<
+  Equals<
+    ProviderRuleSet['orders']['trigger']['marketSlippagePct'],
+    {
+      min: DecimalString
+      max: DecimalString
+      step: DecimalString
+      default: DecimalString
+    } | null
+  >
+>
+type _TwapChildOrdersShape = Expect<
+  Equals<
+    ProviderRuleSet['orders']['twap']['childOrders'],
+    { min: number; max: number } | null
+  >
+>
+type _MarginModesShape = Expect<
+  Equals<ProviderRuleSet['margin']['modes'], MarginMode[]>
+>
+type _BuilderFeeRateShape = Expect<
+  Equals<
+    ProviderRuleSet['fees']['builderFeeRate'],
+    Record<TradeType, DecimalString | null>
+  >
+>
+type _VenueFeeScheduleTierTakerShape = Expect<
+  Equals<VenueFeeScheduleTier['taker'], Record<TradeType, DecimalString | null>>
+>
+type _TransferUsdRulesShape = Expect<
+  Equals<
+    ProviderRuleSet['transfers'][
+      | 'minDepositUsd'
+      | 'depositFeeUsd'
+      | 'minWithdrawalUsd'
+      | 'withdrawalFeeUsd'],
+    DecimalString | null
+  >
+>
+type _WithdrawableAssetIdsShape = Expect<
+  Equals<ProviderRuleSet['transfers']['withdrawableAssetIds'], string[] | null>
+>
+type _RuleSetFundingShape = Expect<
+  Equals<ProviderRuleSet['funding'], ProviderFunding>
 >
 type _MarketContextHasNoFundingCadence = Expect<
   Equals<
@@ -678,8 +883,28 @@ export type _TypeAssertions = [
   _ProviderFundingRatePeriod,
   _ProviderFundingPayoutCadence,
   _ProviderFundingExport,
-  _ProviderFundingOptional,
-  _ProviderFundingIsOptional,
+  _RulesShape,
+  _RulesIsRequired,
+  _RuleSetExport,
+  _VenueFeeScheduleExport,
+  _RuleSetKeysRequired,
+  _OrderRulesKeysRequired,
+  _TriggerRulesKeysRequired,
+  _TwapRulesKeysRequired,
+  _MarginRulesKeysRequired,
+  _FeeRulesKeysRequired,
+  _TransferRulesKeysRequired,
+  _VenueFeeScheduleKeysRequired,
+  _VenueFeeScheduleTierKeysRequired,
+  _MinOrderValueScopeShape,
+  _TriggerMarketSlippageShape,
+  _TwapChildOrdersShape,
+  _MarginModesShape,
+  _BuilderFeeRateShape,
+  _VenueFeeScheduleTierTakerShape,
+  _TransferUsdRulesShape,
+  _WithdrawableAssetIdsShape,
+  _RuleSetFundingShape,
   _MarketContextHasNoFundingCadence,
   _MarketContextProviderShape,
   _MarketContextProviderIsRequired,
@@ -808,19 +1033,69 @@ describe('ProviderCategory.collateralLedgerDecimals', () => {
   })
 })
 
-describe('Provider.funding', () => {
-  it('keeps the rate period distinct from the payout cadence', () => {
-    expect(hyperliquidProvider.funding).toEqual({
+describe('Provider.rules', () => {
+  const descriptors: ReadonlyArray<Provider> = [
+    hyperliquidProvider,
+    lighterProvider,
+    providerWithNoDescriptors,
+    announcedProvider,
+  ]
+
+  it('is null only for an inactive provider', () => {
+    expect(
+      descriptors.map((provider) => [provider.active, provider.rules === null])
+    ).toEqual([
+      [true, false],
+      [true, false],
+      [true, false],
+      [false, true],
+    ])
+  })
+
+  it('keeps the funding rate period distinct from the payout cadence', () => {
+    expect(hyperliquidProvider.rules?.funding).toEqual({
       ratePeriodSeconds: 60 * 60,
       payoutCadenceSeconds: 60 * 60,
     })
-    expect(lighterProvider.funding?.ratePeriodSeconds).toBe(60 * 60)
-    expect(lighterProvider.funding?.payoutCadenceSeconds).toBe(60 * 60)
   })
 
-  it('is optional for providers without funding metadata', () => {
-    expect(providerWithNoDescriptors.funding).toBeUndefined()
-    expect(announcedProvider.funding).toBeUndefined()
+  it('carries a trigger slippage range only for a venue that takes one', () => {
+    expect(lighterProvider.rules?.orders.trigger.marketSlippagePct).toEqual({
+      min: '1',
+      max: '10',
+      step: '0.01',
+      default: '1',
+    })
+    expect(hyperliquidProvider.rules?.orders.trigger.marketSlippagePct).toBe(
+      null
+    )
+  })
+
+  it('names the orders that the market minimum order value applies to', () => {
+    expect(hyperliquidProvider.rules?.orders.minOrderValueScope).toBe('all')
+    expect(lighterProvider.rules?.orders.minOrderValueScope).toBe('resting')
+  })
+
+  it('keys each fee rate by trade type, with null for no rate', () => {
+    expect(lighterProvider.rules?.fees.builderFeeRate).toEqual({
+      perps: '0.0001',
+      spot: null,
+    })
+    expect(
+      lighterProvider.rules?.fees.schedule.tiers.map((tier) => tier.taker)
+    ).toEqual([
+      { perps: '0', spot: '0' },
+      { perps: '0.00028', spot: null },
+    ])
+  })
+
+  it('keeps every null rule through a JSON roundtrip', () => {
+    const parsed: ProviderRuleSet = JSON.parse(
+      JSON.stringify(ruleSetWithoutOptionalRules)
+    )
+    expect(parsed).toEqual(ruleSetWithoutOptionalRules)
+    expect(parsed.transfers).toHaveProperty('withdrawalFeeUsd', null)
+    expect(parsed.orders.twap).toHaveProperty('childOrders', null)
   })
 })
 
@@ -843,22 +1118,6 @@ describe('Provider.shortName', () => {
   it('is optional for providers whose name is already compact', () => {
     expect(hyperliquidProvider.shortName).toBeUndefined()
     expect(lighterProvider.shortName).toBeUndefined()
-  })
-})
-
-describe('Provider order-value minimums', () => {
-  it('carries minOrderValueUsd as the venue order-value floor', () => {
-    expect(hyperliquidProvider.minOrderValueUsd).toBe('10')
-  })
-
-  it('carries an optional separate reduce-only floor', () => {
-    expect(lighterProvider.minOrderValueUsd).toBe('10')
-    expect(lighterProvider.minReduceOrderValueUsd).toBe('1')
-  })
-
-  it('admits a provider that advertises no order-value minimum', () => {
-    expect(providerWithNoDescriptors.minOrderValueUsd).toBeUndefined()
-    expect(providerWithNoDescriptors.minReduceOrderValueUsd).toBeUndefined()
   })
 })
 
@@ -918,60 +1177,53 @@ describe('Provider.chainId', () => {
   })
 })
 
-describe('Provider deposit/withdrawal minimums and fees', () => {
-  it('carries the deposit and withdrawal minimums with the flat fees', () => {
-    expect(lighterProvider.minDepositUsd).toBe('5')
-    expect(lighterProvider.minWithdrawalUsd).toBe('5')
-    expect(lighterProvider.depositFeeUsd).toBe('0')
-    expect(lighterProvider.withdrawalFeeUsd).toBe('1')
-  })
-
-  it('admits a provider that advertises no minimum or fee', () => {
-    expect(providerWithNoDescriptors.minDepositUsd).toBeUndefined()
-    expect(providerWithNoDescriptors.minWithdrawalUsd).toBeUndefined()
-    expect(providerWithNoDescriptors.depositFeeUsd).toBeUndefined()
-    expect(providerWithNoDescriptors.withdrawalFeeUsd).toBeUndefined()
-  })
-})
-
-describe('Provider monetary fields', () => {
-  const monetaryFields = [
-    'minDepositUsd',
-    'minOrderValueUsd',
-    'minReduceOrderValueUsd',
-    'minWithdrawalUsd',
-    'depositFeeUsd',
-    'withdrawalFeeUsd',
-  ] as const
-
-  const descriptors: ReadonlyArray<readonly [string, Provider]> = [
-    ['hyperliquid', hyperliquidProvider],
-    ['lighter', lighterProvider],
-    ['noop', providerWithNoDescriptors],
-    ['announced', announcedProvider],
+describe('ProviderRuleSet decimal values', () => {
+  const ruleSets: ReadonlyArray<readonly [string, ProviderRuleSet]> = [
+    ['hyperliquid', hyperliquidRules],
+    ['lighter', lighterRules],
+    ['noop', ruleSetWithoutOptionalRules],
   ]
 
   it.each(
-    descriptors.flatMap(([key, provider]) =>
-      monetaryFields.map(
-        (field) => [key, field, provider[field]] as [string, string, unknown]
-      )
-    )
-  )('%s.%s is absent or a decimal string', (_key, _field, value) => {
+    ruleSets.flatMap(([key, { orders, fees, transfers }]) => {
+      const values: ReadonlyArray<readonly [string, unknown]> = [
+        ['transfers.minDepositUsd', transfers.minDepositUsd],
+        ['transfers.depositFeeUsd', transfers.depositFeeUsd],
+        ['transfers.minWithdrawalUsd', transfers.minWithdrawalUsd],
+        ['transfers.withdrawalFeeUsd', transfers.withdrawalFeeUsd],
+        ...Object.entries(fees.builderFeeRate).map(
+          ([tradeType, rate]) =>
+            [`fees.builderFeeRate.${tradeType}`, rate] as const
+        ),
+        ['fees.schedule.baseMaker', fees.schedule.baseMaker],
+        ...fees.schedule.tiers.flatMap((tier) =>
+          Object.entries(tier.taker).map(
+            ([tradeType, rate]) =>
+              [
+                `fees.schedule.tiers.${tier.id}.taker.${tradeType}`,
+                rate,
+              ] as const
+          )
+        ),
+        ...Object.entries(orders.trigger.marketSlippagePct ?? {}).map(
+          ([bound, value]) =>
+            [`orders.trigger.marketSlippagePct.${bound}`, value] as const
+        ),
+      ]
+      return values.map(([path, value]) => [key, path, value])
+    })
+  )('%s %s is null or a decimal string', (_key, _path, value) => {
     expect(
-      value === undefined ||
+      value === null ||
         (typeof value === 'string' && DECIMAL_PATTERN.test(value))
     ).toBe(true)
   })
+})
 
-  it.each(
-    monetaryFields
-  )('is advertised as a decimal string by at least one descriptor: %s', (field) => {
-    expect(
-      descriptors.some(([, provider]) =>
-        DECIMAL_PATTERN.test(provider[field] ?? '')
-      )
-    ).toBe(true)
+describe('ProviderRuleSet transfers', () => {
+  it('carries the withdrawable assets, or null for every balance asset', () => {
+    expect(hyperliquidRules.transfers.withdrawableAssetIds).toEqual(['0'])
+    expect(lighterRules.transfers.withdrawableAssetIds).toBeNull()
   })
 })
 
