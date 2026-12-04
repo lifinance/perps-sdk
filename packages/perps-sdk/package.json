@@ -1,6 +1,6 @@
 {
   "name": "@lifi/perps-sdk",
-  "version": "37.1.0",
+  "version": "38.0.0",
   "description": "LI.FI Perps SDK for perpetuals trading",
   "homepage": "https://github.com/lifinance/perps-sdk",
   "bugs": {
@@ -73,9 +73,21 @@
     "partysocket": "^1.1.19"
   },
   "peerDependencies": {
+    "@lifi/sdk": "^4.12.1",
+    "@lifi/sdk-provider-ethereum": "^4.2.12",
     "viem": "2.57.11 || ^2.57.17"
   },
+  "peerDependenciesMeta": {
+    "@lifi/sdk": {
+      "optional": true
+    },
+    "@lifi/sdk-provider-ethereum": {
+      "optional": true
+    }
+  },
   "devDependencies": {
+    "@lifi/sdk": "4.12.1",
+    "@lifi/sdk-provider-ethereum": "4.2.12",
     "@types/big.js": "^7.0.0",
     "@vitest/coverage-v8": "^5.1.0",
     "madge": "^8.0.0",

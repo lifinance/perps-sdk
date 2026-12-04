@@ -72,6 +72,34 @@ describe('getOrder', () => {
     })
   })
 
+  it('reports the size difference of a filled reduce-only close', async () => {
+    ;({ restore } = installInfoFetchMock(
+      {
+        ...baseResponses,
+        orderStatus: {
+          ...HL_ORDER_STATUS_FOUND,
+          order: {
+            ...HL_ORDER_DETAIL_FOUND,
+            order: {
+              ...HL_ORDER_DETAIL_FOUND.order,
+              origSz: '0.0002',
+              sz: '0.0',
+              reduceOnly: true,
+            },
+          },
+        },
+      },
+      HL_MARKETS
+    ))
+
+    expect(await getOrder(ctx, { address: ADDRESS, id: '1' })).toMatchObject({
+      status: OrderStatus.FILLED,
+      originalSize: '0.0002',
+      remainingSize: '0.0',
+      filledSize: '0.0002',
+    })
+  })
+
   it('throws OrderNotFound when the upstream status is unknownOid', async () => {
     ;({ restore } = installInfoFetchMock({
       ...baseResponses,

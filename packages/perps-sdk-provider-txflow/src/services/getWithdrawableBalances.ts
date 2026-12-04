@@ -18,7 +18,7 @@ export interface GetWithdrawableBalancesParams {
 
 /**
  * The USDC that `withdraw3` can send out now. TxFlow takes its flat fee, the
- * backend's `withdrawalFeeUsd`, out of the requested amount.
+ * backend's `rules.transfers.withdrawalFeeUsd`, out of the requested amount.
  *
  * @public
  */
@@ -41,21 +41,20 @@ export const getWithdrawableBalances = async (
   if (!isDecimalStringGreaterThan(state.withdrawable, '0')) {
     return []
   }
-  const feeUsd = providers.find(
-    ({ key }) => key === TXFLOW_PROVIDER_KEY
-  )?.withdrawalFeeUsd
+  const feeUsd = providers.find(({ key }) => key === TXFLOW_PROVIDER_KEY)?.rules
+    ?.transfers.withdrawalFeeUsd
   return [
     {
       assetId: collateral.id,
       categoryId: TXFLOW_PROVIDER_KEY,
       available: state.withdrawable,
       max: state.withdrawable,
-      ...(feeUsd === undefined
+      ...(feeUsd == null
         ? {}
         : {
             withdrawalFee: unknownToDecimalString(
               feeUsd,
-              'providers.withdrawalFeeUsd',
+              'providers.rules.transfers.withdrawalFeeUsd',
               TXFLOW_PROVIDER_KEY
             ),
             isFeeDeducted: true,

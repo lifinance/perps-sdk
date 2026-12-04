@@ -26,6 +26,7 @@ import {
   ActionRelay,
   ActionType,
   ActivityType,
+  DepositStatus,
   FillClassification,
   LiquidityRole,
   MarginMode,
@@ -52,6 +53,7 @@ import {
   type Mock,
   vi,
 } from 'vitest'
+import { ONDO_RULES } from '../test/fixtures.js'
 import { hmacSignRequest } from './auth/hmac.js'
 import { OndoApiKeyStore } from './auth/OndoApiKeyStore.js'
 import { OndoTokenStore } from './auth/OndoTokenStore.js'
@@ -107,6 +109,7 @@ const ACCOUNT_PROVIDER_METADATA: Provider = {
   actions: [],
   supportedIntervals: [],
   fundingHistoryRanges: [],
+  rules: ONDO_RULES,
   categories: [{ id: 'ondo', quoteAsset: ONDO_COLLATERAL_ASSET }],
 }
 
@@ -397,13 +400,19 @@ let fetchMock: Mock<
   (url: string | URL, init?: RequestInit) => Promise<Response>
 >
 /** `GET /v1/account/referral` result; `null` mirrors an unreferred account. */
-let referralResult: { code: string; rebate?: unknown } | null
+let referralResult: {
+  code: string
+  commission?: unknown
+  rebate?: unknown
+} | null
 /** `GET /v1/account` result; its versions drive `termsAccepted`. */
 let accountInfoResult: typeof ACCOUNT_INFO_RESULT
 /** POST /v1/wallet/deposit_address/list result. */
 let depositAddressResult: unknown
 /** `GET /v1/wallet/address_book` result. */
 let addressBookResult: unknown
+/** `GET /v1/wallet/deposits` result; `null` mirrors an empty venue collection. */
+let depositsResult: OndoWalletDeposit[] | null
 /** `GET /v1/perps/positions` result; `null` mirrors an empty venue collection. */
 let positionsResult: OndoPosition[] | null
 let orderDetailResult: OndoOrder
@@ -468,6 +477,7 @@ beforeEach(() => {
   accountInfoResult = { ...ACCOUNT_INFO_RESULT }
   depositAddressResult = []
   addressBookResult = { addressBook: [] }
+  depositsResult = [DEPOSIT_RESULT]
   positionsResult = [POSITION_RESULT]
   orderDetailResult = ORDER_OPEN
   providersResult = [ACCOUNT_PROVIDER_METADATA]
@@ -556,7 +566,7 @@ beforeEach(() => {
       return respond(envelope(PORTFOLIO_SUMMARY_RESULT))
     }
     if (u.includes('/v1/wallet/deposits')) {
-      return respond({ success: true, result: [DEPOSIT_RESULT] })
+      return respond({ success: true, result: depositsResult })
     }
     if (u.includes('/v1/wallet/withdrawals')) {
       return respond({ success: true, result: [WITHDRAWAL_RESULT] })
@@ -813,6 +823,7 @@ describe('OndoProvider — reads without a session', () => {
         apiKeyRegistered: false,
         referralSet: false,
         depositAddress: null,
+        pooledCollateral: false,
       },
     })
     expect(recorded).toHaveLength(0)
@@ -1290,6 +1301,7 @@ describe('OndoProvider — getAccount (logged in)', () => {
       referralSet: true,
       referralRebateRate: 0.1,
       depositAddress: null,
+      pooledCollateral: false,
       balance: {
         walletBalance: '1000',
         unrealizedPnl: '15.5',
@@ -1440,6 +1452,7 @@ describe('OndoProvider — getAccount (logged in)', () => {
       apiKeyRegistered: false,
       referralSet: false,
       depositAddress: null,
+      pooledCollateral: false,
       balance: {
         walletBalance: '1000',
         unrealizedPnl: '15.5',
@@ -1451,9 +1464,21 @@ describe('OndoProvider — getAccount (logged in)', () => {
     })
   })
 
+  it('exposes the decimal-text rebate of the observed referral response', async () => {
+    referralResult = { code: 'd4yzz3', commission: '0.1', rebate: '0.05' }
+    const { provider } = await loggedInProvider()
+    const account = await provider.getAccount({ address: ADDRESS })
+    expect(account.config).toMatchObject({
+      referralSet: true,
+      referralRebateRate: 0.05,
+    })
+  })
+
   it.each([
     ['a positive rate', { code: 'K04HBJ', rebate: 0.25 }, 0.25],
     ['an explicit zero rate', { code: 'K04HBJ', rebate: 0 }, 0],
+    ['a decimal-text rate', { code: 'K04HBJ', rebate: '0.25' }, 0.25],
+    ['an explicit zero decimal-text rate', { code: 'K04HBJ', rebate: '0' }, 0],
   ])('exposes %s as referralRebateRate', async (_case, referral, rate) => {
     referralResult = referral
     const { provider } = await loggedInProvider()
@@ -1467,7 +1492,9 @@ describe('OndoProvider — getAccount (logged in)', () => {
   it.each([
     ['a referral without a rate', { code: 'K04HBJ' }, true],
     ['a null rate', { code: 'K04HBJ', rebate: null }, true],
-    ['a string rate', { code: 'K04HBJ', rebate: '0.1' }, true],
+    ['an empty text rate', { code: 'K04HBJ', rebate: '' }, true],
+    ['a percent text rate', { code: 'K04HBJ', rebate: '5%' }, true],
+    ['a non-decimal text rate', { code: 'K04HBJ', rebate: 'abc' }, true],
     ['a non-finite rate', { code: 'K04HBJ', rebate: Number.NaN }, true],
     ['no referral', null, false],
   ])('omits referralRebateRate for %s', async (_case, referral, referralSet) => {
@@ -1581,6 +1608,7 @@ describe('OndoProvider — getAccount (logged in)', () => {
         apiKeyRegistered: false,
         referralSet: false,
         depositAddress: null,
+        pooledCollateral: false,
       },
     })
     await expect(store.get(ADDRESS)).resolves.toBeNull()
@@ -1761,6 +1789,98 @@ describe('OndoProvider — getDepositFlow', () => {
       kind: 'setupRequired',
       setup: [ActionType.SIWE_LOGIN, ActionType.CREATE_DEPOSIT_ADDRESS],
     })
+    await expect(store.get(ADDRESS)).resolves.toBeNull()
+  })
+})
+
+describe('OndoProvider — getDepositStatus', () => {
+  const PENDING_DEPOSIT: OndoWalletDeposit = {
+    ...DEPOSIT_RESULT,
+    status: 'pending',
+    txid: '0xdef789',
+    currentConfirmations: 3,
+    requiredConfirmations: 64,
+  }
+
+  it('reports a pending deposit as PENDING', async () => {
+    depositsResult = [DEPOSIT_RESULT, PENDING_DEPOSIT]
+    const { provider } = await loggedInProvider()
+
+    await expect(
+      provider.getDepositStatus!({
+        address: ADDRESS,
+        chainId: 1,
+        txHash: '0xDEF789',
+      })
+    ).resolves.toBe(DepositStatus.PENDING)
+    expect(recorded.map((r) => r.url)).toEqual([
+      `${API_URL}/v1/wallet/deposits`,
+    ])
+    expect(authHeaderOf(recorded[0]!)).toBe(`Bearer ${AUTH_TOKEN.token}`)
+  })
+
+  it('reports a confirmed deposit as CREDITED', async () => {
+    depositsResult = [DEPOSIT_RESULT, PENDING_DEPOSIT]
+    const { provider } = await loggedInProvider()
+
+    await expect(
+      provider.getDepositStatus!({
+        address: ADDRESS,
+        chainId: 1,
+        txHash: '0xabc123',
+      })
+    ).resolves.toBe(DepositStatus.CREDITED)
+  })
+
+  it('resolves undefined when no deposit matches the transaction', async () => {
+    const { provider } = await loggedInProvider()
+
+    await expect(
+      provider.getDepositStatus!({
+        address: ADDRESS,
+        chainId: 1,
+        txHash: '0x999',
+      })
+    ).resolves.toBeUndefined()
+  })
+
+  it('resolves undefined on a null deposit list', async () => {
+    depositsResult = null
+    const { provider } = await loggedInProvider()
+
+    await expect(
+      provider.getDepositStatus!({
+        address: ADDRESS,
+        chainId: 1,
+        txHash: '0xabc123',
+      })
+    ).resolves.toBeUndefined()
+  })
+
+  it('resolves undefined without a session and calls no venue endpoint', async () => {
+    await expect(
+      loggedOutProvider().getDepositStatus!({
+        address: ADDRESS,
+        chainId: 1,
+        txHash: '0xabc123',
+      })
+    ).resolves.toBeUndefined()
+    expect(recorded).toHaveLength(0)
+  })
+
+  it('resolves undefined and evicts the token when the venue rejects it', async () => {
+    const { provider, store } = await loggedInProvider()
+    fetchMock.mockImplementation(async () =>
+      respond({ success: false, error: 'token expired' }, 401)
+    )
+
+    await expect(
+      provider.getDepositStatus!({
+        address: ADDRESS,
+        chainId: 1,
+        txHash: '0xabc123',
+      })
+    ).resolves.toBeUndefined()
     await expect(store.get(ADDRESS)).resolves.toBeNull()
   })
 })
@@ -2613,6 +2733,8 @@ describe('OndoProvider — getActivity surface coverage', () => {
         amount: '1000.00',
         counterpartyAddress: '0x054A94b753CBf65D1Bc484F6D41897b48251fbfF',
         explorerLink: 'https://etherscan.io/tx/0xabc123',
+        txHash: '0xabc123',
+        status: DepositStatus.CREDITED,
       },
     ])
     expect(urls.some((u) => u.includes('backend.test/v1/perps/markets'))).toBe(
@@ -3231,6 +3353,7 @@ describe('OndoProvider — getAccountSummary', () => {
       apiKeyRegistered: true,
       referralSet: true,
       depositAddress: null,
+      pooledCollateral: false,
       balance,
     },
   })
@@ -3335,6 +3458,7 @@ describe('OndoProvider — projectConfig', () => {
     apiKeyRegistered: false,
     referralSet: false,
     depositAddress: null,
+    pooledCollateral: false,
   } as const
 
   it('projects CREATE_DEPOSIT_ADDRESS only when a valid address is present', () => {
@@ -3397,6 +3521,7 @@ describe('OndoProvider — projectConfig', () => {
           apiKeyRegistered: false,
           referralSet: false,
           depositAddress: null,
+          pooledCollateral: false,
         },
         [SIWE_DESCRIPTOR]
       )
@@ -3463,6 +3588,7 @@ describe('OndoProvider — projectConfig', () => {
           apiKeyRegistered: true,
           referralSet: true,
           depositAddress: null,
+          pooledCollateral: false,
         },
         [SIWE_DESCRIPTOR, REFERRAL_DESCRIPTOR]
       )
@@ -3498,6 +3624,7 @@ describe('OndoProvider — projectConfig', () => {
           abstractionMode: null,
           agents: [],
           dexStates: [],
+          pooledCollateral: false,
         },
         [SIWE_DESCRIPTOR]
       )
@@ -3898,6 +4025,7 @@ describe('OndoProvider — SIWE login stays client-side', () => {
     categories: [{ id: 'ondo', quoteAsset: ONDO_COLLATERAL_ASSET }],
     supportedIntervals: [],
     fundingHistoryRanges: [],
+    rules: ONDO_RULES,
   }
 
   // Serves the LI.FI backend hops inline so `/executeAction` is observable,

@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs'
 import {
+  MarginMode,
   PositionMarginAdjustment,
   type Provider,
   SigningMethod,
@@ -57,11 +58,31 @@ export const PROVIDER_METADATA: Provider = {
   active: true,
   apiUrl: TESTNET_API_URL,
   depositToken: TESTNET_DEPOSIT_TOKEN,
-  withdrawalFeeUsd: '1',
   setup: [],
   actions: [],
   supportedIntervals: [],
   fundingHistoryRanges: [],
+  rules: {
+    orders: {
+      minOrderValueScope: 'all',
+      reduceOnlyLimitIsIoc: false,
+      trigger: { modifyChangesType: false, marketSlippagePct: null },
+      twap: { childOrders: null },
+    },
+    margin: { modes: [MarginMode.CROSS], leveragePrecision: 0 },
+    fees: {
+      builderFeeRate: { perps: '0.0001', spot: null },
+      schedule: { baseMaker: '0', tiers: [], footnote: null },
+    },
+    transfers: {
+      minDepositUsd: null,
+      depositFeeUsd: null,
+      minWithdrawalUsd: null,
+      withdrawalFeeUsd: '1',
+      withdrawableAssetIds: null,
+    },
+    funding: { ratePeriodSeconds: 3600, payoutCadenceSeconds: 3600 },
+  },
   categories: [{ id: 'txflow', quoteAsset: COLLATERAL_ASSET }],
 }
 

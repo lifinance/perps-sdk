@@ -15,7 +15,16 @@ export interface OrderPageCursor {
 }
 export type OndoOrderCursor = Partial<
   Record<Exclude<OrderSource, 'twaps'>, OrderPageCursor>
-> & { twaps?: OndoTwapOrder[] }
+> & {
+  /**
+   * The unread running TWAPs as the first page read them. A later page does
+   * not read the running feed again, so a row keeps its status from that read.
+   */
+  twaps?: OndoTwapOrder[]
+}
+
+export const isOrderPageLimit = (value: unknown): value is number =>
+  typeof value === 'number' && Number.isSafeInteger(value) && value > 0
 
 /** Keep each order endpoint's cursor independent, including partial-page offsets. */
 export const encodeOrderCursor = (
@@ -102,10 +111,7 @@ export const decodeOrderCursor = (
         !Number.isSafeInteger(value.offset) ||
         value.offset < 0 ||
         ('cursor' in value && typeof value.cursor !== 'string') ||
-        ('limit' in value &&
-          (typeof value.limit !== 'number' ||
-            !Number.isSafeInteger(value.limit) ||
-            value.limit <= 0))
+        ('limit' in value && !isOrderPageLimit(value.limit))
       ) {
         throw new Error('Invalid endpoint cursor')
       }

@@ -1,5 +1,29 @@
 # @lifi/perps-sdk-provider-ondo
 
+## 41.0.0
+
+### Minor Changes
+
+- [#805](https://github.com/lifinance/perps-sdk/pull/805) [`a39bf23`](https://github.com/lifinance/perps-sdk/commit/a39bf23b9d1a9ce7fbef237888cedf5a3e9b80a5) Thanks [@aaronmboyd](https://github.com/aaronmboyd)! - Ondo now implements `getDepositStatus`. The read finds the wallet deposits whose `txid` equals `txHash` on the same chain. It gives `PENDING` while any of them is pending, and `CREDITED` when all of them are confirmed. It gives `undefined` for an empty `txHash`, when no deposit matches, or when no session exists. The Ondo wire `chainId` resolves in its slug form and in its numeric form. Each Ondo `DepositActivity` row now carries `txHash` and `status`: `pending` maps to `PENDING`, and `confirmed` maps to `CREDITED`.
+
+- [#824](https://github.com/lifinance/perps-sdk/pull/824) [`79286d9`](https://github.com/lifinance/perps-sdk/commit/79286d9f84f5af1a699c58e29e3c63175956bf60) Thanks [@aaronmboyd](https://github.com/aaronmboyd)! - Each `AccountConfig` arm has a required `pooledCollateral: boolean`. The value is `true` when the account holds spot and perps collateral in one balance.
+
+  - Hyperliquid sets `true` for the `unifiedAccount` and `portfolioMargin` abstraction modes, and `false` for all other modes.
+  - Lighter and Lighter RH set `true` for the unified trading mode (`accountTradingMode` `1`), and `false` for all other modes.
+  - Ondo and Extended always set `false`.
+
+  Action: code that builds a `HyperliquidAccountConfig`, `LighterAccountConfig`, `OndoAccountConfig`, or `ExtendedAccountConfig` must set `pooledCollateral`.
+
+### Patch Changes
+
+- [#819](https://github.com/lifinance/perps-sdk/pull/819) [`265bb13`](https://github.com/lifinance/perps-sdk/commit/265bb135b22967c81c91c17aa18e068db7bfbeff) Thanks [@aaronmboyd](https://github.com/aaronmboyd)! - Ondo `getAccount` reads the decimal-text referral `rebate` from Ondo, so `config.referralRebateRate` is present for a referred account.
+
+- [#825](https://github.com/lifinance/perps-sdk/pull/825) [`029eb20`](https://github.com/lifinance/perps-sdk/commit/029eb2042a70d34ae4a12dbd7703ec0ccef0970b) Thanks [@aaronmboyd](https://github.com/aaronmboyd)! - Ondo `getOrders` returns regular, trigger, and TWAP orders in one list, newest `createdAt` first, across `limit` and `cursor` pages. Thus, a new ended TWAP is on the first page of the order history. A page can hold fewer rows than `limit` when an endpoint needs its next venue page, and `pagination.hasMore` then is `true`. A `limit` that is not a positive integer throws a `ValidationError` before a request.
+
+- Updated dependencies [[`02f114e`](https://github.com/lifinance/perps-sdk/commit/02f114ef3ed4825afffb6331575edb284a0a8807), [`a39bf23`](https://github.com/lifinance/perps-sdk/commit/a39bf23b9d1a9ce7fbef237888cedf5a3e9b80a5), [`7e268dd`](https://github.com/lifinance/perps-sdk/commit/7e268dd1d89572896fbc7b7a9dcb521016c4c18a), [`c20bbc9`](https://github.com/lifinance/perps-sdk/commit/c20bbc9a4638b0d3fcf0b79ca0c7a25d12e4dce7), [`155402b`](https://github.com/lifinance/perps-sdk/commit/155402ba719dded18a2ff03d0637f059014b85d8), [`79286d9`](https://github.com/lifinance/perps-sdk/commit/79286d9f84f5af1a699c58e29e3c63175956bf60)]:
+  - @lifi/perps-sdk@38.0.0
+  - @lifi/perps-types@32.0.0
+
 ## 40.0.1
 
 ### Patch Changes

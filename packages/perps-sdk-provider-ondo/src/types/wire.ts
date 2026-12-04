@@ -213,8 +213,8 @@ export interface OndoBalanceSummary {
 export interface OndoAccountReferral {
   /** The referrer's code applied to this account. */
   code: string
-  /** Rebate share of trading fees returned to the referred account. */
-  rebate?: number
+  /** Rebate share of trading fees returned to the referred account. Ondo sends decimal text, for example `"0.05"`. */
+  rebate?: string | number
 }
 
 /** Mirrors Ondo's `Contract` (perps contract ticker row). @public */

@@ -305,6 +305,7 @@ export const extendedProvider = (
       provider: EXTENDED_PROVIDER_KEY,
       apiKeyRegistered: false,
       accountCreated: await credentialStore.isAccountCreated(address),
+      pooledCollateral: false,
     })
 
   // Extended answers 404 for the balance of an account that holds nothing.
@@ -355,6 +356,7 @@ export const extendedProvider = (
             provider: EXTENDED_PROVIDER_KEY,
             apiKeyRegistered: true,
             accountCreated: true,
+            pooledCollateral: false,
           }
           if (balance === null) {
             return { ...emptyAccount(params.address, config), positions }

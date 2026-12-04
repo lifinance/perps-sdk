@@ -4,12 +4,14 @@ import type { DecimalString } from './decimal.js'
 import type {
   ActionRelay,
   ActionType,
+  MarginMode,
   PerpsSigner,
   SigningMethod,
 } from './enums.js'
 import type { FundingHistoryRange } from './funding.js'
 import type { OhlcvInterval } from './market.js'
 import type { Address } from './primitives.js'
+import type { TradeType } from './quote.js'
 
 /** A fixed option value presented for a provider action parameter. @public */
 export interface ParamOption {
@@ -169,8 +171,94 @@ export interface ProviderDepositToken {
 }
 
 /**
+ * One tier of a venue taker fee schedule. Rates are decimal fractions.
+ *
+ * @public
+ */
+export interface VenueFeeScheduleTier {
+  /** Stable id of the tier. A client can store it to remember a picked tier. */
+  id: string
+  label: string
+  /** Volume that the tier needs, for example `'>$25M'`. */
+  threshold: string | null
+  /** Note on the tier, for example the end of a promo rate. */
+  note: string | null
+  /** Unix epoch milliseconds from which the tier no longer applies. */
+  endsAt: number | null
+  /** Taker fee fraction. `null` means that the tier does not apply to the trade type. */
+  taker: Record<TradeType, DecimalString | null>
+}
+
+/**
+ * Published maker rate and taker tiers of a venue.
+ *
+ * @public
+ */
+export interface VenueFeeSchedule {
+  /** Maker fee fraction of the public base tier. */
+  baseMaker: DecimalString
+  /** The first tier is the public base tier. */
+  tiers: VenueFeeScheduleTier[]
+  footnote: string | null
+}
+
+/**
+ * Static venue rules of a provider. Every key is required: a `null` value
+ * means that the venue has no such rule. USD values are decimal strings.
+ *
+ * @public
+ */
+export interface ProviderRuleSet {
+  orders: {
+    /** Orders that `Market.minOrderValueUsd` applies to: every order, or resting orders only. */
+    minOrderValueScope: 'all' | 'resting'
+    /** The venue runs a reduce-only limit order as Immediate or Cancel. */
+    reduceOnlyLimitIsIoc: boolean
+    trigger: {
+      /** A modify can change a trigger order between `MARKET` and `LIMIT`. */
+      modifyChangesType: boolean
+      /**
+       * Slippage input range of a trigger market order, in percent (`'1'` is
+       * 1%). `null` when a market trigger leg takes no slippage-adjusted
+       * `limitPrice`.
+       */
+      marketSlippagePct: {
+        min: DecimalString
+        max: DecimalString
+        step: DecimalString
+        default: DecimalString
+      } | null
+    }
+    twap: {
+      /** Range of child orders that the venue accepts for one TWAP order. */
+      childOrders: { min: number; max: number } | null
+    }
+  }
+  margin: {
+    /** Margin modes that the venue accepts. `Market.onlyIsolated` narrows the list for one market. */
+    modes: MarginMode[]
+    /** Decimal places of leverage. */
+    leveragePrecision: number
+  }
+  fees: {
+    /** LI.FI builder fee as a decimal fraction, for each trade type. */
+    builderFeeRate: Record<TradeType, DecimalString | null>
+    schedule: VenueFeeSchedule
+  }
+  transfers: {
+    minDepositUsd: DecimalString | null
+    depositFeeUsd: DecimalString | null
+    minWithdrawalUsd: DecimalString | null
+    withdrawalFeeUsd: DecimalString | null
+    /** `Asset.id` values that a user can withdraw. `null` means every balance asset. */
+    withdrawableAssetIds: string[] | null
+  }
+  funding: ProviderFunding
+}
+
+/**
  * Provider descriptor containing capabilities, actions, categories, and
- * optional deposit/trading limits.
+ * venue rules.
  *
  * @public
  */
@@ -206,50 +294,13 @@ export interface Provider {
    * take its deposit token from the backend.
    */
   depositToken?: ProviderDepositToken
-  /** Global funding metadata shared by all markets at this provider. */
-  funding?: ProviderFunding
-  /**
-   * Number of decimal places a client may use for leverage on this provider.
-   * Absent means integer leverage (0).
-   */
-  leveragePrecision?: number
+  /** Static venue rules. `null` only for a provider with `active: false`. */
+  rules: ProviderRuleSet | null
   /**
    * Settlement chain id for this venue, aligned to `@lifi/types` `ChainId`
    * values. Absent when the provider has no settlement chain.
    */
   chainId?: number
-  /**
-   * Minimum deposit in USD, as a plain decimal string. Absent means no
-   * minimum advertised.
-   */
-  minDepositUsd?: DecimalString
-  /**
-   * Minimum order notional value in USD, as a plain decimal string. Absent
-   * means no minimum advertised.
-   */
-  minOrderValueUsd?: DecimalString
-  /**
-   * Minimum order notional value in USD for reduce-only orders, as a plain
-   * decimal string, when the provider applies a lower floor than
-   * `minOrderValueUsd`. Absent means reduce-only orders use the same floor as
-   * `minOrderValueUsd`.
-   */
-  minReduceOrderValueUsd?: DecimalString
-  /**
-   * Minimum withdrawal notional in USD, as a plain decimal string. Absent
-   * means no minimum advertised.
-   */
-  minWithdrawalUsd?: DecimalString
-  /**
-   * Flat deposit fee in USD the provider charges, as a plain decimal string.
-   * Absent means no fee advertised.
-   */
-  depositFeeUsd?: DecimalString
-  /**
-   * Flat withdrawal fee in USD the provider charges, as a plain decimal
-   * string. Absent means no fee advertised.
-   */
-  withdrawalFeeUsd?: DecimalString
   /**
    * Candle intervals this provider supports for OHLCV/chart requests, in
    * ascending order. Drives the client's chart interval selector. Empty for

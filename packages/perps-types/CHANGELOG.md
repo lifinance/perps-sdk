@@ -1,5 +1,19 @@
 # @lifi/perps-types
 
+## 32.0.0
+
+### Major Changes
+
+- [#820](https://github.com/lifinance/perps-sdk/pull/820) [`155402b`](https://github.com/lifinance/perps-sdk/commit/155402ba719dded18a2ff03d0637f059014b85d8) Thanks [@aaronmboyd](https://github.com/aaronmboyd)! - Add `Provider.rules`, a `ProviderRuleSet` that holds the static venue rules from `/providers`. `Provider` no longer has `minDepositUsd`, `minOrderValueUsd`, `minReduceOrderValueUsd`, `minWithdrawalUsd`, `depositFeeUsd`, `withdrawalFeeUsd`, `leveragePrecision`, or `funding`. Read the transfer values from `rules.transfers`, the leverage precision from `rules.margin.leveragePrecision`, and the funding cadence from `rules.funding`. `Market` now holds `minOrderValueUsd` and `minReduceOrderValueUsd` for perps and spot markets, and `rules.orders.minOrderValueScope` names the orders that the minimum applies to. Hyperliquid `getWithdrawableBalances` reads the withdrawal fee from `rules.transfers.withdrawalFeeUsd`.
+
+- [#824](https://github.com/lifinance/perps-sdk/pull/824) [`79286d9`](https://github.com/lifinance/perps-sdk/commit/79286d9f84f5af1a699c58e29e3c63175956bf60) Thanks [@aaronmboyd](https://github.com/aaronmboyd)! - Each `AccountConfig` arm has a required `pooledCollateral: boolean`. The value is `true` when the account holds spot and perps collateral in one balance.
+
+  - Hyperliquid sets `true` for the `unifiedAccount` and `portfolioMargin` abstraction modes, and `false` for all other modes.
+  - Lighter and Lighter RH set `true` for the unified trading mode (`accountTradingMode` `1`), and `false` for all other modes.
+  - Ondo and Extended always set `false`.
+
+  Action: code that builds a `HyperliquidAccountConfig`, `LighterAccountConfig`, `OndoAccountConfig`, or `ExtendedAccountConfig` must set `pooledCollateral`.
+
 ## 31.1.0
 
 ### Minor Changes

@@ -326,6 +326,7 @@ describe('OndoAccountConfig', () => {
       apiKeyRegistered: true,
       referralSet: true,
       depositAddress: null,
+      pooledCollateral: false,
     }
 
     expect(config.loggedIn).toBe(true)
@@ -343,6 +344,7 @@ describe('OndoAccountConfig', () => {
       apiKeyRegistered: true,
       referralSet: false,
       depositAddress: null,
+      pooledCollateral: false,
     }
 
     expect(config.loggedIn).toBe(false)
@@ -371,6 +373,7 @@ describe('OndoAccountConfig', () => {
       apiKeyRegistered: false,
       referralSet: false,
       depositAddress: null,
+      pooledCollateral: false,
     }
 
     if (config.provider === 'ondo') {
@@ -395,6 +398,7 @@ describe('OndoAccountConfig', () => {
       apiKeyRegistered: false,
       referralSet: false,
       depositAddress: null,
+      pooledCollateral: false,
       // @ts-expect-error the JWT itself never appears in AccountConfig
       authToken: 'eyJhbGciOiJIUzI1NiJ9',
     }

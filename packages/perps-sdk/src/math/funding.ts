@@ -15,7 +15,7 @@ const SECONDS_PER_YEAR = String(365 * 24 * 60 * 60)
  *
  * @param rate - Funding rate as a fraction for one rate period, for example
  *   `MarketContext.funding.rate` or a settled funding average.
- * @param ratePeriodSeconds - `Provider.funding.ratePeriodSeconds`.
+ * @param ratePeriodSeconds - `Provider.rules.funding.ratePeriodSeconds`.
  * @throws {PerpsError} `ValidationError` when `rate` does not match the
  *   decimal pattern, or `ratePeriodSeconds` is not a finite number above zero.
  * @public

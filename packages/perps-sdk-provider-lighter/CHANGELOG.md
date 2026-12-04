@@ -1,5 +1,42 @@
 # @lifi/perps-sdk-provider-lighter
 
+## 52.0.0
+
+### Minor Changes
+
+- [#818](https://github.com/lifinance/perps-sdk/pull/818) [`37e734c`](https://github.com/lifinance/perps-sdk/commit/37e734c6c86ea8768b640ef1b143bbb8bfa9da8f) Thanks [@aaronmboyd](https://github.com/aaronmboyd)! - The WebSocket account lookup uses the REST host and the request hold of the Lighter provider registered for the same provider key. When that provider has `getAccountIndex`, the account lookup ignores the `restUrl` option of `lighterWsProvider()`. `LighterPerpsProvider` adds the optional `getAccountIndex` method.
+
+- [#806](https://github.com/lifinance/perps-sdk/pull/806) [`02f114e`](https://github.com/lifinance/perps-sdk/commit/02f114ef3ed4825afffb6331575edb284a0a8807) Thanks [@aaronmboyd](https://github.com/aaronmboyd)! - Add `PerpsClient.planDeposit`. It resolves a provider, an address, and a source asset into a `DepositPlan`.
+
+  - A `setupRequired` plan names the venue setup that must complete first.
+  - A `ready` plan lists the ordered `refuel`, `fundingSwap`, `lifiSwap`, `rawTransfer`, and `venueDeposit` steps with the data that a runner needs.
+  - A `ready` plan sets `createsAccount` when the provider reports no account for the address.
+  - The planner uses the LI.FI route that the caller passes, or the recommended route.
+  - The planner adds a `refuel` step when the wallet holds less native gas than the available estimate.
+  - `planDeposit` throws `InsufficientBalance` when the wallet cannot pay the gas or the refuel beside `source.amount`.
+
+  The Lighter provider declares the approve and deposit gas units of each chain.
+
+  When a `venueDepositPipeline` flow does not declare `gasUnits`, the planner uses only the LI.FI gas suggestion.
+
+  `@lifi/sdk` (`^4.12.1`) is an optional peer dependency of `@lifi/perps-sdk`. Action: install `@lifi/sdk` to call `planDeposit`. Other features do not need it.
+
+- [#804](https://github.com/lifinance/perps-sdk/pull/804) [`8b9b313`](https://github.com/lifinance/perps-sdk/commit/8b9b3137580fd21280ca842a06050c381e34ab2e) Thanks [@aaronmboyd](https://github.com/aaronmboyd)! - Lighter and Lighter RH deposit rows carry `txHash` and `status`. The new `getDepositStatus` read finds a deposit by its L1 transaction hash in the deposit history and gives its status.
+
+- [#824](https://github.com/lifinance/perps-sdk/pull/824) [`79286d9`](https://github.com/lifinance/perps-sdk/commit/79286d9f84f5af1a699c58e29e3c63175956bf60) Thanks [@aaronmboyd](https://github.com/aaronmboyd)! - Each `AccountConfig` arm has a required `pooledCollateral: boolean`. The value is `true` when the account holds spot and perps collateral in one balance.
+
+  - Hyperliquid sets `true` for the `unifiedAccount` and `portfolioMargin` abstraction modes, and `false` for all other modes.
+  - Lighter and Lighter RH set `true` for the unified trading mode (`accountTradingMode` `1`), and `false` for all other modes.
+  - Ondo and Extended always set `false`.
+
+  Action: code that builds a `HyperliquidAccountConfig`, `LighterAccountConfig`, `OndoAccountConfig`, or `ExtendedAccountConfig` must set `pooledCollateral`.
+
+### Patch Changes
+
+- Updated dependencies [[`02f114e`](https://github.com/lifinance/perps-sdk/commit/02f114ef3ed4825afffb6331575edb284a0a8807), [`a39bf23`](https://github.com/lifinance/perps-sdk/commit/a39bf23b9d1a9ce7fbef237888cedf5a3e9b80a5), [`7e268dd`](https://github.com/lifinance/perps-sdk/commit/7e268dd1d89572896fbc7b7a9dcb521016c4c18a), [`c20bbc9`](https://github.com/lifinance/perps-sdk/commit/c20bbc9a4638b0d3fcf0b79ca0c7a25d12e4dce7), [`155402b`](https://github.com/lifinance/perps-sdk/commit/155402ba719dded18a2ff03d0637f059014b85d8), [`79286d9`](https://github.com/lifinance/perps-sdk/commit/79286d9f84f5af1a699c58e29e3c63175956bf60)]:
+  - @lifi/perps-sdk@38.0.0
+  - @lifi/perps-types@32.0.0
+
 ## 51.0.1
 
 ### Patch Changes

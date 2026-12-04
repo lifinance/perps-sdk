@@ -78,6 +78,8 @@ Lighter does not evict API keys through `onExecuteResults`. A failed action alon
 
 Each provider instance shares one request hold across its Lighter API clients, polls, and token-management requests. An HTTP `429` or HTTP `405` response starts the hold and fails at once with `RateLimitExceeded`. The provider does not retry that request. The provider uses `Retry-After` when Lighter supplies it, up to a maximum of five minutes. Otherwise, the hold lasts 60 seconds. All Lighter requests from that provider fail before network dispatch until the hold expires. Separate provider instances do not share a hold.
 
+A `lighterWsProvider()` reads the account index for an account channel through the `lighterProvider()` or `lighterRhProvider()` registered for its provider key. That read uses the REST host and the request hold of the registered provider. A standalone `lighterWsProvider()` reads the account index from its `restUrl` option, or from mainnet without that option, and has its own hold.
+
 ## Activity asset identity
 
 Deposit, withdrawal, and transfer rows carry a registry `Asset`.
@@ -89,6 +91,28 @@ An unresolved identity raises a stale or mis-keyed registry error.
 Activity cursors with overflow rows use format version `2`. The provider rejects
 older overflow formats instead of treating a display symbol as asset identity.
 Restart pagination when the SDK reports this `ValidationError`.
+
+## Deposit status
+
+A deposit row from `getActivity` carries `txHash` from the venue `l1_tx_hash` and `status` from the venue `status`.
+An empty `l1_tx_hash` gives no `txHash`. A status that Lighter does not document gives no `status`.
+
+| Lighter status | `DepositStatus` |
+| --- | --- |
+| `pending` | `PENDING` |
+| `completed` | `CREDITED` |
+| `failed` | `FAILED` |
+| `claimable` | `FAILED` |
+
+Lighter does not define `claimable` for a deposit. The zkLighter contract returns a cancelled deposit to the L1 pending balance (`cancelOutstandingDepositsForDesertMode`), and the owner claims it with `withdrawPendingBalance`.
+Lighter `withdraw_history` also uses `claimable` for funds in that pending balance. The deposit does not credit the account, so the provider reports `FAILED`.
+
+`getDepositStatus` reads `/api/v1/deposit/history` with the account index, the L1 address, and the auth token.
+It reads the next page with `cursor` until a row matches or the history ends.
+A row matches when its `l1_tx_hash` equals `txHash` in any letter case. The read does not filter by `chainId`.
+The read gives `undefined` when no row matches, and when Lighter has no account for the address.
+For an account without an auth token, the read throws `SetupRequired`.
+Both deployments (`lighterProvider` and `lighterRhProvider`) share this read.
 
 ## WASM signer loading
 

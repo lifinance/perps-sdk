@@ -82,6 +82,7 @@ const account = (
     totalAssetValue,
     collateralSpotBalance: '0',
     accountTradingMode: 0,
+    pooledCollateral: false,
     assetCollateral: [],
     readOnlyTokenApproved: true,
     referralPresent: false,
@@ -182,6 +183,7 @@ describe('getAccountSummary', () => {
       {
         ...account('800', '1000', [pooled], 'lighter', {
           accountTradingMode: 1,
+          pooledCollateral: true,
           collateralSpotBalance: '3',
         }),
         collateralBalances: [],

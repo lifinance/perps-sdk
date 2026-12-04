@@ -10,7 +10,7 @@
     "type": "git",
     "url": "https://github.com/lifinance/perps-sdk.git"
   },
-  "packageManager": "pnpm@11.5.0",
+  "packageManager": "pnpm@12.26.0",
   "engines": {
     "node": ">=26.13.0"
   },

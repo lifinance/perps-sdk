@@ -15,7 +15,11 @@ export {
   createPerpsClient,
   DEFAULT_API_URL,
 } from './client/createPerpsClient.js'
-export { PerpsClient } from './client/PerpsClient.js'
+export { DEPOSIT_RUN_MAX_AGE_MS } from './client/depositRunRecord.js'
+export {
+  PerpsClient,
+  SETUP_STALE_ERROR_CODES,
+} from './client/PerpsClient.js'
 export { requireProvider } from './client/requireProvider.js'
 export {
   absDecimalString,
@@ -284,11 +288,13 @@ export type {
   CancelOrdersParams,
   CancelTwapOrderParams as ClientCancelTwapOrderParams,
   CreateReferralCodeActionParams,
+  ExecuteDepositOptions,
   ExecuteMetaActionParams,
   GetAccountResult,
   GetDepositFlowParams,
   GetDepositStatusParams,
   GetMarginHealthParams,
+  GetPendingDepositParams,
   GetPortfolioHistoryParams,
   GetSetupParams,
   GetWithdrawableBalancesParams,
@@ -300,9 +306,12 @@ export type {
   PlaceOrderParams as ClientPlaceOrderParams,
   PlaceTriggerOrderParams as ClientPlaceTriggerOrderParams,
   PlaceTwapOrderParams as ClientPlaceTwapOrderParams,
+  PlanDepositParams,
   ProviderSetup,
   SendAssetActionParams,
   SetupChecklistItem,
+  SetupStaleEvent,
+  SetupStaleListener,
   SubmitOnboardingParams,
   WithdrawParams,
 } from './types/api.js'
@@ -319,7 +328,24 @@ export type {
   DepositFlowLifiSwap,
   DepositFlowSetupRequired,
   DepositFlowVenueDepositPipeline,
+  DepositPlan,
+  DepositPlanReady,
+  DepositPlanSetupRequired,
+  DepositSource,
+  DepositStep,
+  DepositStepFundingSwap,
+  DepositStepLifiSwap,
+  DepositStepRawTransfer,
+  DepositStepRefuel,
+  DepositStepVenueDeposit,
+  VenueDepositGasUnits,
 } from './types/deposit.js'
+export type {
+  DepositRunPhase,
+  DepositRunState,
+  DepositStepState,
+  DepositStepStatus,
+} from './types/depositRun.js'
 export type {
   ActionSignerContribution,
   LiquidationEstimateParams,
