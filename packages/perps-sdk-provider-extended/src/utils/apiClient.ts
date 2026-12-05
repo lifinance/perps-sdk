@@ -8,6 +8,7 @@ import {
 import { PerpsErrorCode } from '@lifi/perps-types'
 import {
   EXTENDED_DEFAULT_PAGE_LIMIT,
+  EXTENDED_MAX_PAGE_REQUESTS,
   EXTENDED_USER_AGENT,
 } from '../constants.js'
 import { parseVenueJson } from './parseVenueJson.js'
@@ -172,11 +173,62 @@ export class ExtendedApiClient {
     )
     const data = Array.isArray(envelope.data) ? (envelope.data as T[]) : []
     const cursor = envelope.pagination?.cursor
-    const isLastPage =
-      cursor === undefined ||
-      cursor === null ||
-      (typeof limit === 'number' && data.length < limit)
-    return { data, cursor: isLastPage ? undefined : String(cursor) }
+    // Extended caps some routes below `limit`, so a short page is not the last one.
+    if (cursor === undefined || cursor === null || data.length === 0) {
+      return { data, cursor: undefined }
+    }
+    if (typeof cursor !== 'string' && typeof cursor !== 'number') {
+      throw new PerpsError(
+        PerpsErrorCode.SDKError,
+        `Extended returned an invalid cursor on ${path}.`
+      )
+    }
+    return { data, cursor: String(cursor) }
+  }
+
+  /**
+   * Page through a newest-first route until `limit` items are taken, `take`
+   * returns `'stop'`, the data ends, or {@link EXTENDED_MAX_PAGE_REQUESTS}
+   * requests ran. `cursor` is the id of the last row consumed, absent when
+   * the data ended, so a cursor walk takes each row once.
+   */
+  async walkPages<T extends { id: string | number }, U>(
+    path: string,
+    apiKey: string,
+    params: Record<string, string | number | undefined>,
+    limit: number,
+    take: (row: T) => U[] | 'stop'
+  ): Promise<{ items: U[]; cursor: string | undefined }> {
+    const items: U[] = []
+    let cursor = params.cursor
+    let lastId: string | undefined
+    for (let request = 0; request < EXTENDED_MAX_PAGE_REQUESTS; request++) {
+      const page = await this.getPage<T>(path, apiKey, {
+        ...params,
+        cursor,
+        limit,
+      })
+      for (const row of page.data) {
+        const taken = take(row)
+        if (taken === 'stop') {
+          return { items, cursor: undefined }
+        }
+        if (items.length > 0 && items.length + taken.length > limit) {
+          return { items, cursor: lastId }
+        }
+        items.push(...taken)
+        lastId = String(row.id)
+        if (items.length >= limit) {
+          return { items, cursor: lastId }
+        }
+      }
+      if (page.cursor === undefined) {
+        return { items, cursor: undefined }
+      }
+      cursor = page.cursor
+      lastId = page.cursor
+    }
+    return { items, cursor: lastId }
   }
 
   private async request(
