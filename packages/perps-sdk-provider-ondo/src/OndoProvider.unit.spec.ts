@@ -2033,19 +2033,16 @@ describe('OndoProvider — resolveActionRequest', () => {
     ).resolves.toEqual({})
   })
 
-  it.each([
-    ActionType.UPDATE_LEVERAGE,
-    ActionType.PLACE_ORDER,
-  ])('contributes no IMF to the leverage params of %s', async (action) => {
+  it('contributes no IMF to the leverage params of UPDATE_LEVERAGE', async () => {
     const { provider } = await loggedInProvider()
 
     await expect(
-      provider.resolveActionRequest!(action, ADDRESS, PerpsSigner.USER, {
-        market: { marketId: 'BTC', categoryId: 'ondo' },
-        leverage: 15,
-        side: OrderSide.BUY,
-        size: '1',
-      })
+      provider.resolveActionRequest!(
+        ActionType.UPDATE_LEVERAGE,
+        ADDRESS,
+        PerpsSigner.USER,
+        { market: { marketId: 'BTC', categoryId: 'ondo' }, leverage: 15 }
+      )
     ).resolves.toEqual({})
   })
 

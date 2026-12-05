@@ -429,7 +429,6 @@ describe('hyperliquidProvider', () => {
           market: { marketId: 'ETH', categoryId: 'hyperliquid' },
           side: OrderSide.BUY,
           size: '1',
-          leverage: 15,
         }
       )
       expect(place).toEqual({ signerAddress: agentAddress })
