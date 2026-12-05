@@ -834,8 +834,6 @@ export const extendedProvider = (
       return compareDecimalStrings(requested, reported.leverage) === 0
     },
 
-    triggerOrders: { modifyCanChangeType: false },
-
     estimateLiquidationPrice: estimateLiquidationPriceAtMarketRate,
 
     // Cross margin only: no position holds margin of its own.

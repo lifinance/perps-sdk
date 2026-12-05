@@ -273,14 +273,14 @@ trade, so `markPrice` stays absent.
 ## Market TP/SL slippage
 
 A Lighter market TP/SL order needs a slippage-adjusted limit price: the lowest fill for a sell, or the highest fill for a buy.
-The provider sets `triggerOrders.marketSlippage` from `LIGHTER_MARKET_SLIPPAGE_PERCENT`. Its `min`, `max`, `step`, and `default` are `'1'`, `'10'`, `'0.01'`, and `'1'`, in percent.
+`getProviders` gives the slippage range in `Provider.rules.orders.trigger.marketSlippagePct`. `LIGHTER_MARKET_SLIPPAGE_PERCENT` holds the same range. Its `min`, `max`, `step`, and `default` are `'1'`, `'10'`, `'0.01'`, and `'1'`, in percent.
 Keep the slippage percent from `min` to `max`.
 Calculate the price with `snapOrderPrice(sdk, market, calculateSlippagePrice(triggerPrice, slippagePercent, isBuy))` from `@lifi/perps-sdk`, where `isBuy` is `true` for a buy trigger order.
 `calculateSlippagePrice` multiplies `triggerPrice` by `1 + slippagePercent / 100` for a buy and divides it by that value for a sell.
 `snapOrderPrice` rounds the result half-up to the market `priceDecimals`, and throws a `ValidationError` for a market without `priceDecimals`.
 Send the result as the `limitPrice` of a `MARKET` trigger leg.
 
-A Lighter modify cannot change the order type, so `triggerOrders.modifyCanChangeType` is `false`.
+A Lighter modify cannot change the order type, so `Provider.rules.orders.trigger.modifyChangesType` is `false`.
 
 The [`07-position-lifecycle.ts`](https://github.com/lifinance/perps-sdk/tree/main/examples/lighter/07-position-lifecycle.ts) example sends a `limitPrice` on each market TP/SL leg.
 
