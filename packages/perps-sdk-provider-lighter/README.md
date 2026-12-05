@@ -209,7 +209,7 @@ WebSocket order updates contain `{ orders, terminated }`, including terminal ord
 For example, a 15x request stores IMF `'667'`. The account percent is `'6.67'`, and the position display leverage is `'15'`.
 
 `getMarketSettings` returns three distinct values:
-- `leverage`: the existing two-decimal, request-compatible value for orders.
+- `leverage`: the existing two-decimal, request-compatible value for `UPDATE_LEVERAGE`.
 - `displayLeverage`: the one-decimal value calculated directly from the IMF.
 - `initialMarginFractionBps`: the exact integer IMF.
 
@@ -234,7 +234,7 @@ For IMF `'700'`, display leverage is `'14.3'`. A position with size `'1'` and en
 | 107 | 7 | 100 |
 | 114 | 14 | 200 |
 
-The [`07-position-lifecycle.ts`](https://github.com/lifinance/perps-sdk/tree/main/examples/lighter/07-position-lifecycle.ts) example opens an isolated position with a leverage setting.
+The [`07-position-lifecycle.ts`](https://github.com/lifinance/perps-sdk/tree/main/examples/lighter/07-position-lifecycle.ts) example sets an isolated leverage setting with `UPDATE_LEVERAGE` and then opens a position.
 
 ## Fill and trade prices
 

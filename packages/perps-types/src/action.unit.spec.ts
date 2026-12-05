@@ -28,71 +28,46 @@ import { CHECK_ACCOUNT_BEFORE_RETRY_TEXT } from './action.js'
 import {
   ActionType,
   MarginMode,
-  OrderSide,
   OrderType,
   PerpsErrorCode,
   UserActionStatus,
 } from './enums.js'
 
-// Locks in that `marginMode` is optional on `PlaceOrderParams` /
-// `UpdateLeverageParams` and accepts both `MarginMode.CROSS` and
-// `MarginMode.ISOLATED`. Pure type-level assertions; vitest still picks the
-// file up via the `.unit.spec.ts` glob.
-describe('PlaceOrderParams', () => {
-  it('accepts a fixture without marginMode (optional field)', () => {
-    const params: PlaceOrderParams = {
-      market: { marketId: 'BTC', categoryId: 'lighter' },
-      side: OrderSide.BUY,
-      type: OrderType.LIMIT,
-      size: '0.1',
-      price: '60000',
-    }
+type Expect<T extends true> = T
+type Equals<X, Y> =
+  (<T>() => T extends X ? 1 : 2) extends <T>() => T extends Y ? 1 : 2
+    ? true
+    : false
 
-    expect(params.marginMode).toBeUndefined()
-  })
+// An order carries no venue settings: only `UpdateLeverageParams` changes
+// leverage, margin mode, or the initial margin fraction.
+type _PlaceOrderKeys = Expect<
+  Equals<
+    keyof PlaceOrderParams,
+    | 'market'
+    | 'side'
+    | 'type'
+    | 'size'
+    | 'price'
+    | 'reduceOnly'
+    | 'timeInForce'
+    | 'expiresAt'
+    | 'takeProfit'
+    | 'stopLoss'
+  >
+>
+type _UpdateLeverageKeys = Expect<
+  Equals<
+    keyof UpdateLeverageParams,
+    'market' | 'leverage' | 'initialMarginFractionBps' | 'marginMode'
+  >
+>
 
-  it('accepts marginMode: ISOLATED', () => {
-    const params: PlaceOrderParams = {
-      market: { marketId: 'BTC', categoryId: 'lighter' },
-      side: OrderSide.BUY,
-      size: '0.1',
-      marginMode: MarginMode.ISOLATED,
-    }
+export type _TypeAssertions = [_PlaceOrderKeys, _UpdateLeverageKeys]
 
-    expect(params.marginMode).toBe(MarginMode.ISOLATED)
-  })
-
-  it('accepts marginMode: CROSS', () => {
-    const params: PlaceOrderParams = {
-      market: { marketId: 'BTC', categoryId: 'hyperliquid' },
-      side: OrderSide.SELL,
-      size: '0.1',
-      marginMode: MarginMode.CROSS,
-    }
-
-    expect(params.marginMode).toBe(MarginMode.CROSS)
-  })
-
-  it('accepts the native IMF source with or without a leverage multiple', () => {
-    const preserving: PlaceOrderParams = {
-      market: { marketId: 'BTC', categoryId: 'lighter' },
-      side: OrderSide.BUY,
-      size: '0.1',
-      leverage: 14.29,
-      initialMarginFractionBps: '700',
-    }
-    const nativeOnly: PlaceOrderParams = {
-      market: { marketId: 'BTC', categoryId: 'lighter' },
-      side: OrderSide.BUY,
-      size: '0.1',
-      initialMarginFractionBps: '700',
-    }
-
-    expect(preserving.initialMarginFractionBps).toBe('700')
-    expect(nativeOnly.leverage).toBeUndefined()
-  })
-})
-
+// Locks in that `marginMode` is optional on `UpdateLeverageParams` and
+// accepts both `MarginMode.CROSS` and `MarginMode.ISOLATED`. Pure type-level
+// assertions; vitest still picks the file up via the `.unit.spec.ts` glob.
 describe('UpdateLeverageParams', () => {
   it('accepts a fixture without marginMode (optional field)', () => {
     const params: UpdateLeverageParams = {

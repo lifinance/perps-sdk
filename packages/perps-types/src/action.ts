@@ -396,21 +396,6 @@ export interface PlaceOrderParams {
    * price. Ondo ignores it and sends no price to the venue.
    */
   price?: DecimalString
-  leverage?: number
-  /**
-   * Integer initial margin fraction in basis points (`'700'` is 7.00%), the
-   * exact native source of `leverage` on a venue that stores one. Pass the
-   * reported `MarketSettings.initialMarginFractionBps` to keep that setting
-   * on an order at the current leverage. Omit it for a new leverage choice.
-   */
-  initialMarginFractionBps?: DecimalString
-  /**
-   * Margin mode of the prepended leverage update. No venue order carries one.
-   * Hyperliquid requires `leverage` and sends an omitted mode as isolated.
-   * Lighter applies it only with `leverage` or `initialMarginFractionBps`,
-   * and sends an omitted mode as cross. Ondo rejects isolated.
-   */
-  marginMode?: MarginMode
   reduceOnly?: boolean
   timeInForce?: TimeInForce
   expiresAt?: string

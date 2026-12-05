@@ -711,7 +711,7 @@ Each provider implements this required method without I/O or a default compariso
 Invalid or non-positive comparison inputs throw `ValidationError`.
 Lighter compares the encoded integer IMF with `initialMarginFractionBps`, without a decimal-place limit on the request. It rejects invalid requested leverage, a zero requested IMF, and a missing or invalid reported IMF. Order and display leverage do not affect the comparison.
 
-`MarketSettings.leverage` remains the request-compatible value for orders.
+`MarketSettings.leverage` remains the request-compatible value for `UPDATE_LEVERAGE`.
 Use `displayLeverage ?? leverage` for presentation; Lighter calculates `displayLeverage` directly from its native source at one decimal place.
 The comparison method does not change either value or confirm the margin mode.
 Call the bound provider directly and handle its errors at the operation boundary.
