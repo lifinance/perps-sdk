@@ -1389,8 +1389,6 @@ export const ondoProvider = (
       return isDecimalStringEqual(requested, reported.leverage)
     },
 
-    triggerOrders: { modifyCanChangeType: false },
-
     estimateLiquidationPrice: estimateLiquidationPriceAtMarketRate,
 
     positionRemovableMargin,

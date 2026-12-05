@@ -370,8 +370,7 @@ export interface ModifyOrderInput {
   id: string
   /**
    * Execution kind of a modified trigger order. Some providers cannot change
-   * the type of an order: see `triggerOrders.modifyCanChangeType` on the
-   * provider plugin.
+   * the type of an order: see `Provider.rules.orders.trigger.modifyChangesType`.
    */
   type?: OrderType.MARKET | OrderType.LIMIT
   price?: DecimalString

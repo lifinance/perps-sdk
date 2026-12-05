@@ -517,8 +517,6 @@ export function hyperliquidProvider(
       return isDecimalStringEqual(requested, reported.leverage)
     },
 
-    triggerOrders: { modifyCanChangeType: true },
-
     estimateLiquidationPrice: (
       market: PerpsMarket,
       params: LiquidationEstimateParams
