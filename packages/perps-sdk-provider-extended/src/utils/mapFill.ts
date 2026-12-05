@@ -11,6 +11,7 @@ import {
   OrderSide,
 } from '@lifi/perps-types'
 import type { ExtendedTrade } from '../types/wire.js'
+import { mapSide } from './mapSide.js'
 
 /**
  * Map an Extended trade to a {@link Fill}. Extended charges the fee in the
@@ -21,13 +22,13 @@ import type { ExtendedTrade } from '../types/wire.js'
  */
 export const mapFill = (trade: ExtendedTrade, market: MarketDisplay): Fill => {
   const asset = market.quoteAsset.displaySymbol
-  const isBuy = trade.side === 'BUY'
+  const side = mapSide(trade.side)
   return buildFill(
     {
       id: String(trade.id),
       orderId: String(trade.orderId),
       market,
-      side: isBuy ? OrderSide.BUY : OrderSide.SELL,
+      side,
       size: trade.qty,
       price: trade.price,
       liquidity: trade.isTaker ? LiquidityRole.TAKER : LiquidityRole.MAKER,
@@ -36,7 +37,10 @@ export const mapFill = (trade: ExtendedTrade, market: MarketDisplay): Fill => {
       isDecimalStringGreaterThan(trade.builderFee, '0')
         ? { builderFee: { amount: trade.builderFee, asset } }
         : {}),
-      classification: isBuy ? FillClassification.BUY : FillClassification.SELL,
+      classification:
+        side === OrderSide.BUY
+          ? FillClassification.BUY
+          : FillClassification.SELL,
       createdAt: timestampToIsoString(trade.createdTime),
     },
     undefined
