@@ -17,6 +17,7 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { signingKey } from '../test/fixtures/starkFixtures.js'
 import {
+  bigId,
   MARKETS_RESPONSE,
   OPEN_ORDERS,
   OPEN_POSITION,
@@ -334,6 +335,56 @@ describe('extendedProvider', () => {
 
       expect(calls.map((call) => call.path)).toEqual(['/api/v1/user/orders'])
       expect(orders).toHaveLength(3)
+    })
+  })
+
+  describe('filledQty', () => {
+    const row = (id: string, status: string) => {
+      const { filledQty: _filledQty, ...rest } = {
+        ...OPEN_ORDERS[1],
+        id: bigId(id),
+        type: 'LIMIT',
+        status,
+      }
+      return rest
+    }
+
+    it('reads an absent filledQty as zero only on an unfilled status', async () => {
+      stubFetch({
+        '/api/v1/user/orders': {
+          body: venueBody([
+            row('2123010000000000021', 'NEW'),
+            row('2123010000000000022', 'UNTRIGGERED'),
+          ]),
+        },
+        '/api/v1/user/orders/history': {
+          body: venueBody([
+            row('2123010000000000023', 'FILLED'),
+            row('2123010000000000024', 'CANCELLED'),
+          ]),
+        },
+      })
+      const { provider } = await setup()
+
+      const { orders } = await provider.getOrders({ address: ADDRESS })
+
+      expect(orders.map((order) => [order.orderId, order.filledSize])).toEqual([
+        ['2123010000000000021', '0'],
+        ['2123010000000000022', '0'],
+      ])
+    })
+
+    it('getOrder fails a filled row without filledQty', async () => {
+      stubFetch({
+        '/api/v1/user/orders/2123010000000000023': {
+          body: venueBody(row('2123010000000000023', 'FILLED')),
+        },
+      })
+      const { provider } = await setup()
+
+      await expect(
+        provider.getOrder({ address: ADDRESS, id: '2123010000000000023' })
+      ).rejects.toMatchObject({ message: expect.stringContaining('filledQty') })
     })
   })
 
