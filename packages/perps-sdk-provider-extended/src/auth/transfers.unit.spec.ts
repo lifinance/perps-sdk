@@ -746,6 +746,34 @@ describe('Extended deposit', () => {
     expect(sent).toHaveLength(1)
   })
 
+  it('returns every confirmed leg when the progress callback throws on it', async () => {
+    const { fetchImpl } = venue(bridgeRoutes)
+    const { client, sent } = wallet()
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const onProgress = vi.fn((progress: { status: string }) => {
+      if (progress.status === 'confirmed') {
+        throw new Error('consumer bug')
+      }
+    })
+
+    const result = await extendedSignActions(
+      await deps(fetchImpl),
+      SigningMethod.EVM_TX,
+      legs(),
+      ADDRESS,
+      { userWallet: client, onProgress }
+    )
+
+    expect(sent).toHaveLength(2)
+    expect(result.executed).toEqual([])
+    expect(
+      result.signed.map((leg) =>
+        'txParams' in leg ? leg.txParams.functionName : undefined
+      )
+    ).toEqual(['approve', 'depositWithId'])
+    expect(warn).toHaveBeenCalledTimes(2)
+  })
+
   it('refuses an approval to another spender before the wallet signs', async () => {
     const { fetchImpl } = venue(bridgeRoutes)
     const { client, sent } = wallet()
