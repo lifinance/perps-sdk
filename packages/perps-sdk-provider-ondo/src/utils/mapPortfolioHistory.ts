@@ -36,7 +36,8 @@ const POINT_ROW = 'portfolio point'
 
 const mapPoint = (
   point: OndoPortfolioGraphPoint,
-  baseline: string | undefined
+  baseline: string | undefined,
+  pnlBaseline: string | undefined
 ): PortfolioHistoryPoint | undefined => {
   const timestamp = Date.parse(point.time)
   if (Number.isNaN(timestamp)) {
@@ -50,10 +51,14 @@ const mapPoint = (
     baseline === undefined || netFlow === undefined
       ? undefined
       : safeSubtractDecimalString(netFlow, baseline)
+  const pnl =
+    pnlBaseline === undefined || !isDecimalString(point.totalPnL)
+      ? undefined
+      : safeSubtractDecimalString(point.totalPnL, pnlBaseline)
   return {
     timestamp,
     accountValue: point.marginBalance,
-    pnl: point.totalPnL,
+    pnl: pnl ?? point.totalPnL,
     ...(netTransfers === undefined ? {} : { netTransfers }),
   }
 }
@@ -68,8 +73,9 @@ const getCumulativeNetFlow = (
 
 /**
  * Join the `/v1/portfolio/summary/graph` series with the `/v1/portfolio/summary`
- * totals for `range`. Ondo reports no 24-hour volume, so `volume` is absent
- * for `'24h'`. `totalPnl` comes from the last graph point: the summary route
+ * totals for `range`. Ondo's `totalPnL` is all-time, so each `pnl` is its
+ * change from the first point with a valid time and `totalPnL`. Ondo reports
+ * no 24-hour volume, so `volume` is absent for `'24h'`. `totalPnl` comes from the last graph point: the summary route
  * takes no range parameter, so its `totalPnL` is an all-time total. A point
  * with an invalid time is skipped. With `bounds`, the graph can come from a
  * wider preset than `range`: the latest point at or before `start` is the
@@ -83,7 +89,13 @@ export const mapPortfolioHistory = (
 ): PortfolioHistoryResponse => {
   const first = graph.find((point) => !Number.isNaN(Date.parse(point.time)))
   const baseline = first === undefined ? undefined : getCumulativeNetFlow(first)
-  const points = graph.flatMap((point) => mapPoint(point, baseline) ?? [])
+  const pnlBaseline = graph.find(
+    (point) =>
+      !Number.isNaN(Date.parse(point.time)) && isDecimalString(point.totalPnL)
+  )?.totalPnL
+  const points = graph.flatMap(
+    (point) => mapPoint(point, baseline, pnlBaseline) ?? []
+  )
   if (bounds === undefined) {
     return {
       range,
