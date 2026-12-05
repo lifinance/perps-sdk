@@ -2299,13 +2299,13 @@ describe('OndoProvider — getPortfolioHistory', () => {
     {
       timestamp: Date.parse('2025-03-04T00:00:00Z'),
       accountValue: '4800.00',
-      pnl: '180.00',
+      pnl: '0',
       netTransfers: '0',
     },
     {
       timestamp: Date.parse('2025-03-05T00:00:00Z'),
       accountValue: '4950.00',
-      pnl: '232.00',
+      pnl: '52',
       netTransfers: '0',
     },
   ]
@@ -2326,7 +2326,7 @@ describe('OndoProvider — getPortfolioHistory', () => {
       range,
       points: EXPECTED_POINTS,
       volume,
-      totalPnl: '232.00',
+      totalPnl: '52',
     })
 
     const graphCall = recorded.find((r) =>

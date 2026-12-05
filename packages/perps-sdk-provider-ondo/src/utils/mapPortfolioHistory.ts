@@ -2,9 +2,11 @@ import {
   buildPortfolioHistoryWindow,
   isDecimalString,
   safeSubtractDecimalString,
+  subtractDecimalString,
   warnSkippedVenueRow,
 } from '@lifi/perps-sdk'
 import type {
+  DecimalString,
   PortfolioHistoryBounds,
   PortfolioHistoryPoint,
   PortfolioHistoryRange,
@@ -34,10 +36,16 @@ const summaryVolume = (
 
 const POINT_ROW = 'portfolio point'
 
-const mapPoint = (
-  point: OndoPortfolioGraphPoint,
-  baseline: string | undefined
-): PortfolioHistoryPoint | undefined => {
+interface TimedPoint {
+  timestamp: number
+  point: OndoPortfolioGraphPoint & { totalPnL: DecimalString }
+}
+
+/** A point with a valid time and `totalPnL`, or `undefined` with a warning. A
+ * point without a decimal `totalPnL` cannot give a rebased `pnl`. */
+const toTimedPoint = (
+  point: OndoPortfolioGraphPoint
+): TimedPoint | undefined => {
   const timestamp = Date.parse(point.time)
   if (Number.isNaN(timestamp)) {
     warnSkippedVenueRow(ONDO_PROVIDER_KEY, POINT_ROW, 'time', point.time, {
@@ -45,6 +53,24 @@ const mapPoint = (
     })
     return undefined
   }
+  if (!isDecimalString(point.totalPnL)) {
+    warnSkippedVenueRow(
+      ONDO_PROVIDER_KEY,
+      POINT_ROW,
+      'totalPnL',
+      point.totalPnL,
+      { expected: 'decimal' }
+    )
+    return undefined
+  }
+  return { timestamp, point: { ...point, totalPnL: point.totalPnL } }
+}
+
+const mapPoint = (
+  { timestamp, point }: TimedPoint,
+  baseline: string | undefined,
+  pnlBaseline: DecimalString
+): PortfolioHistoryPoint => {
   const netFlow = getCumulativeNetFlow(point)
   const netTransfers =
     baseline === undefined || netFlow === undefined
@@ -53,7 +79,8 @@ const mapPoint = (
   return {
     timestamp,
     accountValue: point.marginBalance,
-    pnl: point.totalPnL,
+    // Both inputs passed `isDecimalString`, so the subtraction cannot throw.
+    pnl: subtractDecimalString(point.totalPnL, pnlBaseline),
     ...(netTransfers === undefined ? {} : { netTransfers }),
   }
 }
@@ -68,12 +95,19 @@ const getCumulativeNetFlow = (
 
 /**
  * Join the `/v1/portfolio/summary/graph` series with the `/v1/portfolio/summary`
- * totals for `range`. Ondo reports no 24-hour volume, so `volume` is absent
- * for `'24h'`. `totalPnl` comes from the last graph point: the summary route
- * takes no range parameter, so its `totalPnL` is an all-time total. A point
- * with an invalid time is skipped. With `bounds`, the graph can come from a
- * wider preset than `range`: the latest point at or before `start` is the
- * opening, and only the points after `start` through `end` remain.
+ * totals for `range`.
+ *
+ * - Points are returned oldest first. A point with an invalid time or
+ *   `totalPnL` is skipped with a warning.
+ * - Ondo's graph `totalPnL` is all-time, so each `pnl` is its change from the
+ *   earliest retained point. `netTransfers` uses the same point as its
+ *   baseline.
+ * - `totalPnl` is the `pnl` of the last returned point. The summary route
+ *   takes no range parameter, so its own `totalPnL` is all-time and unused.
+ * - Ondo reports no 24-hour volume, so `volume` is absent for `'24h'`.
+ * - With `bounds`, the graph can come from a wider preset than `range`: the
+ *   latest point at or before `start` is the opening, and only the points
+ *   after `start` through `end` remain.
  */
 export const mapPortfolioHistory = (
   range: PortfolioHistoryRange,
@@ -81,9 +115,16 @@ export const mapPortfolioHistory = (
   summary: OndoPortfolioSummary,
   bounds?: PortfolioHistoryBounds
 ): PortfolioHistoryResponse => {
-  const first = graph.find((point) => !Number.isNaN(Date.parse(point.time)))
-  const baseline = first === undefined ? undefined : getCumulativeNetFlow(first)
-  const points = graph.flatMap((point) => mapPoint(point, baseline) ?? [])
+  const timed = graph
+    .flatMap((point) => toTimedPoint(point) ?? [])
+    .sort((a, b) => a.timestamp - b.timestamp)
+  const first = timed[0]
+  const baseline =
+    first === undefined ? undefined : getCumulativeNetFlow(first.point)
+  const points =
+    first === undefined
+      ? []
+      : timed.map((entry) => mapPoint(entry, baseline, first.point.totalPnL))
   if (bounds === undefined) {
     return {
       range,
