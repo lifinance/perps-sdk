@@ -1,5 +1,19 @@
 # @lifi/perps-sdk-provider-hyperliquid
 
+## 42.0.0
+
+### Major Changes
+
+- [#839](https://github.com/lifinance/perps-sdk/pull/839) [`d247770`](https://github.com/lifinance/perps-sdk/commit/d2477708725dafe3554f178feb5cec77744b97d9) Thanks [@aaronmboyd](https://github.com/aaronmboyd)! - `PerpsProviderPlugin` has no `triggerOrders` member. The Hyperliquid, Lighter, Lighter RH, Ondo, and Extended providers do not declare it. Read the TP/SL rules of a provider from `Provider.rules.orders.trigger`, which `getProviders` gives. `LIGHTER_MARKET_SLIPPAGE_PERCENT` stays exported.
+
+### Patch Changes
+
+- [#842](https://github.com/lifinance/perps-sdk/pull/842) [`056f465`](https://github.com/lifinance/perps-sdk/commit/056f46502c99461229c54fa7d1a944a55a6d82db) Thanks [@aaronmboyd](https://github.com/aaronmboyd)! - The Hyperliquid `accountSummary` stream adds the spot balances to `portfolioValue` in every account mode. A Manual-mode account now streams the same `portfolioValue` as the REST `getAccountSummary`. The streamed `availableMargin` of a Manual-mode account does not include the spot balances. The stream now opens a spot state subscription in every account mode, and the first `accountSummary` waits for the spot state. A provider without an SDK client still streams the perps equity only.
+
+- Updated dependencies [[`d247770`](https://github.com/lifinance/perps-sdk/commit/d2477708725dafe3554f178feb5cec77744b97d9), [`056f465`](https://github.com/lifinance/perps-sdk/commit/056f46502c99461229c54fa7d1a944a55a6d82db), [`409c8aa`](https://github.com/lifinance/perps-sdk/commit/409c8aa7d28a33be8db66aa3ed5809217c319a40)]:
+  - @lifi/perps-sdk@39.0.0
+  - @lifi/perps-types@33.0.0
+
 ## 41.0.0
 
 ### Minor Changes

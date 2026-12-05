@@ -1,5 +1,19 @@
 # @lifi/perps-sdk-provider-ondo
 
+## 42.0.0
+
+### Major Changes
+
+- [#839](https://github.com/lifinance/perps-sdk/pull/839) [`d247770`](https://github.com/lifinance/perps-sdk/commit/d2477708725dafe3554f178feb5cec77744b97d9) Thanks [@aaronmboyd](https://github.com/aaronmboyd)! - `PerpsProviderPlugin` has no `triggerOrders` member. The Hyperliquid, Lighter, Lighter RH, Ondo, and Extended providers do not declare it. Read the TP/SL rules of a provider from `Provider.rules.orders.trigger`, which `getProviders` gives. `LIGHTER_MARKET_SLIPPAGE_PERCENT` stays exported.
+
+### Patch Changes
+
+- [#841](https://github.com/lifinance/perps-sdk/pull/841) [`77921e1`](https://github.com/lifinance/perps-sdk/commit/77921e1570246e565566b4d8193166eb7e3ea11e) Thanks [@aaronmboyd](https://github.com/aaronmboyd)! - Map the Ondo portfolio history `pnl` as the change from the earliest point, so that an unbounded read starts at 0. Points are sorted by time, and a point with an invalid `totalPnL` is skipped.
+
+- Updated dependencies [[`d247770`](https://github.com/lifinance/perps-sdk/commit/d2477708725dafe3554f178feb5cec77744b97d9), [`056f465`](https://github.com/lifinance/perps-sdk/commit/056f46502c99461229c54fa7d1a944a55a6d82db), [`409c8aa`](https://github.com/lifinance/perps-sdk/commit/409c8aa7d28a33be8db66aa3ed5809217c319a40)]:
+  - @lifi/perps-sdk@39.0.0
+  - @lifi/perps-types@33.0.0
+
 ## 41.0.0
 
 ### Minor Changes

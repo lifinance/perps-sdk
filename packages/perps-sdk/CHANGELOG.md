@@ -1,5 +1,24 @@
 # @lifi/perps-sdk
 
+## 39.0.0
+
+### Major Changes
+
+- [#839](https://github.com/lifinance/perps-sdk/pull/839) [`d247770`](https://github.com/lifinance/perps-sdk/commit/d2477708725dafe3554f178feb5cec77744b97d9) Thanks [@aaronmboyd](https://github.com/aaronmboyd)! - `PerpsProviderPlugin` has no `triggerOrders` member. The Hyperliquid, Lighter, Lighter RH, Ondo, and Extended providers do not declare it. Read the TP/SL rules of a provider from `Provider.rules.orders.trigger`, which `getProviders` gives. `LIGHTER_MARKET_SLIPPAGE_PERCENT` stays exported.
+
+- [#840](https://github.com/lifinance/perps-sdk/pull/840) [`409c8aa`](https://github.com/lifinance/perps-sdk/commit/409c8aa7d28a33be8db66aa3ed5809217c319a40) Thanks [@aaronmboyd](https://github.com/aaronmboyd)! - `PlaceOrderParams` has no `leverage`, `marginMode`, or `initialMarginFractionBps`. An order does not change the leverage settings of a market. `UpdateLeverageParams` keeps the three fields, and `UPDATE_LEVERAGE` works as before.
+
+  - `@lifi/perps-types`: the `PLACE_ORDER` params have no leverage settings.
+  - `@lifi/perps-sdk`: the `placeOrder` params have no `leverage` or `marginMode`.
+  - Lighter and Lighter RH add `initialMarginFractionBps` only to an `UPDATE_LEVERAGE` request.
+
+  Action: send `UPDATE_LEVERAGE` through `execute` before `placeOrder` when the order needs a different leverage or margin mode.
+
+### Patch Changes
+
+- Updated dependencies [[`d247770`](https://github.com/lifinance/perps-sdk/commit/d2477708725dafe3554f178feb5cec77744b97d9), [`056f465`](https://github.com/lifinance/perps-sdk/commit/056f46502c99461229c54fa7d1a944a55a6d82db), [`409c8aa`](https://github.com/lifinance/perps-sdk/commit/409c8aa7d28a33be8db66aa3ed5809217c319a40)]:
+  - @lifi/perps-types@33.0.0
+
 ## 38.0.0
 
 ### Major Changes
