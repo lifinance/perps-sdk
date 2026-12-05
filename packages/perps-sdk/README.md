@@ -377,6 +377,9 @@ the token, the base-unit amount, and the recipient. A `venueDeposit` step holds
 the params of the venue `DEPOSIT` action. The planner takes the route in
 `params.route` for the `lifiSwap` or `fundingSwap` step when the caller passes
 one that moves the source to the destination, else the recommended LI.FI route.
+Each LI.FI route request denies the bridges in `DEPOSIT_DENIED_BRIDGES`
+(`polymerStandard`). The planner rejects a caller route that uses one of these
+bridges with `ValidationError`.
 
 The flow decides the steps:
 

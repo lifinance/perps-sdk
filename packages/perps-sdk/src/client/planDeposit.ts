@@ -43,6 +43,7 @@ import type {
   VenueDepositGasUnits,
 } from '../types/deposit.js'
 import type { PerpsProvider, PerpsSDKClient } from '../types/provider.js'
+import { DEPOSIT_DENIED_BRIDGES } from '../utils/depositBridges.js'
 import { calculateRefuelAmount } from '../wire/refuel.js'
 
 /** Lowest priority fee the gas requirement prices in, in wei (2 gwei). */
@@ -229,6 +230,7 @@ const buildRouteRequest = (
   toChainId: target.chainId,
   toTokenAddress: target.address,
   toAddress,
+  options: { bridges: { deny: [...DEPOSIT_DENIED_BRIDGES] } },
 })
 
 /**
@@ -236,7 +238,8 @@ const buildRouteRequest = (
  * the recommended route.
  *
  * @throws {PerpsError} `ValidationError` when the caller's route moves another
- *   asset or amount, or names another sender or recipient.
+ *   asset or amount, names another sender or recipient, or uses a bridge in
+ *   {@link DEPOSIT_DENIED_BRIDGES}.
  */
 async function resolveDepositRoute(
   context: DepositPlanContext,
@@ -263,6 +266,15 @@ async function resolveDepositRoute(
     throw new PerpsError(
       PerpsErrorCode.ValidationError,
       `Route '${route.id}' does not move the deposit source to its destination.`
+    )
+  }
+  const denied = route.steps
+    .flatMap((step) => [step, ...step.includedSteps])
+    .find((step) => DEPOSIT_DENIED_BRIDGES.includes(step.tool))
+  if (denied !== undefined) {
+    throw new PerpsError(
+      PerpsErrorCode.ValidationError,
+      `Route '${route.id}' uses the denied bridge '${denied.tool}'.`
     )
   }
   return route
