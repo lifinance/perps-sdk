@@ -2,6 +2,7 @@ import {
   ACTIVE_ORDER_STATUSES,
   type ActionSignerContribution,
   buildFill,
+  calculatePositionRoe,
   calculateTransferable,
   createWarnOnce,
   type DepositFlow,
@@ -11,8 +12,8 @@ import {
   getMarketRegistry,
   getProviders,
   isAbortRejection,
-  isDecimalStringEqual,
   isDecimalStringGreaterThan,
+  isLeverageEqualToSetting,
   localStorageAdapter,
   PerpsError,
   PerpsExecutionError,
@@ -36,6 +37,7 @@ import {
   type ProviderGetWithdrawFlowParams,
   type ProviderWithdrawableBalance,
   paginateActivity,
+  remarkPositionRoe,
   resolveQuote,
   resolveRetryPolicy,
   type SDKRequestOptions,
@@ -158,7 +160,6 @@ import {
 } from './utils/index.js'
 import { resolveDepositStatus } from './utils/mapActivity.js'
 import { mapPortfolioHistory } from './utils/mapPortfolioHistory.js'
-import { calculateRoe, remarkPosition } from './utils/mapPosition.js'
 import {
   decodeOrderCursor,
   encodeOrderCursor,
@@ -1372,22 +1373,11 @@ export const ondoProvider = (
 
     snapOrderSize,
 
-    calculateRoe,
+    calculateRoe: calculatePositionRoe,
 
-    remarkPosition,
+    remarkPosition: remarkPositionRoe,
 
-    isLeverageEqual: (requested, reported) => {
-      if (
-        !isDecimalStringGreaterThan(requested, '0') ||
-        !isDecimalStringGreaterThan(reported.leverage, '0')
-      ) {
-        throw new PerpsError(
-          PerpsErrorCode.ValidationError,
-          'Leverage must be above zero'
-        )
-      }
-      return isDecimalStringEqual(requested, reported.leverage)
-    },
+    isLeverageEqual: isLeverageEqualToSetting,
 
     estimateLiquidationPrice: estimateLiquidationPriceAtMarketRate,
 

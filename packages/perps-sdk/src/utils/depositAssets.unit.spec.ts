@@ -19,6 +19,14 @@ describe('declared deposit assets', () => {
     expect(asset.decimals).toBeGreaterThan(0)
   })
 
+  it('declares Arbitrum One native USDC', () => {
+    expect(depositAssets.ARBITRUM_USDC).toEqual({
+      chainId: 42161,
+      address: '0xaf88d065e77c8cC2239327C5EDb3A432268e5831',
+      decimals: 6,
+    })
+  })
+
   it('declares Ethereum mainnet USDC', () => {
     expect(depositAssets.ETHEREUM_USDC).toEqual({
       chainId: 1,
@@ -55,6 +63,11 @@ describe('declared deposit assets', () => {
   })
 
   it('declares a native-gas asset for each venue-deposit pipeline chain', () => {
+    expect(depositAssets.ARBITRUM_NATIVE_GAS).toEqual({
+      chainId: ChainId.ARB,
+      address: zeroAddress,
+      decimals: 18,
+    })
     expect(depositAssets.ETHEREUM_NATIVE_GAS).toEqual({
       chainId: ChainId.ETH,
       address: zeroAddress,

@@ -2,13 +2,13 @@ import {
   ACTIVE_ORDER_STATUSES,
   type ActionSignerContribution,
   calculateTransferable,
-  compareDecimalStrings,
   createWarnOnce,
   type DepositFlow,
   estimateLiquidationPriceAtMarketRate,
   getMarketRegistry,
   getProviders,
   isDecimalStringGreaterThan,
+  isLeverageEqualToSetting,
   localStorageAdapter,
   PerpsError,
   type PerpsProviderPlugin,
@@ -26,6 +26,7 @@ import {
   type ProviderGetWithdrawableBalancesParams,
   type ProviderGetWithdrawFlowParams,
   type ProviderWithdrawableBalance,
+  requireProviderCollateralAsset,
   resolveQuote,
   resolveRetryPolicy,
   type SDKRequestOptions,
@@ -95,7 +96,6 @@ import {
   ExtendedApiClient,
   ExtendedApiError,
 } from './utils/apiClient.js'
-import { requireExtendedCollateralAsset } from './utils/collateralAsset.js'
 import { mapAssetOperation, mapFundingPayment } from './utils/mapActivity.js'
 import { mapFill } from './utils/mapFill.js'
 import { mapOrder } from './utils/mapOrder.js'
@@ -346,7 +346,11 @@ export const extendedProvider = (
             }),
             marketRegistry().sync(),
           ])
-          const collateral = requireExtendedCollateralAsset(providers)
+          const collateral = requireProviderCollateralAsset(
+            providers,
+            EXTENDED_PROVIDER_KEY,
+            'Extended'
+          )
           const positions = mapPositions(rawPositions)
           const config: ExtendedAccountConfig = {
             provider: EXTENDED_PROVIDER_KEY,
@@ -459,7 +463,11 @@ export const extendedProvider = (
           }
           return [
             {
-              assetId: requireExtendedCollateralAsset(providers).id,
+              assetId: requireProviderCollateralAsset(
+                providers,
+                EXTENDED_PROVIDER_KEY,
+                'Extended'
+              ).id,
               categoryId: EXTENDED_PROVIDER_KEY,
               available,
               max: available,
@@ -775,7 +783,11 @@ export const extendedProvider = (
               { cursor: params.cursor, limit: params.limit }
             ),
           ])
-          const collateral = requireExtendedCollateralAsset(providers)
+          const collateral = requireProviderCollateralAsset(
+            providers,
+            EXTENDED_PROVIDER_KEY,
+            'Extended'
+          )
           const items = page.data.flatMap((operation): ActivityItem[] => {
             const activity = mapAssetOperation(operation, collateral)
             if (activity === null || !wanted(activity.type)) {
@@ -821,18 +833,7 @@ export const extendedProvider = (
 
     remarkPosition,
 
-    isLeverageEqual: (requested, reported) => {
-      if (
-        !isDecimalStringGreaterThan(requested, '0') ||
-        !isDecimalStringGreaterThan(reported.leverage, '0')
-      ) {
-        throw new PerpsError(
-          PerpsErrorCode.ValidationError,
-          'Leverage must be above zero'
-        )
-      }
-      return compareDecimalStrings(requested, reported.leverage) === 0
-    },
+    isLeverageEqual: isLeverageEqualToSetting,
 
     estimateLiquidationPrice: estimateLiquidationPriceAtMarketRate,
 

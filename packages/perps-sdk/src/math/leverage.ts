@@ -1,12 +1,18 @@
-import type { DecimalString } from '@lifi/perps-types'
+import {
+  type DecimalString,
+  type MarketSettings,
+  PerpsErrorCode,
+} from '@lifi/perps-types'
 import { divideDecimalString } from '../decimal/arithmetic.js'
 import {
+  isDecimalStringEqual,
   isDecimalStringGreaterThan,
   isDecimalStringInteger,
 } from '../decimal/compare.js'
 import { roundDecimalString } from '../decimal/convert.js'
 import { isDecimalString } from '../decimal/parse.js'
 import { invalidInput } from '../errors/invalidInput.js'
+import { PerpsError } from '../errors/PerpsError.js'
 import { createSafeFunction } from '../utils/createSafeFunction.js'
 
 /** Basis points in one whole unit: an IMF of `'700'` is `700 ÷ 10000`. */
@@ -81,3 +87,27 @@ export const safeResolveExactLeverage = createSafeFunction(
   'resolveExactLeverage',
   resolveExactLeverage
 )
+
+/**
+ * Compare a requested leverage multiple with the venue setting, for a venue
+ * that stores the multiple itself.
+ *
+ * @throws {PerpsError} `ValidationError` when either leverage is not above
+ *   zero.
+ * @public
+ */
+export function isLeverageEqualToSetting(
+  requested: DecimalString,
+  reported: Pick<MarketSettings, 'leverage'>
+): boolean {
+  if (
+    !isDecimalStringGreaterThan(requested, '0') ||
+    !isDecimalStringGreaterThan(reported.leverage, '0')
+  ) {
+    throw new PerpsError(
+      PerpsErrorCode.ValidationError,
+      'Leverage must be above zero'
+    )
+  }
+  return isDecimalStringEqual(requested, reported.leverage)
+}

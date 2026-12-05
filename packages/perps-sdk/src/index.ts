@@ -54,6 +54,7 @@ export {
   decimalStringToScaledInteger,
   numberToDecimalString,
   roundDecimalString,
+  roundDecimalStringToIncrement,
   safeDecimalStringToScaledInteger,
   safeNumberToDecimalString,
   safeRoundDecimalString,
@@ -102,6 +103,7 @@ export {
 } from './math/funding.js'
 export type { LeverageSource } from './math/leverage.js'
 export {
+  isLeverageEqualToSetting,
   resolveExactLeverage,
   safeResolveExactLeverage,
   validateInitialMarginFractionBps,
@@ -140,6 +142,7 @@ export {
   calculateInitialMarginRoe,
   calculateLiquidationDistance,
   calculateNotionalValue,
+  calculatePositionRoe,
   calculateRealizedPnl,
   calculateRequiredMargin,
   calculateRoe,
@@ -152,6 +155,7 @@ export {
   estimateUnrealizedPnl,
   isPositionMarginAdjustable,
   isPositionMarginRemovable,
+  remarkPositionRoe,
   remarkPositionValues,
   safeCalculateEffectiveLeverage,
   safeCalculateInitialMarginRoe,
@@ -238,6 +242,15 @@ export {
   QUOTE_THROTTLE_MS,
   resolveSubscribeQuote,
 } from './services/resolveSubscribeQuote.js'
+export {
+  type AgentKey,
+  type AgentKeyMethods,
+  AgentKeyStore,
+  type AgentKeyStoreOptions,
+  agentKeyMethods,
+  getAgentToRevoke,
+  removeAgentOnRevoke,
+} from './storage/AgentKeyStore.js'
 export { localStorageAdapter } from './storage/encryptedStorage.js'
 export {
   parseStoredRecord,
@@ -266,6 +279,7 @@ export {
   LIFI_REQUEST_KEY,
   LIFI_RETRY_DEFAULTS,
   resolveRetryPolicy,
+  VENUE_RETRY_DEFAULTS,
 } from './transport/retryPolicy.js'
 export type {
   BuildProviderSetupParams,
@@ -369,8 +383,12 @@ export type {
 } from './types/withdrawal.js'
 export { isSubmittedOrAccepted } from './utils/actionResult.js'
 export { paginateActivity } from './utils/activityPaging.js'
+export { assertNever } from './utils/assertNever.js'
+export { requireProviderCollateralAsset } from './utils/collateralAsset.js'
 export { createSafeFunction } from './utils/createSafeFunction.js'
 export {
+  ARBITRUM_NATIVE_GAS,
+  ARBITRUM_USDC,
   ETHEREUM_NATIVE_GAS,
   ETHEREUM_USDC,
   HYPERLIQUID_USDC,
@@ -385,6 +403,10 @@ export {
 } from './utils/explorer.js'
 export { isSpotCategory } from './utils/marketCategory.js'
 export {
+  snapPriceToMarketGrid,
+  snapSizeToMarketGrid,
+} from './utils/marketGrid.js'
+export {
   ACTIVE_ORDER_STATUSES,
   isActiveOrderStatus,
   isRegularOrder,
@@ -397,9 +419,18 @@ export {
   triggerConditionFor,
 } from './utils/orderClassification.js'
 export {
+  type ProviderContext,
+  ProviderContextRef,
+} from './utils/providerContext.js'
+export {
   isSetupOptionFor,
   selectUserSetupActions,
 } from './utils/setupActions.js'
+export { signEip712ActionSteps } from './utils/signEip712ActionSteps.js'
+export {
+  signEvmTxActions,
+  unconfirmedIndeterminateErrorText,
+} from './utils/signEvmTxActions.js'
 export {
   signTypedData,
   signTypedDataWithSigner,

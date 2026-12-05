@@ -3,6 +3,29 @@ import { zeroAddress } from 'viem'
 import type { DeclaredDepositAsset } from '../types/deposit.js'
 
 /**
+ * Native USDC on Arbitrum One. Its members keep their literal types.
+ *
+ * @public
+ */
+export const ARBITRUM_USDC = {
+  chainId: 42161,
+  address: '0xaf88d065e77c8cC2239327C5EDb3A432268e5831',
+  decimals: 6,
+} as const satisfies DeclaredDepositAsset
+
+/**
+ * Ether on Arbitrum One, to broadcast the venue-deposit pipeline's legs with.
+ * Its members keep their literal types.
+ *
+ * @public
+ */
+export const ARBITRUM_NATIVE_GAS = {
+  chainId: 42161,
+  address: zeroAddress,
+  decimals: 18,
+} as const satisfies DeclaredDepositAsset
+
+/**
  * USDC on Ethereum mainnet — the collateral leg of Lighter's venue-deposit
  * pipeline, and the token Ondo's provisioned deposit address is funded in.
  *

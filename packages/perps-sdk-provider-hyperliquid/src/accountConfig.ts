@@ -1,4 +1,4 @@
-import { isSetupOptionFor, PerpsError } from '@lifi/perps-sdk'
+import { assertNever, isSetupOptionFor, PerpsError } from '@lifi/perps-sdk'
 import type {
   AccountConfigSetting,
   HyperliquidAccountConfig,
@@ -13,12 +13,6 @@ const ABSTRACTION_OFF_VALUES: ReadonlySet<string> = new Set([
   HlAbstractionMode.DEFAULT,
   HlAbstractionMode.DISABLED,
 ])
-
-function assertNever(value: never): never {
-  throw new Error(
-    `Unreachable: exhaustiveness check failed for value ${JSON.stringify(value)}`
-  )
-}
 
 /**
  * Project a single Hyperliquid descriptor against the typed

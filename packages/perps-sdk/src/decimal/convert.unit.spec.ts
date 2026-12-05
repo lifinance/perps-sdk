@@ -5,6 +5,7 @@ import {
   decimalStringToScaledInteger,
   numberToDecimalString,
   roundDecimalString,
+  roundDecimalStringToIncrement,
   safeDecimalStringToScaledInteger,
   safeNumberToDecimalString,
   safeRoundDecimalString,
@@ -207,6 +208,41 @@ describe('numberToDecimalString', () => {
     expectValidationError(
       () => numberToDecimalString(value),
       /Invalid number for decimal conversion/
+    )
+  })
+})
+
+describe('roundDecimalStringToIncrement', () => {
+  it.each([
+    ['59730.26', '0.1', 'round', '59730.3'],
+    ['1.075', '0.05', 'round', '1.1'],
+    ['1.074', '0.05', 'round', '1.05'],
+    ['-1.075', '0.05', 'round', '-1.1'],
+    ['0.00059', '0.0001', 'truncate', '0.0005'],
+    ['0.99', '0.25', 'truncate', '0.75'],
+    ['0.76', '0.25', 'up', '1'],
+    ['0.00004', '0.0001', 'truncate', '0'],
+    ['9007199254740993.129', '0.01', 'truncate', '9007199254740993.12'],
+  ] as const)('rounds %s to the %s grid (%s) as %s', (value, increment, rounding, expected) => {
+    expect(roundDecimalStringToIncrement(value, increment, rounding)).toBe(
+      expected
+    )
+  })
+
+  it.each([
+    '0',
+    '-0.1',
+  ])('throws ValidationError for the increment %s', (increment) => {
+    expectValidationError(
+      () => roundDecimalStringToIncrement('1', increment, 'round'),
+      /Invalid increment for rounding/
+    )
+  })
+
+  it('throws ValidationError for a bad value', () => {
+    expectValidationError(
+      () => roundDecimalStringToIncrement('1e5', '0.1', 'round'),
+      /'1e5' does not match the decimal pattern/
     )
   })
 })

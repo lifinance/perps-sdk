@@ -7,6 +7,7 @@ import {
   type ResolvedRetryPolicy,
   resolveRetryPolicy,
   type SDKRequestOptions,
+  VENUE_RETRY_DEFAULTS,
 } from '@lifi/perps-sdk'
 import { PerpsErrorCode } from '@lifi/perps-types'
 import { isAddress } from 'viem'
@@ -37,24 +38,7 @@ const HYPERLIQUID_STATUS_ERROR_CODES = {
 
 /** @internal */
 export const HYPERLIQUID_RETRY_DEFAULTS: ResolvedRetryPolicy = {
-  enabled: true,
-  maxAttempts: 3,
-  baseDelayMs: 2_000,
-  maxDelayMs: 15_000,
-  respectRetryAfter: true,
-  classify: ({ response }) => {
-    if (response.status === 429) {
-      return 'retry-rate-limit'
-    }
-    if (
-      response.status === 502 ||
-      response.status === 503 ||
-      response.status === 504
-    ) {
-      return 'retry-server'
-    }
-    return 'fail'
-  },
+  ...VENUE_RETRY_DEFAULTS,
 }
 
 /**

@@ -57,6 +57,49 @@ export const safeRoundDecimalString = createSafeFunction(
   roundDecimalString
 )
 
+const stepCountBig = (rm: Big.RoundingMode): Big.BigConstructor => {
+  const StepBig = Big()
+  StepBig.DP = 0
+  StepBig.RM = rm
+  return StepBig
+}
+
+// At DP 0, `div` rounds the exact quotient once, straight to a whole step count.
+const STEP_COUNT_BIG = {
+  truncate: stepCountBig(Big.roundDown),
+  round: stepCountBig(Big.roundHalfUp),
+  up: stepCountBig(Big.roundUp),
+} as const
+
+/**
+ * Round a decimal string to a multiple of `increment` with exact decimal
+ * arithmetic, for a grid that need not be a power of ten. The result has no
+ * trailing zeros: `roundDecimalStringToIncrement('1.07', '0.05', 'round')` is
+ * `'1.05'`.
+ *
+ * @throws {PerpsError} `ValidationError` when `value` or `increment` does not
+ *   match the decimal pattern, or `increment` is not above zero.
+ * @public
+ */
+export function roundDecimalStringToIncrement(
+  value: string,
+  increment: string,
+  rounding: DecimalRounding
+): string {
+  const step = decimalStringToBig(increment)
+  if (step.lte(0)) {
+    throw new PerpsError(
+      PerpsErrorCode.ValidationError,
+      `Invalid increment for rounding: ${increment}`
+    )
+  }
+  return bigToDecimalString(
+    new STEP_COUNT_BIG[rounding](decimalStringToBig(value))
+      .div(step)
+      .times(step)
+  )
+}
+
 /**
  * Scale a decimal string to an integer at `decimals` places in exact decimal
  * arithmetic: `'0.29'` at 2 decimals is 29, never 28. Off-grid input resolves

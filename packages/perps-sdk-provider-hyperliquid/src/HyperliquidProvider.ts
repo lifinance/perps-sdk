@@ -1,17 +1,19 @@
 import {
   type ActionSignerContribution,
+  agentKeyMethods,
+  calculatePositionRoe,
   type DepositFlow,
+  getAgentToRevoke,
   HYPERLIQUID_USDC,
-  isDecimalStringEqual,
-  isDecimalStringGreaterThan,
+  isLeverageEqualToSetting,
   isSpotCategory,
-  isSubmittedOrAccepted,
   type LiquidationEstimateParams,
   PerpsError,
   PerpsErrorMessage,
   type PerpsProviderPlugin,
   type PerpsSDKClient,
   type ProviderAccountExistsParams,
+  ProviderContextRef,
   type ProviderGetAccountParams,
   type ProviderGetActivityParams,
   type ProviderGetAvailableToTradeParams,
@@ -25,6 +27,8 @@ import {
   type ProviderGetQuoteParams,
   type ProviderGetWithdrawableBalancesParams,
   type ProviderWithdrawableBalance,
+  remarkPositionRoe,
+  removeAgentOnRevoke,
   resolveQuote,
   type SDKRequestOptions,
   type SignActionsContext,
@@ -66,7 +70,6 @@ import {
   HYPERLIQUID_FEE_TIER_FALLBACK,
   PROVIDER_KEY,
 } from './constants.js'
-import { HyperliquidContextRef } from './context.js'
 import { getAccount } from './services/getAccount.js'
 import { getAccountExists } from './services/getAccountExists.js'
 import { getActivity } from './services/getActivity.js'
@@ -87,7 +90,6 @@ import { hyperliquidSignActions } from './signers/signActions.js'
 import type { HlExtraAgents } from './types/index.js'
 import { hlInfoOptions, infoRequest } from './utils/infoClient.js'
 import { calculateLiquidationPrice } from './utils/liquidation.js'
-import { calculateRoe, remarkPosition } from './utils/mapPosition.js'
 import { snapOrderPrice, snapOrderSize } from './utils/orderFormatting.js'
 import { positionRemovableMargin } from './utils/transferMargin.js'
 
@@ -167,7 +169,7 @@ export function hyperliquidProvider(
 ): HyperliquidPerpsProvider {
   const apiUrl = options.apiUrl ?? DEFAULT_HYPERLIQUID_API_URL
   const agentStore = new HyperliquidAgentStore(options.storage)
-  const contextRef = new HyperliquidContextRef(apiUrl)
+  const contextRef = new ProviderContextRef(apiUrl, 'hyperliquidProvider')
 
   const toLowerAddress = (value: unknown): string | null =>
     typeof value === 'string' && isAddress(value) ? value.toLowerCase() : null
@@ -245,18 +247,7 @@ export function hyperliquidProvider(
 
     bind: (client: PerpsSDKClient): void => contextRef.bind(client),
 
-    getAgentAddress: async (address: Address): Promise<Address> =>
-      (await agentStore.get(address)).address,
-
-    hasAgent: (address: Address): Promise<boolean> => agentStore.has(address),
-
-    removeAgent: (address: Address): Promise<void> =>
-      agentStore.remove(address),
-
-    importAgent: (
-      address: Address,
-      privateKey: Hex
-    ): Promise<HyperliquidAgent> => agentStore.import(address, privateKey),
+    ...agentKeyMethods(agentStore),
 
     resolveActionRequest: async (
       action: ActionType,
@@ -274,21 +265,8 @@ export function hyperliquidProvider(
       // REVOKE_SESSION_AGENT targets the stored agent by address and never
       // provisions one: with no stored agent there is nothing to revoke.
       if (action === ActionType.REVOKE_SESSION_AGENT) {
-        try {
-          const agent = await agentStore.get(address)
-          return { params: { agentAddress: agent.address } }
-        } catch (error) {
-          if (
-            error instanceof PerpsError &&
-            error.message === PerpsErrorMessage.AgentNotFound
-          ) {
-            throw new PerpsError(
-              PerpsErrorCode.SDKError,
-              `Nothing to revoke for '${action}' on '${PROVIDER_KEY}': no session agent is stored for ${address}.`
-            )
-          }
-          throw error
-        }
+        const agent = await getAgentToRevoke(agentStore, address, PROVIDER_KEY)
+        return { params: { agentAddress: agent.address } }
       }
       // SDK-signed actions (trades) carry the agent as the on-wire
       // signerAddress. User-signed actions (builder-fee, account mode,
@@ -319,20 +297,10 @@ export function hyperliquidProvider(
 
     // A session-agent revoke the venue acknowledged leaves the stored key
     // unusable. An indeterminate or failed revoke keeps it.
-    onExecuteResults: async (
+    onExecuteResults: (
       address: Address,
       results: ActionResult[]
-    ): Promise<void> => {
-      if (
-        results.some(
-          (result) =>
-            result.action === ActionType.REVOKE_SESSION_AGENT &&
-            isSubmittedOrAccepted(result)
-        )
-      ) {
-        await agentStore.remove(address)
-      }
-    },
+    ): Promise<void> => removeAgentOnRevoke(agentStore, address, results),
 
     getAccount: (
       params: ProviderGetAccountParams,
@@ -500,22 +468,11 @@ export function hyperliquidProvider(
     snapOrderSize: (market: Market, size: DecimalString): DecimalString =>
       snapOrderSize(size, market.szDecimals),
 
-    calculateRoe,
+    calculateRoe: calculatePositionRoe,
 
-    remarkPosition,
+    remarkPosition: remarkPositionRoe,
 
-    isLeverageEqual: (requested, reported) => {
-      if (
-        !isDecimalStringGreaterThan(requested, '0') ||
-        !isDecimalStringGreaterThan(reported.leverage, '0')
-      ) {
-        throw new PerpsError(
-          PerpsErrorCode.ValidationError,
-          'Leverage must be above zero'
-        )
-      }
-      return isDecimalStringEqual(requested, reported.leverage)
-    },
+    isLeverageEqual: isLeverageEqualToSetting,
 
     estimateLiquidationPrice: (
       market: PerpsMarket,
