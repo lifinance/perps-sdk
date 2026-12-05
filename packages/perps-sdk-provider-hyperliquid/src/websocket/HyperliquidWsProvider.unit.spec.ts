@@ -5617,6 +5617,47 @@ describe('accountSummary channel', () => {
     })
   })
 
+  it('emits the perps equity summary without a client', async () => {
+    const provider = createProvider()
+    const listener = vi.fn()
+    await provider.subscribe(
+      { channel: 'accountSummary', dex: 'hyperliquid', address: '0xabc' },
+      listener
+    )
+
+    getMockRwsInstance().simulateMessage(
+      JSON.stringify({
+        channel: 'allDexsClearinghouseState',
+        data: {
+          user: '0xabc',
+          clearinghouseStates: [
+            [
+              '',
+              {
+                assetPositions: [],
+                marginSummary: {
+                  accountValue: '1000',
+                  totalMarginUsed: '940',
+                },
+              },
+            ],
+          ],
+        },
+      })
+    )
+    await flushMicrotasks()
+
+    expect(listener).toHaveBeenCalledWith({
+      channel: 'accountSummary',
+      data: {
+        portfolioValue: '1000',
+        availableMargin: '60',
+        marginUsed: '940',
+        unrealizedPnl: '0',
+      },
+    })
+  })
+
   const summaryFrame = (user: string) =>
     JSON.stringify({
       channel: 'allDexsClearinghouseState',
