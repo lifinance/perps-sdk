@@ -160,8 +160,8 @@ export type SpotBalancesEvent = {
 
 /**
  * Venue-computed account roll-up frame. Field coverage matches the venue's
- * own stream; Hyperliquid's `portfolioValue` covers perps equity only (spot
- * balances have their own stream).
+ * own stream; Hyperliquid's `portfolioValue` includes the spot balances in
+ * every account mode, as the REST account summary does.
  * @public
  */
 export type AccountSummaryEvent = {
