@@ -1,5 +1,6 @@
 import { createMemoryStorage, createPerpsClient } from '@lifi/perps-sdk'
 import {
+  LiquidationMethod,
   type OrderbookResponse,
   OrderStatus,
   OrderType,
@@ -13,6 +14,7 @@ import {
   MARKETS_RESPONSE,
   OPEN_ORDERS,
   OPEN_POSITION,
+  tradeRow,
   venueBody,
 } from '../../test/venueFixtures.js'
 import {
@@ -508,6 +510,36 @@ describe('ExtendedWsProvider', () => {
             unrealizedPnl: '40',
           },
         },
+      ])
+    })
+
+    it('mark liquidation and deleverage trades on the fills stream', async () => {
+      const { provider, feed } = await setup()
+      const fills = collect()
+      await provider.subscribe(
+        { dex: 'extended', channel: 'fills', address: ADDRESS },
+        fills.listener
+      )
+
+      feed(
+        frame('account.330870', 0, 'ACCOUNT.TRADE', {
+          trades: [
+            tradeRow('2123010000000000011', 'TRADE'),
+            tradeRow('2123010000000000012', 'LIQUIDATION'),
+            tradeRow('2123010000000000013', 'DELEVERAGE'),
+          ],
+        })
+      )
+
+      expect(fills.events).toHaveLength(1)
+      const [event] = fills.events
+      expect(
+        event.channel === 'fills' &&
+          event.data.map((fill) => [fill.id, fill.liquidation])
+      ).toEqual([
+        ['2123010000000000011', undefined],
+        ['2123010000000000012', {}],
+        ['2123010000000000013', { method: LiquidationMethod.DELEVERAGE }],
       ])
     })
 
