@@ -119,34 +119,116 @@ describe('mapPortfolioHistory', () => {
     warn.mockRestore()
   })
 
-  it.each<[string, Partial<OndoPortfolioGraphPoint>, string, string, string]>([
-    ['marginBalance', { marginBalance: 'n/a' }, 'n/a', '0', '52'],
-    ['totalPnL', { totalPnL: '' }, '4800.00', '', '0'],
-  ])('keeps a point with an invalid %s as the raw venue string', (_field, overrides, accountValue, pnl, nextPnl) => {
+  it('keeps a point with an invalid marginBalance as the raw venue string', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
     const history = mapPortfolioHistory(
       '7d',
-      [point(overrides), GRAPH[1]],
+      [point({ marginBalance: 'n/a' }), GRAPH[1]],
       SUMMARY
     )
 
     expect(history.points).toEqual([
       {
         timestamp: Date.parse('2025-03-04T00:00:00Z'),
-        accountValue,
-        pnl,
+        accountValue: 'n/a',
+        pnl: '0',
         netTransfers: '0',
       },
       {
         timestamp: Date.parse('2025-03-05T00:00:00Z'),
         accountValue: '4950.00',
-        pnl: nextPnl,
+        pnl: '52',
         netTransfers: '0',
       },
     ])
     expect(warn).not.toHaveBeenCalled()
     warn.mockRestore()
   })
+
+  it.each([
+    '',
+    'n/a',
+    '1e3',
+  ])('skips a point with an invalid totalPnL: %j', (invalid) => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const history = mapPortfolioHistory(
+      '7d',
+      [
+        point({}),
+        point({ time: '2025-03-05T00:00:00Z', totalPnL: invalid }),
+        point({ time: '2025-03-06T00:00:00Z', totalPnL: '200.00' }),
+      ],
+      SUMMARY
+    )
+
+    expect(history.points.map((p) => [p.timestamp, p.pnl])).toEqual([
+      [Date.parse('2025-03-04T00:00:00Z'), '0'],
+      [Date.parse('2025-03-06T00:00:00Z'), '20'],
+    ])
+    expect(history.totalPnl).toBe('20')
+    warn.mockRestore()
+  })
+
+  it('rebases on the first point with a valid totalPnL', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const history = mapPortfolioHistory(
+      '7d',
+      [point({ totalPnL: '' }), GRAPH[1]],
+      SUMMARY
+    )
+
+    expect(history.points.map((p) => p.pnl)).toEqual(['0'])
+    expect(history.totalPnl).toBe('0')
+    warn.mockRestore()
+  })
+
+  it('reports no points or totalPnl when every totalPnL is invalid', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const history = mapPortfolioHistory(
+      '7d',
+      [point({ totalPnL: '' }), point({ time: '2025-03-05', totalPnL: '-' })],
+      SUMMARY
+    )
+
+    expect(history.points).toEqual([])
+    expect(history.totalPnl).toBeUndefined()
+    warn.mockRestore()
+  })
+
+  it('keeps the sign when pnl crosses below the first point', () => {
+    const history = mapPortfolioHistory(
+      '7d',
+      [
+        point({}),
+        point({ time: '2025-03-05T00:00:00Z', totalPnL: '232.00' }),
+        point({ time: '2025-03-06T00:00:00Z', totalPnL: '100.00' }),
+      ],
+      SUMMARY
+    )
+
+    expect(history.points.map((p) => p.pnl)).toEqual(['0', '52', '-80'])
+    expect(history.totalPnl).toBe('-80')
+  })
+
+  it('orders points by time and rebases on the earliest one', () => {
+    const history = mapPortfolioHistory(
+      '7d',
+      [
+        point({ time: '2025-03-06T00:00:00Z', totalPnL: '100.00' }),
+        point({ time: '2025-03-05T00:00:00Z', totalPnL: '232.00' }),
+        point({}),
+      ],
+      SUMMARY
+    )
+
+    expect(history.points.map((p) => [p.timestamp, p.pnl])).toEqual([
+      [Date.parse('2025-03-04T00:00:00Z'), '0'],
+      [Date.parse('2025-03-05T00:00:00Z'), '52'],
+      [Date.parse('2025-03-06T00:00:00Z'), '-80'],
+    ])
+    expect(history.totalPnl).toBe('-80')
+  })
+
   it('calculates exact inflow and outflow relative to the first retained point', () => {
     const result = mapPortfolioHistory(
       'all',

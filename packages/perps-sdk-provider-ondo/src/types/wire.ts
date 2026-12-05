@@ -382,7 +382,9 @@ export interface OndoAccountWalletKey {
 export interface OndoPortfolioGraphPoint {
   time: string
   marginBalance: string
-  /** Cumulative PnL from the start of the requested `range`. */
+  /** All-time cumulative PnL at `time`, not relative to the requested `range`:
+   * unbounded live reads on 26 Nov and 3 Dec 2026 started at the account's
+   * lifetime PnL. */
   totalPnL: string
   realizedPnl: string
   netInvested: string
