@@ -6248,6 +6248,10 @@ describe('accountSummary channel', () => {
   })
 
   it('retains early prices after external markets release until the final portfolio consumer leaves', async () => {
+    // Fake timers from the start: the spot revalue rides the throttled
+    // `marketsContext` delivery, so each price wait runs out the throttle gap
+    // instead of racing a real 1 s timer.
+    vi.useFakeTimers()
     abstractionFetchMock.mockResolvedValue('unifiedAccount')
     const provider = createEnrichingProvider([...HL_MARKETS, hypeSpot])
     try {
@@ -6257,7 +6261,7 @@ describe('accountSummary channel', () => {
         contextListener
       )
       await seedSpotPrice('40')
-      await vi.waitFor(() =>
+      await waitForMarketsContext(() =>
         expect(
           contextListener.mock.calls.at(-1)?.[0].data['@200']
         ).toBeDefined()
@@ -6272,10 +6276,9 @@ describe('accountSummary channel', () => {
         { channel: 'spotBalances', dex: 'hyperliquid', address: '0xabc' },
         spotListener
       )
-      await flushMicrotasks()
+      await vi.advanceTimersByTimeAsync(0)
       expect(priceMessages('subscribe')).toHaveLength(3)
 
-      vi.useFakeTimers()
       releaseMarkets()
       await vi.advanceTimersByTimeAsync(WS_CHANNEL_TEARDOWN_LINGER_MS * 2)
       expect(priceMessages('unsubscribe')).toEqual([])
@@ -6289,15 +6292,13 @@ describe('accountSummary channel', () => {
       releaseSummary()
       await vi.advanceTimersByTimeAsync(WS_CHANNEL_TEARDOWN_LINGER_MS * 2)
       expect(priceMessages('unsubscribe')).toEqual([])
-      vi.useRealTimers()
       await seedFast({ '@200': { midPx: '45' } })
-      await vi.waitFor(() =>
+      await waitForMarketsContext(() =>
         expect(spotListener.mock.calls.at(-1)?.[0].data[1].valueUsd).toBe(
           '4500'
         )
       )
 
-      vi.useFakeTimers()
       releaseSpot()
       await vi.advanceTimersByTimeAsync(WS_CHANNEL_TEARDOWN_LINGER_MS * 2)
       expect(priceMessages('unsubscribe')).toHaveLength(3)
