@@ -51,10 +51,14 @@ export {
 } from './decimal/compare.js'
 export type { DecimalRounding } from './decimal/convert.js'
 export {
+  bpsToFraction,
   decimalStringToScaledInteger,
+  fractionToBps,
   numberToDecimalString,
   roundDecimalString,
+  safeBpsToFraction,
   safeDecimalStringToScaledInteger,
+  safeFractionToBps,
   safeNumberToDecimalString,
   safeRoundDecimalString,
   safeScaledIntegerToDecimalString,
