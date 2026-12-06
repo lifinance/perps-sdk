@@ -423,8 +423,22 @@ describe('PerpsClient.planDeposit', () => {
     })
 
     it.each([
-      ['step', lifiStep('polymerStandard', 'polymerStandard')],
+      ['step', lifiStep('polymerStandard', 'stargate')],
       ['included step', lifiStep('lifi', 'polymerStandard')],
+      [
+        'step without included steps',
+        {
+          ...lifiStep('polymerStandard', 'stargate'),
+          includedSteps: undefined,
+        } as unknown as LiFiStep,
+      ],
+      [
+        'step toolDetails key',
+        {
+          ...lifiStep('lifi', 'stargate'),
+          toolDetails: { key: 'polymerStandard', name: 'Polymer', logoURI: '' },
+        },
+      ],
     ])('rejects a caller route whose %s uses a denied bridge', async (_, step) => {
       mockLifi()
       const { client } = clientWith(flows.hyperliquid)
@@ -439,6 +453,64 @@ describe('PerpsClient.planDeposit', () => {
         code: PerpsErrorCode.ValidationError,
         message:
           "Route 'caller-route' uses the denied bridge 'polymerStandard'.",
+      })
+    })
+
+    it('rejects a caller route whose step names a denied bridge in another case', async () => {
+      mockLifi()
+      const { client } = clientWith(flows.hyperliquid)
+      await expect(
+        plan(client, sources.arbitrumUsdc, {
+          route: route(sources.arbitrumUsdc, HYPERLIQUID_USDC, {
+            id: 'caller-route',
+            steps: [lifiStep('PolymerStandard', 'stargate')],
+          }),
+        })
+      ).rejects.toMatchObject({
+        code: PerpsErrorCode.ValidationError,
+        message:
+          "Route 'caller-route' uses the denied bridge 'PolymerStandard'.",
+      })
+    })
+
+    it('accepts a caller route without included steps that uses no denied bridge', async () => {
+      mockLifi()
+      const passed = route(sources.arbitrumUsdc, HYPERLIQUID_USDC, {
+        steps: [
+          { ...lifiStep('stargate', 'stargate'), includedSteps: undefined },
+        ] as unknown as LiFiStep[],
+      })
+      const { client } = clientWith(flows.hyperliquid)
+      await expect(
+        plan(client, sources.arbitrumUsdc, { route: passed })
+      ).resolves.toMatchObject({ steps: [{ kind: 'lifiSwap', route: passed }] })
+    })
+
+    it('skips a recommended route that uses a denied bridge', async () => {
+      const deniedRoute = route(sources.arbitrumUsdc, HYPERLIQUID_USDC, {
+        id: 'denied-route',
+        steps: [lifiStep('lifi', 'polymerStandard')],
+      })
+      const allowedRoute = route(sources.arbitrumUsdc, HYPERLIQUID_USDC, {
+        id: 'allowed-route',
+        steps: [lifiStep('stargate', 'stargate')],
+      })
+      mockLifi([deniedRoute, allowedRoute])
+      const { client } = clientWith(flows.hyperliquid)
+      await expect(plan(client, sources.arbitrumUsdc)).resolves.toMatchObject({
+        steps: [{ kind: 'lifiSwap', route: allowedRoute }],
+      })
+    })
+
+    it('throws RouteNotFound when every recommended route uses a denied bridge', async () => {
+      mockLifi([
+        route(sources.arbitrumUsdc, HYPERLIQUID_USDC, {
+          steps: [lifiStep('polymerStandard', 'stargate')],
+        }),
+      ])
+      const { client } = clientWith(flows.hyperliquid)
+      await expect(plan(client, sources.arbitrumUsdc)).rejects.toMatchObject({
+        code: PerpsErrorCode.RouteNotFound,
       })
     })
 
@@ -836,10 +908,15 @@ describe('PerpsClient.planDeposit', () => {
       await expect(
         plan(client, sources.arbitrumUsdc, {
           route: route(sources.arbitrumUsdc, ETHEREUM_USDC, {
-            steps: [lifiStep('polymerStandard', 'polymerStandard')],
+            id: 'caller-route',
+            steps: [lifiStep('polymerStandard', 'stargate')],
           }),
         })
-      ).rejects.toMatchObject({ code: PerpsErrorCode.ValidationError })
+      ).rejects.toMatchObject({
+        code: PerpsErrorCode.ValidationError,
+        message:
+          "Route 'caller-route' uses the denied bridge 'polymerStandard'.",
+      })
     })
 
     it('refuels on the LI.FI suggestion when it covers the declared gas', async () => {

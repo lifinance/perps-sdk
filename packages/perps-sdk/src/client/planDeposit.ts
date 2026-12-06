@@ -43,7 +43,10 @@ import type {
   VenueDepositGasUnits,
 } from '../types/deposit.js'
 import type { PerpsProvider, PerpsSDKClient } from '../types/provider.js'
-import { DEPOSIT_DENIED_BRIDGES } from '../utils/depositBridges.js'
+import {
+  DEPOSIT_DENIED_BRIDGES,
+  findDeniedBridge,
+} from '../utils/depositBridges.js'
 import { calculateRefuelAmount } from '../wire/refuel.js'
 
 /** Lowest priority fee the gas requirement prices in, in wei (2 gwei). */
@@ -199,14 +202,21 @@ async function resolveGasRequirement(
   }
 }
 
-/** @throws {PerpsError} `RouteNotFound` when LI.FI offers no route. */
+/**
+ * The first route that LI.FI recommends and that uses no bridge in
+ * {@link DEPOSIT_DENIED_BRIDGES}. The request already denies those bridges;
+ * this check does not trust the reply.
+ *
+ * @throws {PerpsError} `RouteNotFound` when LI.FI offers no route, or only
+ *   routes that use a denied bridge.
+ */
 async function getRecommendedRoute(
   context: DepositPlanContext,
   request: RoutesRequest,
   options?: SDKRequestOptions
 ): Promise<Route> {
   const { routes } = await getRoutes(context.lifi, request, options)
-  const route = routes[0]
+  const route = routes.find((candidate) => !findDeniedBridge(candidate))
   if (route === undefined) {
     throw new PerpsError(
       PerpsErrorCode.RouteNotFound,
@@ -268,13 +278,11 @@ async function resolveDepositRoute(
       `Route '${route.id}' does not move the deposit source to its destination.`
     )
   }
-  const denied = route.steps
-    .flatMap((step) => [step, ...step.includedSteps])
-    .find((step) => DEPOSIT_DENIED_BRIDGES.includes(step.tool))
+  const denied = findDeniedBridge(route)
   if (denied !== undefined) {
     throw new PerpsError(
       PerpsErrorCode.ValidationError,
-      `Route '${route.id}' uses the denied bridge '${denied.tool}'.`
+      `Route '${route.id}' uses the denied bridge '${denied}'.`
     )
   }
   return route

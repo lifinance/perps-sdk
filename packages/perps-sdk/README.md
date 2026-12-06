@@ -378,8 +378,10 @@ the params of the venue `DEPOSIT` action. The planner takes the route in
 `params.route` for the `lifiSwap` or `fundingSwap` step when the caller passes
 one that moves the source to the destination, else the recommended LI.FI route.
 Each LI.FI route request denies the bridges in `DEPOSIT_DENIED_BRIDGES`
-(`polymerStandard`). The planner rejects a caller route that uses one of these
-bridges with `ValidationError`.
+(`polymerStandard`). The planner also checks each route: it takes the first
+recommended route that uses no denied bridge, and it rejects a caller route that
+uses one with `ValidationError`. The check reads the `tool` and the
+`toolDetails.key` of each step and included step, with no case difference.
 
 The flow decides the steps:
 
