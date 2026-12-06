@@ -803,6 +803,8 @@ with `'truncate'`, `'round'` (half-up), or `'up'` (away from zero), and keeps
 no trailing zeros.
 `numberToDecimalString(value)` spells a `number` from a venue or browser API as
 a plain decimal string, so `1e-7` becomes `'0.0000001'`.
+`bpsToFraction(bps)` and `fractionToBps(fraction)` change between basis points
+and a fraction with exact arithmetic, so `'5'` bps becomes `'0.0005'`.
 
 A provider plugin implements the same two rules for its own venue:
 `snapOrderPrice(market: Market, price: DecimalString): DecimalString` and
@@ -962,7 +964,7 @@ totals and WebSocket updates. It uses `safeX`, and the row stays.
 | ---------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
 | Arithmetic | `addDecimalString`, `addDecimalStrings`, `subtractDecimalString`, `multiplyDecimalString`, `divideDecimalString` (40 places, half-up), `divideDecimalStringRoundDown` (40 places, truncate) |
 | Compare    | `compareDecimalStrings`, `isDecimalStringEqual`, `isDecimalStringGreaterThan`, `isDecimalStringZero`, `isDecimalStringInteger`                 |
-| Convert    | `roundDecimalString`, `scaledIntegerToDecimalString`, `numberToDecimalString`, `decimalStringToNumber`, `decimalStringToScaledInteger`, `timestampToIsoString` |
+| Convert    | `roundDecimalString`, `scaledIntegerToDecimalString`, `numberToDecimalString`, `decimalStringToNumber`, `decimalStringToScaledInteger`, `bpsToFraction`, `fractionToBps`, `timestampToIsoString` |
 | Formulas   | every `calculate*`, `estimate*`, `annualizeFundingRate`, `buildQuote`, `resolveCloseSize` and `wouldImmediatelyLiquidate` in `math/`         |
 | Wire       | `calculateOrderAmounts`                                                                                                                      |
 
@@ -987,7 +989,7 @@ One verb names one kind of transformation.
 | Verb                        | Input → output                                     | Fallible                          | Example                                                    |
 | --------------------------- | -------------------------------------------------- | --------------------------------- | ---------------------------------------------------------- |
 | `parse<X>`                  | `string` → typed value, or `undefined` on garbage  | yes                               | `parseStoredRecord`                                        |
-| `<a>To<B>`                  | representation A → B, no domain meaning; A and B are each `scaledInteger`, `decimalString`, `number` or `unknown` | throws on invalid; `safe<a>To<B>` gives `undefined` | `scaledIntegerToDecimalString`, `numberToDecimalString`, `unknownToDecimalString` |
+| `<a>To<B>`                  | representation A → B, no domain meaning; A and B are each `scaledInteger`, `decimalString`, `number`, `unknown`, `bps` or `fraction` | throws on invalid; `safe<a>To<B>` gives `undefined` | `scaledIntegerToDecimalString`, `numberToDecimalString`, `unknownToDecimalString` |
 | `format<X>`                 | value → human string (grouped, localised)          | no; renders the value or a placeholder | `formatUsd`, `formatNumber`                                |
 | `snap<X>`                   | `DecimalString` → venue-grid `DecimalString`       | throws on a missing grid          | `snapOrderSize`, `snapOrderPrice`                          |
 | `calculate<X>`              | values → exact result by formula                   | throws; `safe` form               | `calculateNotionalValue`, `calculateOrderAmounts`          |

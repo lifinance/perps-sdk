@@ -1,3 +1,4 @@
+import type { DecimalString } from '@lifi/perps-types'
 import { PerpsErrorCode } from '@lifi/perps-types'
 import Big from 'big.js'
 import { formatUnits } from 'viem'
@@ -176,4 +177,50 @@ export function numberToDecimalString(value: number): string {
 export const safeNumberToDecimalString = createSafeFunction(
   'numberToDecimalString',
   numberToDecimalString
+)
+
+const BPS_PER_UNIT = new Big(10_000)
+// `Big.div` rounds to `Big.DP` places; a multiplication is exact.
+const UNITS_PER_BPS = new Big('0.0001')
+
+/**
+ * Basis points as a fraction: `bpsToFraction('5')` is `'0.0005'`. The
+ * result is exact, with no rounding and no limit on decimal places.
+ *
+ * @throws {PerpsError} `ValidationError` when `bps` does not match the decimal pattern.
+ * @public
+ */
+export function bpsToFraction(bps: DecimalString): DecimalString {
+  return bigToDecimalString(decimalStringToBig(bps).times(UNITS_PER_BPS))
+}
+
+/**
+ * {@link bpsToFraction}, or `undefined` with a warning when it throws.
+ *
+ * @public
+ */
+export const safeBpsToFraction = createSafeFunction(
+  'bpsToFraction',
+  bpsToFraction
+)
+
+/**
+ * A fraction as basis points: `fractionToBps('0.0005')` is `'5'`. The
+ * multiplication by 10,000 is exact.
+ *
+ * @throws {PerpsError} `ValidationError` when `fraction` does not match the decimal pattern.
+ * @public
+ */
+export function fractionToBps(fraction: DecimalString): DecimalString {
+  return bigToDecimalString(decimalStringToBig(fraction).times(BPS_PER_UNIT))
+}
+
+/**
+ * {@link fractionToBps}, or `undefined` with a warning when it throws.
+ *
+ * @public
+ */
+export const safeFractionToBps = createSafeFunction(
+  'fractionToBps',
+  fractionToBps
 )
