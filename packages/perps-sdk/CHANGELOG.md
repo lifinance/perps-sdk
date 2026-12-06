@@ -1,5 +1,18 @@
 # @lifi/perps-sdk
 
+## 39.1.0
+
+### Minor Changes
+
+- [#844](https://github.com/lifinance/perps-sdk/pull/844) [`9eae772`](https://github.com/lifinance/perps-sdk/commit/9eae772a983c04f338d140523b9e78d1413bc5f0) Thanks [@aaronmboyd](https://github.com/aaronmboyd)! - `planDeposit` denies the `polymerStandard` bridge in each LI.FI route request: the refuel, the funding swap, and the LI.FI swap. This bridge settles in about 18 minutes, and that time is too long for a perps deposit.
+
+  - The new `DEPOSIT_DENIED_BRIDGES` constant holds the deny list.
+  - `planDeposit` rejects a caller route in `params.route` with `ValidationError` when a step or an included step of the route uses a denied bridge.
+  - `planDeposit` takes the first recommended route that uses no denied bridge. When every recommended route uses one, it throws `RouteNotFound`.
+  - The check reads the `tool` and the `toolDetails.key` of each step, with no case difference. `DEPOSIT_DENIED_BRIDGES` is frozen.
+
+- [#845](https://github.com/lifinance/perps-sdk/pull/845) [`6f7f014`](https://github.com/lifinance/perps-sdk/commit/6f7f014f01836a42a4ce4475eb8de5e72cb39625) Thanks [@aaronmboyd](https://github.com/aaronmboyd)! - Add `bpsToFraction` and `fractionToBps` with their `safe` forms. The two helpers change a `DecimalString` between basis points and a fraction with exact decimal arithmetic.
+
 ## 39.0.0
 
 ### Major Changes
