@@ -26,7 +26,7 @@ export interface FormatOptions {
    * A string that is not a decimal is shown unchanged. Defaults to `'—'`.
    */
   placeholder?: string
-  /** BCP 47 locale controlling digit grouping and separators (e.g. `'en-US'`). */
+  /** BCP 47 locale for the digits, grouping, decimal separator and signs (e.g. `'en-US'`). */
   locale?: string
   /**
    * Rounding applied when reducing to `decimals` places. Defaults to
@@ -107,19 +107,47 @@ function toBig(value: FormatInput): Big | null | string {
   }
 }
 
-function decimalSeparator(locale: string | undefined): string {
-  return (
-    new Intl.NumberFormat(locale)
-      .formatToParts(1.5)
-      .find((part) => part.type === 'decimal')?.value ?? '.'
-  )
+interface NumberSymbols {
+  /** The locale digit at the index of each ASCII digit. */
+  digits: readonly string[]
+  decimal: string
+  minusSign: string
+  plusSign: string
+}
+
+/** The parts before the first digit: the sign plus any bidi mark (U+061C in `ar-EG`). */
+function signPrefix(parts: Intl.NumberFormatPart[]): string {
+  const integerAt = parts.findIndex((part) => part.type === 'integer')
+  return parts
+    .slice(0, integerAt)
+    .map((part) => part.value)
+    .join('')
+}
+
+function readNumberSymbols(locale: string | undefined): NumberSymbols {
+  const formatter = new Intl.NumberFormat(locale, {
+    minimumIntegerDigits: 10,
+    signDisplay: 'always',
+    useGrouping: false,
+  })
+  // Ten integer digits print `-123456789.5` as `-0123456789.5`: every digit, in order.
+  const negative = formatter.formatToParts(-123_456_789.5)
+  return {
+    digits: Array.from(
+      negative.find((part) => part.type === 'integer')?.value ?? ''
+    ),
+    decimal: negative.find((part) => part.type === 'decimal')?.value ?? '',
+    minusSign: signPrefix(negative),
+    plusSign: signPrefix(formatter.formatToParts(1)),
+  }
 }
 
 /**
- * Reduce `value` to `decimals` places then split into a sign and the
+ * Reduce `value` to `decimals` places then split into the locale sign and the
  * locale-formatted absolute body. The sign is derived from the reduced value
- * so magnitudes that collapse to zero render without a spurious `-`/`+`.
- * `signed` emits `+` for positives; `rounding` selects half-up or truncation.
+ * so magnitudes that collapse to zero render without a spurious minus or plus.
+ * `signed` emits the plus sign for positives; `rounding` selects half-up or
+ * truncation.
  */
 function signAndBody(
   value: Big,
@@ -129,12 +157,17 @@ function signAndBody(
   rounding: RoundingMode,
   signed: boolean,
   trimZeros = false
-): { sign: '+' | '-' | ''; body: string } {
+): { sign: string; body: string } {
+  const symbols = readNumberSymbols(locale)
   const reduced = value.round(
     decimals,
     rounding === 'floor' ? Big.roundDown : Big.roundHalfUp
   )
-  const sign = reduced.lt(0) ? '-' : signed && reduced.gt(0) ? '+' : ''
+  const sign = reduced.lt(0)
+    ? symbols.minusSign
+    : signed && reduced.gt(0)
+      ? symbols.plusSign
+      : ''
   const [integerPart = '0', paddedFraction] = reduced
     .abs()
     .toFixed(decimals)
@@ -142,13 +175,13 @@ function signAndBody(
   const fractionPart = trimZeros
     ? paddedFraction?.replace(/0+$/, '') || undefined
     : paddedFraction
-  const integerBody = grouping
-    ? BigInt(integerPart).toLocaleString(locale)
-    : integerPart
+  const integerBody = BigInt(integerPart).toLocaleString(locale, {
+    useGrouping: grouping,
+  })
   const body =
     fractionPart === undefined
       ? integerBody
-      : `${integerBody}${decimalSeparator(locale)}${fractionPart}`
+      : `${integerBody}${symbols.decimal}${fractionPart.replace(/\d/g, (digit) => symbols.digits[Number(digit)])}`
   return { sign, body }
 }
 

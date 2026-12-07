@@ -468,3 +468,96 @@ describe('formatCompactUsd', () => {
     ).toBe(expected)
   })
 })
+
+describe('locale digits and signs', () => {
+  /** The Intl text of `value` at 2 decimals, split before its first digit. */
+  const intlSignAndBody = (
+    locale: string,
+    value: number,
+    options: Intl.NumberFormatOptions = {}
+  ): { sign: string; body: string } => {
+    const parts = new Intl.NumberFormat(locale, {
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+      ...options,
+    }).formatToParts(value)
+    const integerAt = parts.findIndex((part) => part.type === 'integer')
+    const values = parts.map((part) => part.value)
+    return {
+      sign: values.slice(0, integerAt).join(''),
+      body: values.slice(integerAt).join(''),
+    }
+  }
+
+  it.each([
+    ['ar-EG', '\u061C-١٬٢٣٤٫٥٠'],
+    ['sv-SE', '\u22121\u00A0234,50'],
+  ])('formats -1234.5 under %s as %s', (locale, expected) => {
+    expect(formatNumber('-1234.5', { locale })).toBe(expected)
+  })
+
+  describe.each(['ar-EG', 'sv-SE'])('under %s', (locale) => {
+    it.each([-1234.5, 1234.5])('formatNumber matches Intl for %s', (value) => {
+      const { sign, body } = intlSignAndBody(locale, value)
+      expect(formatNumber(String(value), { locale })).toBe(`${sign}${body}`)
+    })
+
+    it.each([-1234.5, 1234.5])('formatUsd matches Intl for %s', (value) => {
+      const { sign, body } = intlSignAndBody(locale, value)
+      expect(formatUsd(String(value), { locale })).toBe(`${sign}$${body}`)
+    })
+
+    it.each([
+      -1234.5, 1234.5,
+    ])('formatSignedUsd matches Intl for %s', (value) => {
+      const { sign, body } = intlSignAndBody(locale, value, {
+        signDisplay: 'exceptZero',
+      })
+      expect(formatSignedUsd(String(value), { locale })).toBe(`${sign}$${body}`)
+    })
+
+    it.each([
+      -1234.5, 1234.5,
+    ])('formatSignedPercent matches Intl for %s', (value) => {
+      const { sign, body } = intlSignAndBody(locale, value, {
+        signDisplay: 'exceptZero',
+        useGrouping: false,
+      })
+      expect(formatSignedPercent(String(value), { locale })).toBe(
+        `${sign}${body}%`
+      )
+    })
+
+    it('emits no sign when the value rounds to zero', () => {
+      expect(formatSignedUsd('-0.004', { locale })).toBe(
+        `$${intlSignAndBody(locale, 0).body}`
+      )
+    })
+  })
+
+  it('maps each fraction digit past float precision to the locale digit', () => {
+    expect(
+      formatNumber('-1.123456789012345678', { decimals: 18, locale: 'ar-EG' })
+    ).toBe('\u061C-١٫١٢٣٤٥٦٧٨٩٠١٢٣٤٥٦٧٨')
+  })
+})
+
+describe('precision past float range', () => {
+  const VALUE = '9007199254740993.004'
+
+  it.each([
+    [formatNumber, '9,007,199,254,740,993.00'],
+    [formatUsd, '$9,007,199,254,740,993.00'],
+    [formatSignedUsd, '+$9,007,199,254,740,993.00'],
+    [formatSignedPercent, '+9007199254740993.00%'],
+    [formatPrice, '$9,007,199,254,740,993.00'],
+  ])('%o keeps every integer digit at 2 decimals', (format, expected) => {
+    expect(format(VALUE, { locale: 'en-US' })).toBe(expected)
+  })
+
+  it('keeps every integer digit under ar-EG', () => {
+    expect(formatNumber(`-${VALUE}`, { locale: 'ar-EG' })).toBe(
+      '\u061C-٩٬٠٠٧٬١٩٩٬٢٥٤٬٧٤٠٬٩٩٣٫٠٠'
+    )
+  })
+})
