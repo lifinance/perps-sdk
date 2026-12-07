@@ -91,7 +91,7 @@ const venuePage = (rows: (OndoOrder | OndoTwapOrder)[], url: URL): Page => {
   const end = start + Number(url.searchParams.get('limit'))
   return {
     result: rows.slice(start, end),
-    ...(end < rows.length ? { pageInfo: { nextCursor: String(end) } } : {}),
+    pageInfo: { nextCursor: end < rows.length ? String(end) : '' },
   }
 }
 
@@ -689,6 +689,51 @@ describe('Ondo getOrders', () => {
       requests.filter(({ url }) => url.pathname === '/v1/perps/orders')
     ).toHaveLength(1)
     expect(requests.at(-1)?.url.searchParams.get('cursor')).toBe('twap-next')
+  })
+  it('returns a running TWAP when the open order list ends with an empty cursor', async () => {
+    const { provider } = await setup((url) =>
+      url.pathname === '/v1/perps/orders'
+        ? { result: [], pageInfo: { nextCursor: '' } }
+        : { result: [twapFixture()] }
+    )
+    const result = await provider.getOrders({ address: ADDRESS })
+    expect(result.orders.map((order) => order.orderId)).toEqual(['twap-1'])
+    expect(result.pagination).toEqual({ limit: 1, hasMore: false })
+  })
+  it('returns the rows of one source when the other source ends with an empty cursor', async () => {
+    const filled = { status: 'fullyfilled', filledSize: '12' } as const
+    const { provider } = await setup((url) =>
+      url.pathname === '/v1/perps/orders'
+        ? {
+            result: [
+              orderFixture({
+                orderId: 'limit-30',
+                createdAt: '2026-04-01T14:30:00Z',
+                ...filled,
+              }),
+              orderFixture({
+                orderId: 'limit-20',
+                createdAt: '2026-04-01T14:20:00Z',
+                ...filled,
+              }),
+            ],
+            pageInfo: { nextCursor: 'regular-2' },
+          }
+        : { result: [], pageInfo: { nextCursor: '' } }
+    )
+    const result = await provider.getOrders({
+      address: ADDRESS,
+      statuses: TERMINAL_STATUSES,
+      limit: 2,
+    })
+    expect(result.orders.map((order) => order.orderId)).toEqual([
+      'limit-30',
+      'limit-20',
+    ])
+    expect(result.pagination.hasMore).toBe(true)
+    expect(JSON.parse(result.pagination.cursor ?? '')).toEqual({
+      all: { offset: 0, cursor: 'regular-2' },
+    })
   })
   it('returns empty null feeds and makes no requests for an empty filter', async () => {
     const { provider, requests } = await setup(() => ({ result: null }))
