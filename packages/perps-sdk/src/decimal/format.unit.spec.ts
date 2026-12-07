@@ -528,11 +528,60 @@ describe('locale digits and signs', () => {
       )
     })
 
-    it('emits no sign when the value rounds to zero', () => {
-      expect(formatSignedUsd('-0.004', { locale })).toBe(
-        `$${intlSignAndBody(locale, 0).body}`
+    it.each([
+      ['formatNumber', formatNumber, '', '', {}],
+      ['formatUsd', formatUsd, '$', '', {}],
+      ['formatSignedUsd', formatSignedUsd, '$', '', {}],
+      [
+        'formatSignedPercent',
+        formatSignedPercent,
+        '',
+        '%',
+        { useGrouping: false },
+      ],
+    ] as const)('%s emits no sign when the value rounds to zero', (_name, format, prefix, suffix, options) => {
+      expect(format('-0.004', { locale })).toBe(
+        `${prefix}${intlSignAndBody(locale, 0, options).body}${suffix}`
       )
     })
+
+    it.each([
+      ['-1234', -1.23, 'K'],
+      ['-1234567', -1.23, 'M'],
+      ['1234567', 1.23, 'M'],
+      ['-1234567890', -1.23, 'B'],
+    ])('formats %s compactly as Intl formats %s with %s', (value, mantissa, suffix) => {
+      const { sign, body } = intlSignAndBody(locale, mantissa)
+      expect(formatCompactNumber(value, { locale })).toBe(
+        `${sign}${body}${suffix}`
+      )
+      expect(formatCompactUsd(value, { locale })).toBe(
+        `${sign}$${body}${suffix}`
+      )
+    })
+
+    it.each([
+      [-1234.5, 2],
+      [0.12341, 4],
+      [-0.012341, 5],
+      [0.0012341, 6],
+    ])('formatPrice matches Intl for %s at %s decimals', (value, decimals) => {
+      const { sign, body } = intlSignAndBody(locale, value, {
+        minimumFractionDigits: decimals,
+        maximumFractionDigits: decimals,
+      })
+      expect(formatPrice(String(value), { locale })).toBe(`${sign}$${body}`)
+    })
+  })
+
+  it.each([
+    'es',
+    'pl',
+    'pt-PT',
+  ])('leaves a four-digit integer ungrouped as Intl does under %s', (locale) => {
+    const { body } = intlSignAndBody(locale, 1234.5)
+    expect(formatNumber('1234.5', { locale })).toBe(body)
+    expect(formatPrice('1234.5', { locale })).toBe(`$${body}`)
   })
 
   it('maps each fraction digit past float precision to the locale digit', () => {
@@ -559,5 +608,17 @@ describe('precision past float range', () => {
     expect(formatNumber(`-${VALUE}`, { locale: 'ar-EG' })).toBe(
       '\u061C-٩٬٠٠٧٬١٩٩٬٢٥٤٬٧٤٠٬٩٩٣٫٠٠'
     )
+  })
+
+  it.each([
+    ['ar-EG', '\u061C-٩٬٠٠٧٬١٩٩٬٢٥٤٬٧٤٠٬٩٩٣٫٧٥', '\u061C+٩٠٠٧١٩٩٢٥٤٧٤٠٩٩٣٫٧٥%'],
+    [
+      'sv-SE',
+      '\u22129\u00A0007\u00A0199\u00A0254\u00A0740\u00A0993,75',
+      '+9007199254740993,75%',
+    ],
+  ])('keeps a fraction past float precision under %s', (locale, number, percent) => {
+    expect(formatNumber('-9007199254740993.75', { locale })).toBe(number)
+    expect(formatSignedPercent('9007199254740993.75', { locale })).toBe(percent)
   })
 })

@@ -177,9 +177,11 @@ function signAndBody(
   const fractionPart = trimZeros
     ? paddedFraction?.replace(/0+$/, '') || undefined
     : paddedFraction
-  const integerBody = BigInt(integerPart).toLocaleString(locale, {
-    useGrouping: grouping,
-  })
+  // `useGrouping: true` means 'always'; the locale default leaves a four-digit `es` or `pl` integer ungrouped.
+  const integerBody = BigInt(integerPart).toLocaleString(
+    locale,
+    grouping ? undefined : { useGrouping: false }
+  )
   const body =
     fractionPart === undefined
       ? integerBody
