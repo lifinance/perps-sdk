@@ -115,16 +115,7 @@ interface NumberSymbols {
   plusSign: string
 }
 
-/** The parts before the first digit: the sign plus any bidi mark (U+061C in `ar-EG`). */
-function signPrefix(parts: Intl.NumberFormatPart[]): string {
-  const integerAt = parts.findIndex((part) => part.type === 'integer')
-  return parts
-    .slice(0, integerAt)
-    .map((part) => part.value)
-    .join('')
-}
-
-function readNumberSymbols(locale: string | undefined): NumberSymbols {
+function buildNumberSymbols(locale: string | undefined): NumberSymbols {
   const formatter = new Intl.NumberFormat(locale, {
     minimumIntegerDigits: 10,
     signDisplay: 'always',
@@ -132,13 +123,24 @@ function readNumberSymbols(locale: string | undefined): NumberSymbols {
   })
   // Ten integer digits print `-123456789.5` as `-0123456789.5`: every digit, in order.
   const negative = formatter.formatToParts(-123_456_789.5)
+  // A sign is every part before the first digit, so it keeps a bidi mark (U+061C in `ar-EG`).
+  const [minusSign, plusSign] = [negative, formatter.formatToParts(1)].map(
+    (parts) =>
+      parts
+        .slice(
+          0,
+          parts.findIndex((part) => part.type === 'integer')
+        )
+        .map((part) => part.value)
+        .join('')
+  )
   return {
     digits: Array.from(
       negative.find((part) => part.type === 'integer')?.value ?? ''
     ),
     decimal: negative.find((part) => part.type === 'decimal')?.value ?? '',
-    minusSign: signPrefix(negative),
-    plusSign: signPrefix(formatter.formatToParts(1)),
+    minusSign,
+    plusSign,
   }
 }
 
@@ -158,7 +160,7 @@ function signAndBody(
   signed: boolean,
   trimZeros = false
 ): { sign: string; body: string } {
-  const symbols = readNumberSymbols(locale)
+  const symbols = buildNumberSymbols(locale)
   const reduced = value.round(
     decimals,
     rounding === 'floor' ? Big.roundDown : Big.roundHalfUp
