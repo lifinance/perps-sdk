@@ -12,14 +12,12 @@ import {
   type MarketDisplay,
   OrderSide,
 } from '@lifi/perps-types'
-import type { ExtendedTrade } from '../types/wire.js'
+import { type ExtendedTrade, ExtendedTradeType } from '../types/wire.js'
 
 // Extended reports no liquidation method and no mark price on a forced trade.
-const LIQUIDATIONS: Partial<
-  Record<ExtendedTrade['tradeType'], FillLiquidation>
-> = {
-  LIQUIDATION: {},
-  DELEVERAGE: { method: LiquidationMethod.DELEVERAGE },
+const LIQUIDATIONS: Partial<Record<ExtendedTradeType, FillLiquidation>> = {
+  [ExtendedTradeType.LIQUIDATION]: {},
+  [ExtendedTradeType.DELEVERAGE]: { method: LiquidationMethod.DELEVERAGE },
 }
 
 /**

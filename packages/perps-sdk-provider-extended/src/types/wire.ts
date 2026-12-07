@@ -3,6 +3,17 @@
 
 type VenueId = string | number
 
+/** Extended's `tradeType` on a trade row. @internal */
+export const ExtendedTradeType = {
+  TRADE: 'TRADE',
+  LIQUIDATION: 'LIQUIDATION',
+  DELEVERAGE: 'DELEVERAGE',
+} as const
+
+/** Union of Extended's `tradeType` wire values. @public */
+export type ExtendedTradeType =
+  (typeof ExtendedTradeType)[keyof typeof ExtendedTradeType]
+
 /** `GET /api/v1/user/balance`. @public */
 export interface ExtendedBalance {
   collateralName: string
@@ -84,7 +95,7 @@ export interface ExtendedTrade {
   fee: string
   builderFee?: string
   isTaker: boolean
-  tradeType: 'TRADE' | 'LIQUIDATION' | 'DELEVERAGE'
+  tradeType: ExtendedTradeType
   createdTime: number
 }
 
