@@ -733,6 +733,25 @@ describe('extendedProvider', () => {
       expect(await store.get(ADDRESS)).toEqual(RENEWED)
     })
 
+    it('keeps the credentials when the LI.FI API refuses the action', async () => {
+      stubFetch({
+        '/api/v1/user/leverage': { status: 401, body: LIFI_401_BODY },
+      })
+      const { provider, store } = await setup()
+      const { executed } = await provider.signActions!(
+        SigningMethod.STARK,
+        [UPDATE_LEVERAGE_STEP],
+        ADDRESS
+      )
+
+      await provider.onExecuteResults?.(ADDRESS, executed)
+
+      expect(executed).toMatchObject([
+        { status: UserActionStatus.Indeterminate },
+      ])
+      expect(await store.get(ADDRESS)).toEqual(CREDENTIALS)
+    })
+
     it('keeps the credentials on an Unauthorized result that Extended did not give', async () => {
       stubFetch({})
       const { provider, store } = await setup()
