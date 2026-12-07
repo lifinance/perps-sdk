@@ -80,7 +80,14 @@ export class ExtendedCredentialStore {
     )
   }
 
-  async remove(address: Address): Promise<void> {
+  /** With `rejectedApiKey`, removes the record only while it still holds that key. */
+  async remove(address: Address, rejectedApiKey?: string): Promise<void> {
+    if (
+      rejectedApiKey !== undefined &&
+      (await this.get(address))?.apiKey !== rejectedApiKey
+    ) {
+      return
+    }
     await this.storage.remove(this.storageKey(address))
   }
 

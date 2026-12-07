@@ -10,6 +10,7 @@ import {
   PerpsSigner,
   PositionSide,
   SigningMethod,
+  type StarkActionStep,
   TimeInForce,
   TriggerCondition,
   UserActionStatus,
@@ -40,6 +41,21 @@ const CREDENTIALS: ExtendedCredentials = {
   accountId: '330870',
   positionId: '430876',
   apiKey: 'test-api-key',
+}
+
+const RENEWED: ExtendedCredentials = { ...CREDENTIALS, apiKey: 'new-api-key' }
+const LIFI_401_BODY =
+  '{"code":2013,"message":"Invalid or unauthorized API key"}'
+const UPDATE_LEVERAGE_STEP: StarkActionStep = {
+  action: ActionType.UPDATE_LEVERAGE,
+  stark: {
+    request: {
+      method: 'PATCH',
+      path: '/api/v1/user/leverage',
+      body: { market: 'BTC-USD', leverage: '10' },
+    },
+    messages: [],
+  },
 }
 
 type Route = { status?: number; body: string }
@@ -253,6 +269,22 @@ describe('extendedProvider', () => {
       expect(account.config).toMatchObject({ apiKeyRegistered: false })
       expect(await store.get(ADDRESS)).toBeNull()
     })
+
+    it('keeps the credentials when the LI.FI API refuses the request', async () => {
+      stubFetch({
+        '/api/v1/user/balance': { status: 401, body: LIFI_401_BODY },
+        '/api/v1/user/positions': { status: 401, body: LIFI_401_BODY },
+      })
+      const { provider, store } = await setup()
+
+      await expect(
+        provider.getAccount({ address: ADDRESS })
+      ).rejects.toMatchObject({
+        code: PerpsErrorCode.ThirdPartyError,
+        message: expect.stringContaining('The LI.FI API refused'),
+      })
+      expect(await store.get(ADDRESS)).toEqual(CREDENTIALS)
+    })
   })
 
   describe('data reads', () => {
@@ -272,6 +304,51 @@ describe('extendedProvider', () => {
       await expect(
         provider.getPositions({ address: ADDRESS })
       ).rejects.toMatchObject({ code: PerpsErrorCode.Unauthorized })
+    })
+
+    it('keep a newer API key stored while Extended refused the earlier one', async () => {
+      stubFetch({ '/api/v1/user/positions': { status: 401, body: '' } })
+      const { provider, store } = await setup()
+      const venueFetch = globalThis.fetch
+      vi.stubGlobal(
+        'fetch',
+        async (input: RequestInfo | URL, init?: RequestInit) => {
+          if (String(input).includes('/api/v1/user/positions')) {
+            await store.set(ADDRESS, RENEWED)
+          }
+          return venueFetch(input, init)
+        }
+      )
+
+      await expect(
+        provider.getPositions({ address: ADDRESS })
+      ).rejects.toMatchObject({ code: PerpsErrorCode.Unauthorized })
+      expect(await store.get(ADDRESS)).toEqual(RENEWED)
+    })
+
+    it('remove the credentials on a 401 straight from Extended', async () => {
+      const fetchMock = vi.fn(async (input: RequestInfo | URL) =>
+        String(input).startsWith(`${BACKEND}/markets`)
+          ? new Response(JSON.stringify(MARKETS_RESPONSE))
+          : new Response(LIFI_401_BODY, { status: 401 })
+      )
+      vi.stubGlobal('fetch', fetchMock)
+      const storage = createMemoryStorage()
+      const store = new ExtendedCredentialStore(
+        storage,
+        DEFAULT_EXTENDED_API_URL
+      )
+      await store.set(ADDRESS, CREDENTIALS)
+      const provider = extendedProvider({
+        storage,
+        apiUrl: DEFAULT_EXTENDED_API_URL,
+      })
+      provider.bind(STUB_CLIENT)
+
+      await expect(
+        provider.getPositions({ address: ADDRESS })
+      ).rejects.toMatchObject({ code: PerpsErrorCode.Unauthorized })
+      expect(await store.get(ADDRESS)).toBeNull()
     })
   })
 
@@ -624,18 +701,51 @@ describe('extendedProvider', () => {
     })
   })
 
-  it('removes the credentials after Extended refuses the API key on an action', async () => {
-    stubFetch({})
-    const { provider, store } = await setup()
+  describe('a refused API key on an action', () => {
+    const refusedLeverageUpdate = async () => {
+      stubFetch({ '/api/v1/user/leverage': { status: 401, body: '' } })
+      const { provider, store } = await setup()
+      const { executed } = await provider.signActions!(
+        SigningMethod.STARK,
+        [UPDATE_LEVERAGE_STEP],
+        ADDRESS
+      )
+      return { provider, store, executed }
+    }
 
-    await provider.onExecuteResults?.(ADDRESS, [
-      {
-        action: ActionType.PLACE_ORDER,
-        status: UserActionStatus.Failed,
-        errorCode: PerpsErrorCode.Unauthorized,
-      },
-    ])
+    it('removes the credentials', async () => {
+      const { provider, store, executed } = await refusedLeverageUpdate()
 
-    expect(await store.get(ADDRESS)).toBeNull()
+      await provider.onExecuteResults?.(ADDRESS, executed)
+
+      expect(executed).toMatchObject([
+        { errorCode: PerpsErrorCode.Unauthorized },
+      ])
+      expect(await store.get(ADDRESS)).toBeNull()
+    })
+
+    it('keeps a newer API key stored after the refusal', async () => {
+      const { provider, store, executed } = await refusedLeverageUpdate()
+      await store.set(ADDRESS, RENEWED)
+
+      await provider.onExecuteResults?.(ADDRESS, executed)
+
+      expect(await store.get(ADDRESS)).toEqual(RENEWED)
+    })
+
+    it('keeps the credentials on an Unauthorized result that Extended did not give', async () => {
+      stubFetch({})
+      const { provider, store } = await setup()
+
+      await provider.onExecuteResults?.(ADDRESS, [
+        {
+          action: ActionType.PLACE_ORDER,
+          status: UserActionStatus.Failed,
+          errorCode: PerpsErrorCode.Unauthorized,
+        },
+      ])
+
+      expect(await store.get(ADDRESS)).toEqual(CREDENTIALS)
+    })
   })
 })

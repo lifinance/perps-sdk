@@ -538,5 +538,25 @@ describe('ExtendedWsProvider', () => {
       ])
       expect(await store.get(ADDRESS)).toBeNull()
     })
+
+    it('keep a newer API key when Extended refuses the earlier one late', async () => {
+      const { provider, feed, store } = await setup()
+      const onError = vi.fn()
+      await provider.subscribe(
+        { dex: 'extended', channel: 'positions', address: ADDRESS },
+        () => {},
+        undefined,
+        onError
+      )
+      const renewed = { ...CREDENTIALS, apiKey: 'new-api-key' }
+      await store.set(ADDRESS, renewed)
+
+      feed(
+        '{"id":"1","error":{"code":-32602,"message":"Invalid auth token"},"jsonrpc":"2.0"}'
+      )
+      await vi.waitFor(() => expect(onError).toHaveBeenCalledTimes(1))
+
+      expect(await store.get(ADDRESS)).toEqual(renewed)
+    })
   })
 })

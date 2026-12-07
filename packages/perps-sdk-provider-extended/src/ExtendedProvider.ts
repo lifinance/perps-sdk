@@ -181,7 +181,13 @@ export const extendedProvider = (
     apiUrl
   )
 
-  const apiClient = (opts?: SDKRequestOptions): ExtendedApiClient => {
+  // The API key that Extended refused on a signed step, read by `onExecuteResults`.
+  const refusedApiKeys = new Map<string, string>()
+
+  const apiClient = (
+    opts?: SDKRequestOptions,
+    onRefusedApiKey?: (apiKey: string) => void
+  ): ExtendedApiClient => {
     const client = requireClient()
     const requestUrl = (
       options.requestUrl ??
@@ -197,6 +203,7 @@ export const extendedProvider = (
         EXTENDED_PROVIDER_KEY
       ),
       fetchImpl: client.config.fetch,
+      onRefusedApiKey,
     })
   }
 
@@ -256,7 +263,7 @@ export const extendedProvider = (
       return await fn(credentials)
     } catch (error) {
       if (isUnauthorized(error)) {
-        await credentialStore.remove(address)
+        await credentialStore.remove(address, credentials.apiKey)
         return fallback.rejected()
       }
       throw error
@@ -887,7 +894,9 @@ export const extendedProvider = (
     ): Promise<SignActionsResult> {
       return extendedSignActions(
         {
-          client: apiClient(),
+          client: apiClient(undefined, (apiKey) =>
+            refusedApiKeys.set(address.toLowerCase(), apiKey)
+          ),
           credentialStore,
           baseUrl: apiUrl,
           signingDomain: EXTENDED_SIGNING_DOMAIN,
@@ -920,8 +929,10 @@ export const extendedProvider = (
           result.status === UserActionStatus.Failed &&
           result.errorCode === PerpsErrorCode.Unauthorized
       )
-      if (unauthorized) {
-        await credentialStore.remove(address)
+      const refusedApiKey = refusedApiKeys.get(address.toLowerCase())
+      if (unauthorized && refusedApiKey !== undefined) {
+        refusedApiKeys.delete(address.toLowerCase())
+        await credentialStore.remove(address, refusedApiKey)
       }
       return undefined
     },
