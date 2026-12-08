@@ -93,9 +93,9 @@ pnpm workspace — Node `>=26.13.0` (the `engines` field of `package.json`), pnp
 | `pnpm check:write:unsafe` | Biome auto-fix, including unsafe fixes |
 | `pnpm check:types` | TypeScript type checking across packages and `examples/` |
 | `pnpm check:types:spec` | TypeScript type checking for `*.spec.ts` files (excluded from `check:types`) |
-| `pnpm check:circular-deps` | madge circular-dependency check |
-| `pnpm knip:check` | Report unused files, deps, and exports |
-| `pnpm knip:write` | Apply the `knip` fixes |
+| `pnpm check:circular-deps` | Check production packages for import cycles with Fallow |
+| `pnpm fallow:deps` | Check for new unused files, dependency issues, and unresolved imports |
+| `pnpm exec fallow fix --dry-run` | Preview optional fixes, including changes to exports |
 | `pnpm clean` | Delete the build output of every package |
 | `pnpm clean:modules` | Delete every `node_modules` directory |
 
@@ -109,11 +109,11 @@ Husky runs three hooks after `pnpm install`:
 
 | Hook | Runs |
 | --- | --- |
-| `pre-commit` | [`scripts/check-no-local-links.sh`](./scripts/check-no-local-links.sh), then `pnpm pre-commit` (`check`, `check:types`, `check:types:spec`, `check:circular-deps`, `knip:check`) |
+| `pre-commit` | [`scripts/check-no-local-links.sh`](./scripts/check-no-local-links.sh), then `pnpm pre-commit` (`check`, `check:types`, `check:types:spec`, `check:circular-deps`, `fallow:deps`) |
 | `commit-msg` | `commitlint` with the Conventional Commits config |
 | `pre-push` | `pnpm test:changed`: `test:changed` in each package, one package at a time |
 
-CI ([`.github/workflows/checks.yaml`](./.github/workflows/checks.yaml)) runs `check`, `build`, `check:types`, `check:types:spec`, `check:circular-deps`, `knip:check`, and the full `test` script of each package.
+CI ([`.github/workflows/checks.yaml`](./.github/workflows/checks.yaml)) runs `check`, `build`, `check:types`, `check:types:spec`, `check:circular-deps`, `fallow:deps`, and the full `test` script of each package.
 
 ## Publishing
 
