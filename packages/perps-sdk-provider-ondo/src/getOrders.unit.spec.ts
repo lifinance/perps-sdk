@@ -185,13 +185,16 @@ describe('Ondo getOrders', () => {
       expect(request.authorization).toBe('Bearer session-jwt')
     }
   })
-  it('reads terminal regular orders and finished TWAPs from the history queries', async () => {
+  it.each([
+    'completed',
+    'finished',
+  ])('reads terminal regular orders and %s TWAPs from the history queries', async (orderStatus) => {
     const { provider, requests } = await setup((url) => ({
       result:
         url.pathname === '/v1/perps/twap/orders/history'
           ? [
               twapFixture({
-                orderStatus: 'completed',
+                orderStatus,
                 filledSize: '12',
                 finishTime: '2026-04-01T15:00:00Z',
               }),
