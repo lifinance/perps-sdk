@@ -1154,6 +1154,26 @@ describe('extendedProvider', () => {
       expect(items[0]).not.toHaveProperty('liquidatedNotionalPosition')
     })
 
+    it('skips the maker side of a deleverage trade', async () => {
+      stubFetch({
+        '/api/v1/user/trades?type=liquidation': { body: page([]) },
+        '/api/v1/user/trades?type=deleverage': {
+          body: page([
+            { ...forcedTrade(3, 200, 'DELEVERAGE'), isTaker: false },
+            forcedTrade(4, 150, 'DELEVERAGE'),
+          ]),
+        },
+      })
+      const { provider } = await setup()
+
+      const { items } = await provider.getActivity({
+        address: ADDRESS,
+        type: [ActivityType.LIQUIDATION],
+      })
+
+      expect(items.map((item) => item.id)).toEqual(['liquidation-4'])
+    })
+
     it('refuses a malformed cursor', async () => {
       stubFetch(allSources)
       const { provider } = await setup()
