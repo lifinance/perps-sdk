@@ -513,7 +513,7 @@ describe('ExtendedWsProvider', () => {
       ])
     })
 
-    it('mark liquidation and deleverage trades on the fills stream', async () => {
+    it('mark the taker side of liquidation and deleverage trades on the fills stream', async () => {
       const { provider, feed } = await setup()
       const fills = collect()
       await provider.subscribe(
@@ -527,6 +527,7 @@ describe('ExtendedWsProvider', () => {
             tradeRow('2123010000000000011', 'TRADE'),
             tradeRow('2123010000000000012', 'LIQUIDATION'),
             tradeRow('2123010000000000013', 'DELEVERAGE'),
+            tradeRow('2123010000000000014', 'DELEVERAGE', false),
           ],
         })
       )
@@ -536,10 +537,11 @@ describe('ExtendedWsProvider', () => {
       expect(
         event.channel === 'fills' &&
           event.data.map((fill) => [fill.id, fill.liquidation])
-      ).toEqual([
+      ).toStrictEqual([
         ['2123010000000000011', undefined],
         ['2123010000000000012', {}],
         ['2123010000000000013', { method: LiquidationMethod.DELEVERAGE }],
+        ['2123010000000000014', undefined],
       ])
     })
 

@@ -371,13 +371,15 @@ describe('extendedProvider', () => {
     expect(pagination.hasMore).toBe(false)
   })
 
-  it('getFills marks liquidation and deleverage trades', async () => {
+  it('getFills marks the taker side of liquidation and deleverage trades', async () => {
     stubFetch({
       '/api/v1/user/trades': {
         body: venueBody([
           tradeRow('2123010000000000011', 'TRADE'),
           tradeRow('2123010000000000012', 'LIQUIDATION'),
           tradeRow('2123010000000000013', 'DELEVERAGE'),
+          tradeRow('2123010000000000014', 'DELEVERAGE', false),
+          tradeRow('2123010000000000015', 'FORCE_CLOSE'),
         ]),
       },
     })
@@ -385,10 +387,12 @@ describe('extendedProvider', () => {
 
     const { items } = await provider.getFills({ address: ADDRESS, limit: 20 })
 
-    expect(items.map((fill) => fill.liquidation)).toEqual([
+    expect(items.map((fill) => fill.liquidation)).toStrictEqual([
       undefined,
       {},
       { method: LiquidationMethod.DELEVERAGE },
+      undefined,
+      undefined,
     ])
   })
 

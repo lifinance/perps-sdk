@@ -14,24 +14,37 @@ import {
 } from '@lifi/perps-types'
 import { type ExtendedTrade, ExtendedTradeType } from '../types/wire.js'
 
+// The liquidated account trades as the taker; the maker of a forced trade is
+// its counterparty (the Extended Vault, or the deleveraged profitable trader).
 // Extended reports no liquidation method and no mark price on a forced trade.
-const LIQUIDATIONS: Partial<Record<ExtendedTradeType, FillLiquidation>> = {
-  [ExtendedTradeType.LIQUIDATION]: {},
-  [ExtendedTradeType.DELEVERAGE]: { method: LiquidationMethod.DELEVERAGE },
+const mapFillLiquidation = (
+  trade: ExtendedTrade
+): FillLiquidation | undefined => {
+  if (!trade.isTaker) {
+    return undefined
+  }
+  switch (trade.tradeType) {
+    case ExtendedTradeType.LIQUIDATION:
+      return {}
+    case ExtendedTradeType.DELEVERAGE:
+      return { method: LiquidationMethod.DELEVERAGE }
+    default:
+      return undefined
+  }
 }
 
 /**
  * Map an Extended trade to a {@link Fill}. Extended charges the fee in the
  * market's quote asset. The trade does not say how it changed the position,
- * so the classification is the bare side. A liquidation or deleverage trade
- * carries {@link Fill.liquidation}.
+ * so the classification is the bare side. The taker side of a liquidation or
+ * deleverage trade carries {@link Fill.liquidation}.
  *
  * @public
  */
 export const mapFill = (trade: ExtendedTrade, market: MarketDisplay): Fill => {
   const asset = market.quoteAsset.displaySymbol
   const isBuy = trade.side === 'BUY'
-  const liquidation = LIQUIDATIONS[trade.tradeType]
+  const liquidation = mapFillLiquidation(trade)
   return buildFill(
     {
       id: String(trade.id),
@@ -48,7 +61,7 @@ export const mapFill = (trade: ExtendedTrade, market: MarketDisplay): Fill => {
         : {}),
       classification: isBuy ? FillClassification.BUY : FillClassification.SELL,
       createdAt: timestampToIsoString(trade.createdTime),
-      ...(liquidation === undefined ? {} : { liquidation: { ...liquidation } }),
+      ...(liquidation === undefined ? {} : { liquidation }),
     },
     undefined
   )

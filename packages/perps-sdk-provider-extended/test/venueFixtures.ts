@@ -180,7 +180,8 @@ export const OPEN_ORDERS = [
 /** A BTC-USD trade of the test account, with the given Extended trade type. */
 export const tradeRow = (
   id: string,
-  tradeType: 'TRADE' | 'LIQUIDATION' | 'DELEVERAGE'
+  tradeType: 'TRADE' | 'LIQUIDATION' | 'DELEVERAGE' | 'FORCE_CLOSE',
+  isTaker = true
 ) => ({
   id: bigId(id),
   accountId: 330870,
@@ -193,5 +194,5 @@ export const tradeRow = (
   fee: '0.315',
   tradeType,
   createdTime: 1794998345219,
-  isTaker: true,
+  isTaker,
 })

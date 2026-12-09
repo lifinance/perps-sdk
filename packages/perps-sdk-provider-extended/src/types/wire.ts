@@ -8,6 +8,8 @@ export const ExtendedTradeType = {
   TRADE: 'TRADE',
   LIQUIDATION: 'LIQUIDATION',
   DELEVERAGE: 'DELEVERAGE',
+  FORCE_CLOSE: 'FORCE_CLOSE',
+  CONVERSION: 'CONVERSION',
 } as const
 
 /** Union of Extended's `tradeType` wire values. @public */
