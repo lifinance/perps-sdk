@@ -1,6 +1,7 @@
 import {
   absDecimalString,
   divideDecimalString,
+  safeAbsDecimalString,
   timestampToIsoString,
 } from '@lifi/perps-sdk'
 import {
@@ -8,13 +9,16 @@ import {
   type Asset,
   type DepositActivity,
   type FundingActivity,
+  type LiquidationActivity,
   type MarketDisplay,
   type WithdrawalActivity,
 } from '@lifi/perps-types'
 import { EXTENDED_PROVIDER_KEY } from '../constants.js'
 import type {
   ExtendedAssetOperation,
+  ExtendedForcedTradeType,
   ExtendedFundingPayment,
+  ExtendedTrade,
 } from '../types/wire.js'
 
 /**
@@ -76,5 +80,34 @@ export const mapFundingPayment = (
     amount: payment.fundingFee,
     positionSize: payment.side === 'SHORT' ? `-${size}` : size,
     fundingRate: payment.fundingRate,
+  }
+}
+
+const FORCED_TRADE_TYPES: ReadonlySet<string> =
+  new Set<ExtendedForcedTradeType>(['LIQUIDATION', 'DELEVERAGE'])
+
+/**
+ * Map an Extended liquidation or deleverage trade to a liquidation activity
+ * for its market and size, or `null` for another trade type. Extended reports
+ * no account value or margin mode on the trade.
+ *
+ * @public
+ */
+export const mapLiquidationTrade = (
+  trade: ExtendedTrade,
+  market: MarketDisplay
+): LiquidationActivity | null => {
+  if (!FORCED_TRADE_TYPES.has(trade.tradeType)) {
+    return null
+  }
+  const notional =
+    trade.value === undefined ? undefined : safeAbsDecimalString(trade.value)
+  return {
+    id: `liquidation-${trade.id}`,
+    provider: EXTENDED_PROVIDER_KEY,
+    timestamp: timestampToIsoString(trade.createdTime),
+    type: ActivityType.LIQUIDATION,
+    ...(notional === undefined ? {} : { liquidatedNotionalPosition: notional }),
+    liquidatedPositions: [{ market, size: trade.qty }],
   }
 }

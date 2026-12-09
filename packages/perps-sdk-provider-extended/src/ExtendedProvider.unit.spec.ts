@@ -1,4 +1,8 @@
-import { createMemoryStorage, type PerpsSDKClient } from '@lifi/perps-sdk'
+import {
+  createMemoryStorage,
+  type PerpsSDKClient,
+  type ProviderGetActivityParams,
+} from '@lifi/perps-sdk'
 import {
   ActionRelay,
   ActionType,
@@ -61,15 +65,17 @@ function stubFetch(venue: Record<string, Route>) {
         path,
         apiKey: new Headers(init?.headers).get('x-api-key'),
       })
-      // A cursor request reads `<path>?cursor=<id>`, or an empty last page.
+      // Routes may name `type` and `cursor`; an unknown cursor reads an empty last page.
       const [base, query] = path.split('?')
-      const cursor = new URLSearchParams(query).get('cursor')
+      const search = new URLSearchParams(query)
+      const cursor = search.get('cursor')
+      const routeQuery = (['type', 'cursor'] as const)
+        .filter((name) => search.has(name))
+        .map((name) => `${name}=${search.get(name)}`)
+        .join('&')
       const route =
-        cursor === null
-          ? venue[base]
-          : (venue[`${base}?cursor=${cursor}`] ?? {
-              body: '{"status":"OK","data":[]}',
-            })
+        venue[routeQuery === '' ? base : `${base}?${routeQuery}`] ??
+        (cursor === null ? venue[base] : { body: '{"status":"OK","data":[]}' })
       if (route === undefined) {
         return new Response('{"status":"ERROR","error":{"code":404}}', {
           status: 404,
@@ -744,13 +750,14 @@ describe('extendedProvider', () => {
 
     const { items, pagination } = await provider.getActivity({
       address: ADDRESS,
+      type: [ActivityType.DEPOSIT, ActivityType.WITHDRAWAL],
     })
 
     expect(calls.map((call) => call.path)).toEqual([
       '/api/v1/user/assetOperations?limit=100',
     ])
     // Extended sends a cursor on its last page too; the next, empty page ends the data.
-    expect(pagination).toMatchObject({ hasMore: true, cursor: '2' })
+    expect(pagination.hasMore).toBe(true)
 
     expect(items).toEqual([
       expect.objectContaining({
@@ -764,6 +771,281 @@ describe('extendedProvider', () => {
         amount: '19.989996',
       }),
     ])
+  })
+
+  describe('getActivity sources', () => {
+    const operation = (id: number, time: number) => ({
+      id,
+      type: 'DEPOSIT',
+      status: 'COMPLETED',
+      amount: '5',
+      fee: '0',
+      time,
+    })
+    const payment = (id: number, paidTime: number) => ({
+      id,
+      market: 'BTC-USD',
+      side: 'LONG',
+      size: '0.01',
+      value: '600',
+      markPrice: '60000',
+      fundingFee: '-0.0078',
+      fundingRate: '0.000013',
+      paidTime,
+    })
+    const forcedTrade = (
+      id: number,
+      createdTime: number,
+      tradeType: 'LIQUIDATION' | 'DELEVERAGE',
+      market = 'BTC-USD'
+    ) => ({
+      id,
+      market,
+      orderId: id,
+      side: 'SELL',
+      price: '60000',
+      qty: '0.01',
+      value: '600',
+      fee: '0.3',
+      tradeType,
+      createdTime,
+      isTaker: true,
+    })
+    const page = (data: unknown[], cursor?: number) =>
+      JSON.stringify({
+        status: 'OK',
+        data,
+        pagination: cursor === undefined ? {} : { cursor },
+      })
+    const allSources = {
+      '/api/v1/user/assetOperations': { body: page([operation(1, 400)]) },
+      '/api/v1/user/funding/history': { body: page([payment(2, 300)]) },
+      '/api/v1/user/trades?type=liquidation': {
+        body: page([forcedTrade(3, 200, 'LIQUIDATION')]),
+      },
+      '/api/v1/user/trades?type=deleverage': {
+        body: page([forcedTrade(4, 100, 'DELEVERAGE')]),
+      },
+    }
+    const basePaths = (calls: { path: string }[]) =>
+      calls.map((call) =>
+        call.path.replace(/&?(limit|startTime)=\d+/g, '').replace('?&', '?')
+      )
+
+    it('reads every source without a type filter, newest first', async () => {
+      stubFetch(allSources)
+      const { provider } = await setup()
+
+      const { items, pagination } = await provider.getActivity({
+        address: ADDRESS,
+      })
+
+      expect(items.map((item) => [item.id, item.type])).toEqual([
+        ['1', ActivityType.DEPOSIT],
+        ['2', ActivityType.FUNDING],
+        ['liquidation-3', ActivityType.LIQUIDATION],
+        ['liquidation-4', ActivityType.LIQUIDATION],
+      ])
+      expect(pagination.hasMore).toBe(false)
+    })
+
+    it('reads deposits and funding for [DEPOSIT, FUNDING]', async () => {
+      const calls = stubFetch(allSources)
+      const { provider } = await setup()
+
+      const { items } = await provider.getActivity({
+        address: ADDRESS,
+        type: [ActivityType.DEPOSIT, ActivityType.FUNDING],
+      })
+
+      expect(items.map((item) => item.type)).toEqual([
+        ActivityType.DEPOSIT,
+        ActivityType.FUNDING,
+      ])
+      expect(basePaths(calls)).toEqual([
+        '/api/v1/user/assetOperations?',
+        '/api/v1/user/funding/history?',
+      ])
+    })
+
+    it('maps liquidation and deleverage trades for [LIQUIDATION]', async () => {
+      const calls = stubFetch({
+        '/api/v1/user/trades?type=liquidation': {
+          body: page([
+            forcedTrade(3, 200, 'LIQUIDATION'),
+            forcedTrade(5, 150, 'LIQUIDATION', 'UNKNOWN-USD'),
+          ]),
+        },
+        '/api/v1/user/trades?type=deleverage': {
+          body: page([forcedTrade(4, 100, 'DELEVERAGE')]),
+        },
+      })
+      const { provider } = await setup()
+
+      const { items } = await provider.getActivity({
+        address: ADDRESS,
+        type: [ActivityType.LIQUIDATION],
+      })
+
+      expect(basePaths(calls)).toEqual([
+        '/api/v1/user/trades?type=liquidation',
+        '/api/v1/user/trades?type=deleverage',
+      ])
+      expect(items).toEqual([
+        {
+          id: 'liquidation-3',
+          provider: 'extended',
+          timestamp: new Date(200).toISOString(),
+          type: ActivityType.LIQUIDATION,
+          liquidatedNotionalPosition: '600',
+          liquidatedPositions: [
+            {
+              market: expect.objectContaining({ id: 'BTC-USD' }),
+              size: '0.01',
+            },
+          ],
+        },
+        expect.objectContaining({ id: 'liquidation-4' }),
+      ])
+    })
+
+    it('walks two pages with one cursor, each row once', async () => {
+      stubFetch({
+        '/api/v1/user/assetOperations': {
+          body: page([operation(9, 900), operation(7, 700)], 7),
+        },
+        '/api/v1/user/funding/history': {
+          body: page([payment(8, 800), payment(6, 600)], 6),
+        },
+      })
+      const { provider } = await setup()
+      const request: ProviderGetActivityParams = {
+        address: ADDRESS,
+        type: [ActivityType.DEPOSIT, ActivityType.FUNDING],
+        limit: 3,
+      }
+
+      const first = await provider.getActivity(request)
+      const second = await provider.getActivity({
+        ...request,
+        cursor: first.pagination.cursor,
+      })
+
+      expect(first.items.map((item) => item.id)).toEqual(['9', '8', '7'])
+      expect(first.pagination.hasMore).toBe(true)
+      expect(second.items.map((item) => item.id)).toEqual(['6'])
+      expect(second.pagination.hasMore).toBe(false)
+    })
+
+    it('stops reading a source that ended while another goes on', async () => {
+      const calls = stubFetch({
+        '/api/v1/user/assetOperations': { body: page([operation(9, 900)]) },
+        '/api/v1/user/funding/history': { body: page([payment(8, 800)], 8) },
+        '/api/v1/user/funding/history?cursor=8': {
+          body: page([payment(6, 600)], 6),
+        },
+      })
+      const { provider } = await setup()
+      const request: ProviderGetActivityParams = {
+        address: ADDRESS,
+        type: [ActivityType.DEPOSIT, ActivityType.FUNDING],
+        limit: 5,
+      }
+
+      const first = await provider.getActivity(request)
+      calls.length = 0
+      const second = await provider.getActivity({
+        ...request,
+        cursor: first.pagination.cursor,
+      })
+
+      expect(basePaths(calls)).toEqual([
+        '/api/v1/user/funding/history?cursor=8',
+      ])
+      expect(second.items.map((item) => item.id)).toEqual(['6'])
+      expect(second.pagination.hasMore).toBe(true)
+    })
+
+    it('keeps a row older than an unread row of a source with more for a later page', async () => {
+      stubFetch({
+        '/api/v1/user/assetOperations': {
+          body: page([operation(10, 1000), operation(9, 900)], 2),
+        },
+        '/api/v1/user/assetOperations?cursor=2': {
+          body: page([operation(85, 850)]),
+        },
+        '/api/v1/user/funding/history': {
+          body: page([payment(8, 800), payment(7, 700), payment(6, 600)]),
+        },
+      })
+      const { provider } = await setup()
+      const request: ProviderGetActivityParams = {
+        address: ADDRESS,
+        type: [ActivityType.DEPOSIT, ActivityType.FUNDING],
+        limit: 3,
+      }
+
+      const pages: string[][] = []
+      let cursor: string | undefined
+      do {
+        const { items, pagination } = await provider.getActivity({
+          ...request,
+          ...(cursor === undefined ? {} : { cursor }),
+        })
+        pages.push(items.map((item) => item.id))
+        cursor = pagination.cursor
+      } while (cursor !== undefined)
+
+      expect(pages).toEqual([['10', '9'], ['85', '8', '7'], ['6']])
+    })
+
+    it('sends the time window to the sources that take it', async () => {
+      const calls = stubFetch(allSources)
+      const { provider } = await setup()
+
+      await provider.getActivity({
+        address: ADDRESS,
+        startTime: 50,
+        endTime: 500,
+      })
+
+      expect(calls.map((call) => call.path)).toEqual([
+        '/api/v1/user/assetOperations?startTime=50&endTime=500&limit=100',
+        '/api/v1/user/funding/history?startTime=50&limit=100',
+        '/api/v1/user/trades?type=liquidation&endTime=500&limit=100',
+        '/api/v1/user/trades?type=deleverage&endTime=500&limit=100',
+      ])
+    })
+
+    it('skips a trade that is not a liquidation or a deleverage', async () => {
+      stubFetch({
+        '/api/v1/user/trades?type=liquidation': {
+          body: page([
+            { ...forcedTrade(3, 200, 'LIQUIDATION'), tradeType: 'FORCE_CLOSE' },
+            { ...forcedTrade(5, 150, 'LIQUIDATION'), value: 'n/a' },
+          ]),
+        },
+        '/api/v1/user/trades?type=deleverage': { body: page([]) },
+      })
+      const { provider } = await setup()
+
+      const { items } = await provider.getActivity({
+        address: ADDRESS,
+        type: [ActivityType.LIQUIDATION],
+      })
+
+      expect(items).toEqual([expect.objectContaining({ id: 'liquidation-5' })])
+      expect(items[0]).not.toHaveProperty('liquidatedNotionalPosition')
+    })
+
+    it('refuses a malformed cursor', async () => {
+      stubFetch(allSources)
+      const { provider } = await setup()
+
+      await expect(
+        provider.getActivity({ address: ADDRESS, cursor: 'not-a-cursor' })
+      ).rejects.toMatchObject({ code: PerpsErrorCode.ValidationError })
+    })
   })
 
   it('getActivity maps funding payments with the venue sign', async () => {

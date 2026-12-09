@@ -103,12 +103,19 @@ export interface ExtendedTrade {
   side: 'BUY' | 'SELL'
   price: string
   qty: string
+  value?: string
   fee: string
   builderFee?: string
   isTaker: boolean
-  tradeType: 'TRADE' | 'LIQUIDATION' | 'DELEVERAGE'
+  tradeType: 'TRADE' | ExtendedForcedTradeType | 'FORCE_CLOSE' | 'CONVERSION'
   createdTime: number
 }
+
+/** `tradeType` of a trade that liquidated or deleveraged the account. @public */
+export type ExtendedForcedTradeType = 'LIQUIDATION' | 'DELEVERAGE'
+
+/** `type` query filter of `GET /api/v1/user/trades`. @public */
+export type ExtendedTradeQueryType = 'trade' | 'liquidation' | 'deleverage'
 
 /** `GET /api/v1/user/assetOperations`. @public */
 export interface ExtendedAssetOperation {
