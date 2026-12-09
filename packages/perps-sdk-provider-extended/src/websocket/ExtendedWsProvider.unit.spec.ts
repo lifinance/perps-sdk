@@ -1,5 +1,10 @@
-import { createMemoryStorage, createPerpsClient } from '@lifi/perps-sdk'
 import {
+  createMemoryStorage,
+  createPerpsClient,
+  WS_CHANNEL_TEARDOWN_LINGER_MS,
+} from '@lifi/perps-sdk'
+import {
+  LiquidationMethod,
   type OrderbookResponse,
   OrderStatus,
   OrderType,
@@ -13,6 +18,7 @@ import {
   MARKETS_RESPONSE,
   OPEN_ORDERS,
   OPEN_POSITION,
+  tradeRow,
   venueBody,
 } from '../../test/venueFixtures.js'
 import {
@@ -511,6 +517,262 @@ describe('ExtendedWsProvider', () => {
       ])
     })
 
+    describe('a refused subscribe', () => {
+      const refuse = (
+        sent: Record<string, unknown>[],
+        scope: string,
+        code?: number
+      ) => {
+        const request = sent.find(
+          (frame) =>
+            frame.method === 'subscribe' &&
+            (frame.params as { scope: string }).scope === scope
+        )
+        return JSON.stringify({
+          id: request?.id,
+          error: { code, message: 'Refused' },
+          jsonrpc: '2.0',
+        })
+      }
+
+      it('rejects the public channel with the Extended code and drops its wire', async () => {
+        const { provider, feed, sent } = await setup()
+        const log = vi.spyOn(console, 'error').mockImplementation(() => {})
+        const onError = vi.fn()
+        await provider.subscribe(
+          { dex: 'extended', channel: 'orderbook', marketId: 'ETH-USD' },
+          () => {},
+          undefined,
+          onError
+        )
+
+        feed(refuse(sent, 'orderbooks', 1001))
+
+        expect(onError).toHaveBeenCalledTimes(1)
+        expect(onError.mock.calls[0][0]).toMatchObject({
+          code: PerpsErrorCode.ExchangeRejected,
+          tool: 'extended',
+          message: expect.stringContaining('Refused (code 1001)'),
+        })
+        expect(Reflect.get(provider, 'wireSubs').size).toBe(0)
+        expect(sent.map(({ method }) => method)).toEqual(['subscribe'])
+        expect(log).not.toHaveBeenCalled()
+      })
+
+      it('leaves the code out of the message when the reply has no code', async () => {
+        const { provider, feed, sent } = await setup()
+        const onError = vi.fn()
+        await provider.subscribe(
+          { dex: 'extended', channel: 'orderbook', marketId: 'ETH-USD' },
+          () => {},
+          undefined,
+          onError
+        )
+
+        feed(refuse(sent, 'orderbooks'))
+
+        expect(onError.mock.calls[0][0].message).toBe(
+          'Extended refused the orderbooks.ETH-USD subscription: Refused.'
+        )
+      })
+
+      it('rejects a two-wire channel once and drops both wires', async () => {
+        const { provider, feed, sent } = await setup()
+        const onError = vi.fn()
+        await provider.subscribe(
+          { dex: 'extended', channel: 'marketsContext' },
+          () => {},
+          undefined,
+          onError
+        )
+
+        feed(refuse(sent, 'funding-rates', 1001))
+
+        expect(onError).toHaveBeenCalledTimes(1)
+        expect(onError.mock.calls[0][0].code).toBe(
+          PerpsErrorCode.ExchangeRejected
+        )
+        expect(sent.at(-1)).toMatchObject({
+          method: 'unsubscribe',
+          params: { subscription: 'prices.mark.all' },
+        })
+        expect(Reflect.get(provider, 'wireSubs').size).toBe(0)
+      })
+
+      it('ignores a late refusal of an earlier request when the channel opened again', async () => {
+        const { provider, feed, sent } = await setup()
+        const log = vi.spyOn(console, 'error').mockImplementation(() => {})
+        const unsubscribe = await provider.subscribe(
+          { dex: 'extended', channel: 'orderbook', marketId: 'ETH-USD' },
+          () => {},
+          undefined,
+          () => {}
+        )
+        vi.useFakeTimers()
+        unsubscribe()
+        await vi.advanceTimersByTimeAsync(WS_CHANNEL_TEARDOWN_LINGER_MS)
+        vi.useRealTimers()
+        const onError = vi.fn()
+        await provider.subscribe(
+          { dex: 'extended', channel: 'orderbook', marketId: 'ETH-USD' },
+          () => {},
+          undefined,
+          onError
+        )
+        expect(sent.map(({ method }) => method)).toEqual([
+          'subscribe',
+          'unsubscribe',
+          'subscribe',
+        ])
+
+        feed(refuse(sent, 'orderbooks', 1001))
+
+        expect(onError).not.toHaveBeenCalled()
+        expect(Reflect.get(provider, 'wireSubs').size).toBe(1)
+        expect(log).toHaveBeenCalledTimes(1)
+      })
+
+      it('does not replay the refused wire on reconnect', async () => {
+        const { provider, feed, sent } = await setup()
+        await provider.subscribe(
+          { dex: 'extended', channel: 'orderbook', marketId: 'ETH-USD' },
+          () => {},
+          undefined,
+          () => {}
+        )
+        feed(refuse(sent, 'orderbooks', 1001))
+
+        sent.length = 0
+        await Reflect.get(provider, 'replaySubs').call(provider)
+
+        expect(sent).toEqual([])
+      })
+
+      it('keeps a channel on another wire open', async () => {
+        const { provider, feed, sent } = await setup()
+        const trades = collect()
+        const onTradesError = vi.fn()
+        await provider.subscribe(
+          { dex: 'extended', channel: 'trades', marketId: 'BTC-USD' },
+          trades.listener,
+          undefined,
+          onTradesError
+        )
+        await provider.subscribe(
+          { dex: 'extended', channel: 'orderbook', marketId: 'ETH-USD' },
+          () => {},
+          undefined,
+          () => {}
+        )
+
+        feed(refuse(sent, 'orderbooks', 1001))
+        feed(
+          '{"type":"TRADES","data":[{"i":1,"m":"BTC-USD","S":"BUY","tT":"TRADE","T":1795013213764,"p":"63180","q":"0.00012"}],"ts":1795013269715,"seq":0,"subscription":"trades.BTC-USD"}'
+        )
+
+        expect(onTradesError).not.toHaveBeenCalled()
+        expect(trades.events).toHaveLength(1)
+      })
+
+      it('rejects the account channels on another code and keeps the credentials', async () => {
+        const { provider, feed, sent, store } = await setup()
+        const onError = vi.fn()
+        await provider.subscribe(
+          { dex: 'extended', channel: 'positions', address: ADDRESS },
+          () => {},
+          undefined,
+          onError
+        )
+        await provider.subscribe(
+          { dex: 'extended', channel: 'fills', address: ADDRESS },
+          () => {},
+          undefined,
+          onError
+        )
+
+        feed(refuse(sent, 'account', 429))
+
+        expect(onError.mock.calls.map(([error]) => error.code)).toEqual([
+          PerpsErrorCode.ExchangeRejected,
+          PerpsErrorCode.ExchangeRejected,
+        ])
+        expect(Reflect.get(provider, 'wireSubs').size).toBe(0)
+        expect(await store.get(ADDRESS)).not.toBeNull()
+      })
+    })
+
+    it('map a TWAP order frame', async () => {
+      const { provider, feed } = await setup()
+      const orders = collect()
+      await provider.subscribe(
+        { dex: 'extended', channel: 'orderUpdates', address: ADDRESS },
+        orders.listener
+      )
+
+      feed(
+        frame('account.330870', 0, 'ACCOUNT.ORDER', {
+          isSnapshot: true,
+          orders: [
+            {
+              ...OPEN_ORDERS[1],
+              type: 'TWAP',
+              status: 'NEW',
+              twap: {
+                durationSeconds: 600,
+                frequencySeconds: 30,
+                randomise: true,
+              },
+            },
+          ],
+        })
+      )
+
+      expect(
+        orders.events[0]?.channel === 'orderUpdates' &&
+          orders.events[0].data.orders
+      ).toMatchObject([
+        {
+          orderId: '2123010000000000003',
+          type: OrderType.TWAP,
+          status: OrderStatus.OPEN,
+          filledSize: '0',
+          durationSeconds: 600,
+        },
+      ])
+    })
+
+    it('mark the taker side of liquidation and deleverage trades on the fills stream', async () => {
+      const { provider, feed } = await setup()
+      const fills = collect()
+      await provider.subscribe(
+        { dex: 'extended', channel: 'fills', address: ADDRESS },
+        fills.listener
+      )
+
+      feed(
+        frame('account.330870', 0, 'ACCOUNT.TRADE', {
+          trades: [
+            tradeRow('2123010000000000011', 'TRADE'),
+            tradeRow('2123010000000000012', 'LIQUIDATION'),
+            tradeRow('2123010000000000013', 'DELEVERAGE'),
+            tradeRow('2123010000000000014', 'DELEVERAGE', false),
+          ],
+        })
+      )
+
+      expect(fills.events).toHaveLength(1)
+      const [event] = fills.events
+      expect(
+        event.channel === 'fills' &&
+          event.data.map((fill) => [fill.id, fill.liquidation])
+      ).toStrictEqual([
+        ['2123010000000000011', undefined],
+        ['2123010000000000012', {}],
+        ['2123010000000000013', { method: LiquidationMethod.DELEVERAGE }],
+        ['2123010000000000014', undefined],
+      ])
+    })
+
     it('reject every account channel and remove the credentials when Extended refuses the key', async () => {
       const { provider, feed, store } = await setup()
       const onError = vi.fn()
@@ -537,6 +799,48 @@ describe('ExtendedWsProvider', () => {
         PerpsErrorCode.Unauthorized,
       ])
       expect(await store.get(ADDRESS)).toBeNull()
+    })
+
+    it('keeps a newer API key when Extended refuses the earlier one late, and subscribes with it', async () => {
+      const { provider, feed, store, sent } = await setup()
+      const onError = vi.fn()
+      await provider.subscribe(
+        { dex: 'extended', channel: 'positions', address: ADDRESS },
+        () => {},
+        undefined,
+        onError
+      )
+      const renewed = { ...CREDENTIALS, apiKey: 'new-api-key' }
+      await store.set(ADDRESS, renewed)
+
+      feed(
+        '{"id":"1","error":{"code":-32602,"message":"Invalid auth token"},"jsonrpc":"2.0"}'
+      )
+      await vi.waitFor(() => expect(sent).toHaveLength(2))
+
+      expect(sent[1]).toMatchObject({
+        id: '2',
+        method: 'subscribe',
+        params: { scope: 'account', apiKey: 'new-api-key' },
+      })
+      expect(onError).not.toHaveBeenCalled()
+      expect(await store.get(ADDRESS)).toEqual(renewed)
+    })
+
+    it('keeps the credentials when Extended refuses a market subscription', async () => {
+      const { provider, feed, store } = await setup()
+      vi.spyOn(console, 'error').mockImplementation(() => undefined)
+      await provider.subscribe(
+        { dex: 'extended', channel: 'orderbook', marketId: 'ETH-USD' },
+        () => {}
+      )
+
+      feed(
+        '{"id":"1","error":{"code":-32602,"message":"Invalid params"},"jsonrpc":"2.0"}'
+      )
+      await Promise.resolve()
+
+      expect(await store.get(ADDRESS)).toEqual(CREDENTIALS)
     })
   })
 })

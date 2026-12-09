@@ -16,6 +16,9 @@ export const EXTENDED_USER_AGENT = 'lifi-perps-sdk'
 /** Page size sent when the caller gives none: Extended returns a cursor on the last page too. @internal */
 export const EXTENDED_DEFAULT_PAGE_LIMIT = 100
 
+/** Venue requests one paged read may send before it returns the cursor where it stopped. @internal */
+export const EXTENDED_MAX_PAGE_REQUESTS = 5
+
 /**
  * Extended's flat fee schedule (0 bps maker / 2.5 bps taker), the same for
  * every account and market.

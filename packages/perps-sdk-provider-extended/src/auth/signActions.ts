@@ -35,7 +35,7 @@ import {
   type StarkDomain,
 } from '../signing/starkMessageHash.js'
 import type { ExtendedStarkMessage } from '../types/starkMessage.js'
-import { ExtendedApiError } from '../utils/apiClient.js'
+import { ExtendedApiError, LifiApiRefusalError } from '../utils/apiClient.js'
 import { executeDeposit } from './deposit.js'
 import type { ExtendedCredentials } from './ExtendedCredentialStore.js'
 import {
@@ -371,7 +371,10 @@ async function executeStarkStep(
       step = await prepareWithdrawal(deps, unprepared, credentials)
     } catch (error) {
       // Nothing is sent yet, so any venue answer leaves the withdrawal undone.
-      if (error instanceof ExtendedApiError) {
+      if (
+        error instanceof ExtendedApiError ||
+        error instanceof LifiApiRefusalError
+      ) {
         return {
           result: {
             action: unprepared.action,
@@ -398,8 +401,9 @@ async function executeStarkStep(
       throw error
     }
     if (
-      error instanceof ExtendedApiError &&
-      error.code !== PerpsErrorCode.ThirdPartyError
+      error instanceof LifiApiRefusalError ||
+      (error instanceof ExtendedApiError &&
+        error.code !== PerpsErrorCode.ThirdPartyError)
     ) {
       return {
         result: {

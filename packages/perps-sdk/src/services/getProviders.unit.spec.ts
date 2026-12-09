@@ -1,6 +1,6 @@
 import type { ProviderCategory, ProvidersResponse } from '@lifi/perps-types'
 import { HttpResponse, http } from 'msw'
-import { describe, expect, it } from 'vitest'
+import { assert, describe, expect, it } from 'vitest'
 import { mockProviders, server } from '../../test/handlers.js'
 import {
   createPerpsClient,
@@ -66,6 +66,39 @@ describe('getProviders', () => {
       step: '0.01',
       default: '1',
     })
+  })
+
+  it('uses the full range list only when the backend omits the portfolio rule', async () => {
+    const base = mockProviders.providers[0]
+    assert(base.rules !== null)
+    const { portfolio: _portfolio, ...rules } = base.rules
+    const served: ProvidersResponse = {
+      providers: [
+        { ...base, rules },
+        {
+          ...base,
+          key: 'ondo',
+          rules: {
+            ...rules,
+            portfolio: { historyRanges: ['7d', '30d', 'all'] },
+          },
+        },
+        {
+          ...base,
+          key: 'extended',
+          rules: { ...rules, portfolio: { historyRanges: [] } },
+        },
+      ],
+    }
+    server.use(
+      http.get(`${DEFAULT_API_URL}/providers`, () => HttpResponse.json(served))
+    )
+
+    const { providers } = await getProviders(client)
+
+    expect(
+      providers.map(({ rules }) => rules?.portfolio?.historyRanges)
+    ).toEqual([['24h', '7d', '30d', 'all'], ['7d', '30d', 'all'], []])
   })
 
   describe('collateralLedgerDecimals', () => {

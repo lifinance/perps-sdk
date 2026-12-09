@@ -25,6 +25,7 @@ import type {
   VenueFeeSchedule as ExportedVenueFeeSchedule,
 } from './index.js'
 import type { MarketContext, OhlcvInterval } from './market.js'
+import type { PortfolioHistoryRange } from './portfolioHistory.js'
 import type { ProviderId } from './primitives.js'
 import type {
   Param,
@@ -90,6 +91,7 @@ const hyperliquidRules: ProviderRuleSet = {
     withdrawableAssetIds: ['0'],
   },
   funding: hourlyProviderFunding,
+  portfolio: { historyRanges: ['24h', '7d', '30d', 'all'] },
 }
 
 const lighterRules: ProviderRuleSet = {
@@ -139,6 +141,7 @@ const lighterRules: ProviderRuleSet = {
     withdrawableAssetIds: null,
   },
   funding: hourlyProviderFunding,
+  portfolio: { historyRanges: ['24h', '7d', '30d', 'all'] },
 }
 
 // A venue with no optional rule: every nullable rule is `null`.
@@ -617,10 +620,13 @@ type _RuleSetExport = Expect<Equals<ExportedProviderRuleSet, ProviderRuleSet>>
 type _VenueFeeScheduleExport = Expect<
   Equals<ExportedVenueFeeSchedule, VenueFeeSchedule>
 >
-// Every rule key is required, so a descriptor that omits a rule does not
-// compile.
 type AllKeysRequired<T> = Equals<RequiredKeys<T>, keyof T>
-type _RuleSetKeysRequired = Expect<AllKeysRequired<ProviderRuleSet>>
+type _RuleSetKeysRequired = Expect<
+  Equals<
+    RequiredKeys<ProviderRuleSet>,
+    Exclude<keyof ProviderRuleSet, 'portfolio'>
+  >
+>
 type _OrderRulesKeysRequired = Expect<
   AllKeysRequired<ProviderRuleSet['orders']>
 >
@@ -688,6 +694,12 @@ type _WithdrawableAssetIdsShape = Expect<
 >
 type _RuleSetFundingShape = Expect<
   Equals<ProviderRuleSet['funding'], ProviderFunding>
+>
+type _RuleSetPortfolioShape = Expect<
+  Equals<
+    ProviderRuleSet['portfolio'],
+    { historyRanges: PortfolioHistoryRange[] } | undefined
+  >
 >
 type _MarketContextHasNoFundingCadence = Expect<
   Equals<
@@ -905,6 +917,7 @@ export type _TypeAssertions = [
   _TransferUsdRulesShape,
   _WithdrawableAssetIdsShape,
   _RuleSetFundingShape,
+  _RuleSetPortfolioShape,
   _MarketContextHasNoFundingCadence,
   _MarketContextProviderShape,
   _MarketContextProviderIsRequired,
