@@ -49,6 +49,27 @@ export interface ExtendedOrderTpslLeg {
   priceType: 'LIMIT' | 'MARKET'
 }
 
+/** TWAP parameters. Extended sends zeros on a row that is not a TWAP. @public */
+export interface ExtendedOrderTwap {
+  durationSeconds: number
+  frequencySeconds: number
+  randomise: boolean
+}
+
+/** @public */
+export type ExtendedOrderStatus =
+  | 'NEW'
+  | 'PARTIALLY_FILLED'
+  | 'FILLED'
+  | 'UNTRIGGERED'
+  | 'TRIGGERED'
+  | 'CANCELLED'
+  | 'REJECTED'
+  | 'EXPIRED'
+
+/** `TOB` is a post-only limit pegged one tick inside the best opposite price. @public */
+export type ExtendedTimeInForce = 'GTT' | 'IOC' | 'TOB'
+
 /** `GET /api/v1/user/orders`, `/orders/history` and `/orders/{id}`. @public */
 export interface ExtendedOrder {
   id: VenueId
@@ -56,7 +77,7 @@ export interface ExtendedOrder {
   market: string
   type: 'LIMIT' | 'MARKET' | 'CONDITIONAL' | 'TPSL' | 'TWAP'
   side: 'BUY' | 'SELL'
-  status: string
+  status: ExtendedOrderStatus
   statusReason?: string
   price?: string
   averagePrice?: string
@@ -67,7 +88,8 @@ export interface ExtendedOrder {
   trigger?: ExtendedOrderTrigger
   takeProfit?: ExtendedOrderTpslLeg
   stopLoss?: ExtendedOrderTpslLeg
-  timeInForce: string
+  twap?: ExtendedOrderTwap
+  timeInForce: ExtendedTimeInForce
   createdTime: number
   updatedTime: number
   expireTime?: number
