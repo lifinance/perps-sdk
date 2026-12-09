@@ -124,12 +124,9 @@ describe('accountSummary.venue: unified account', () => {
     )
   })
 
-  it('AccountSummary.availableMargin equals the USDC entry of tokenToAvailableAfterMaintenance', async () => {
+  it('reports the recorded free USDC as available margin', async () => {
     const { summary } = await load()
-    const [, usdcAvailable] =
-      UNIFIED_SNAPSHOT.spotClearinghouseState
-        .tokenToAvailableAfterMaintenance[0]
-    expect(summary.availableMargin).toBe(usdcAvailable)
+    expect(summary.availableMargin).toBe('102.54975228')
   })
 
   it('AccountSummary.portfolioValue equals the sum of every spot total times mid', async () => {
@@ -288,11 +285,9 @@ describe('accountSummary.venue: portfolio-margin account', () => {
     )
   })
 
-  it('AccountSummary.availableMargin equals the USDC entry of tokenToAvailableAfterMaintenance', async () => {
+  it('reports the recorded free USDC as available margin', async () => {
     const { summary } = await load()
-    const [, usdcAvailable] =
-      PM_SNAPSHOT.spotClearinghouseState.tokenToAvailableAfterMaintenance[0]
-    expect(summary.availableMargin).toBe(usdcAvailable)
+    expect(summary.availableMargin).toBe('3573826.69076083')
   })
 
   it('AccountSummary.portfolioValue equals the sum of every spot total times mid', async () => {

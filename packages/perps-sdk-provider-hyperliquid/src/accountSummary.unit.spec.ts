@@ -9,6 +9,7 @@ import type {
 } from '@lifi/perps-types'
 import {
   MarginMode,
+  PerpsErrorCode,
   PositionMarginAdjustment,
   PositionSide,
 } from '@lifi/perps-types'
@@ -81,7 +82,7 @@ const account = (
   collateralBalances: Balance[],
   balances: Balance[] = [],
   dexStates: HyperliquidDexAccountState[] = [MAIN_DEX],
-  availableAfterMaintenance?: string
+  spotAvailableMargin?: string
 ): AccountResponse => ({
   provider: 'hyperliquid',
   address: '0x0000000000000000000000000000000000000001',
@@ -97,9 +98,7 @@ const account = (
     agents: [],
     dexStates,
     pooledCollateral: isUnifiedAbstraction(abstractionMode),
-    ...(availableAfterMaintenance === undefined
-      ? {}
-      : { availableAfterMaintenance }),
+    spotAvailableMargin,
   },
 })
 
@@ -158,7 +157,7 @@ describe('getAccountSummary', () => {
     ['unifiedAccount', HlAbstractionMode.UNIFIED_ACCOUNT],
     ['portfolioMargin', HlAbstractionMode.PORTFOLIO_MARGIN],
   ])('unified mode: %s', (_label, mode) => {
-    it('reports the venue buying power as available margin', () => {
+    it('reports the free spot margin without subtracting perps margin again', () => {
       const summary = getAccountSummary(
         account(mode, [balance('spot', '10000')], [], [MAIN_DEX], '9060'),
         [position('940', '-100')]
@@ -170,10 +169,13 @@ describe('getAccountSummary', () => {
       expect(summary.portfolioValue).toBe('10000')
     })
 
-    it('rejects an account that carries no venue buying power', () => {
-      expect(() =>
-        getAccountSummary(account(mode, [balance('spot', '10000')]), [])
-      ).toThrowError(PerpsError)
+    it('reports a missing spot margin as an incomplete account snapshot', () => {
+      expect(() => getAccountSummary(account(mode, []), [])).toThrow(
+        expect.objectContaining({
+          code: PerpsErrorCode.SDKError,
+          message: `Hyperliquid '${mode}' account snapshot is missing \`spotAvailableMargin\`.`,
+        })
+      )
     })
   })
 

@@ -51,15 +51,17 @@ const getAvailableMargin = (
   if (!isUnifiedAbstraction(config.abstractionMode)) {
     return subtractDecimalString(accountValue, marginUsed)
   }
-  if (config.availableAfterMaintenance === undefined) {
-    throw new PerpsError(
+  if (config.spotAvailableMargin === undefined) {
+    const error = new PerpsError(
       PerpsErrorCode.SDKError,
-      `Hyperliquid '${config.abstractionMode}' account carries no quote-asset entry in \`tokenToAvailableAfterMaintenance\``
+      `Hyperliquid '${config.abstractionMode}' account snapshot is missing \`spotAvailableMargin\`.`
     )
+    error.tool = PROVIDER_KEY
+    throw error
   }
   return unknownToDecimalString(
-    config.availableAfterMaintenance,
-    'tokenToAvailableAfterMaintenance',
+    config.spotAvailableMargin,
+    'spotAvailableMargin',
     PROVIDER_KEY
   )
 }
@@ -68,9 +70,8 @@ const getAvailableMargin = (
  * Roll a Hyperliquid account and its open positions up into an
  * {@link AccountSummary}, from the venue figures the response carries.
  *
- * @throws {PerpsError} `SDKError` when the account is not a Hyperliquid one,
- * when a unified/portfolio-margin account carries no venue buying power, or
- * when a summed venue figure is not a decimal.
+ * @throws {PerpsError} `SDKError` for a non-Hyperliquid account, a pooled
+ * account without `spotAvailableMargin`, or an invalid venue figure.
  * @public
  */
 export function getAccountSummary(
