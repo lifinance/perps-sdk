@@ -2,6 +2,7 @@ import {
   type PerpsClientSigner,
   PerpsError,
   rethrowWithKnownResults,
+  type SignActionProgress,
   type SignActionsContext,
   type SignActionsResult,
 } from '@lifi/perps-sdk'
@@ -80,6 +81,18 @@ const venueRefusal = (
   error: error.message,
   errorCode: error.code,
 })
+
+// The leg is already broadcast: a failing callback must not keep it from the backend.
+const reportProgress = (
+  ctx: SignActionsContext | undefined,
+  progress: SignActionProgress
+): void => {
+  try {
+    ctx?.onProgress?.(progress)
+  } catch (error) {
+    console.warn('[perps-sdk] Extended deposit onProgress failed', error)
+  }
+}
 
 /** The arguments as JSON carries them to the backend: integers as decimal strings. */
 const toWireArgs = (args: readonly unknown[]): unknown[] =>
@@ -182,25 +195,15 @@ export async function executeDeposit(
     } catch (error) {
       return rethrowWithKnownResults(confirmed(), error)
     }
-    try {
-      ctx?.onProgress?.({
-        index,
-        total: steps.length,
-        action: step.action,
-        functionName: txParams.functionName,
-        chainId: txParams.chainId,
-        status: 'submitted',
-        txHash,
-      })
-    } catch (error) {
-      return rethrowWithKnownResults(
-        [
-          ...confirmed(),
-          { action: step.action, status: UserActionStatus.Submitted, txHash },
-        ],
-        error
-      )
-    }
+    reportProgress(ctx, {
+      index,
+      total: steps.length,
+      action: step.action,
+      functionName: txParams.functionName,
+      chainId: txParams.chainId,
+      status: 'submitted',
+      txHash,
+    })
 
     let reverted: boolean
     let replacement: ReplacementReturnType | undefined
@@ -268,19 +271,15 @@ export async function executeDeposit(
       txParams: { ...txParams, args: toWireArgs(args) },
       txHash,
     })
-    try {
-      ctx?.onProgress?.({
-        index,
-        total: steps.length,
-        action: step.action,
-        functionName: txParams.functionName,
-        chainId: txParams.chainId,
-        status: 'confirmed',
-        txHash,
-      })
-    } catch (error) {
-      return rethrowWithKnownResults(confirmed(), error)
-    }
+    reportProgress(ctx, {
+      index,
+      total: steps.length,
+      action: step.action,
+      functionName: txParams.functionName,
+      chainId: txParams.chainId,
+      status: 'confirmed',
+      txHash,
+    })
   }
   return { signed, executed: [] }
 }

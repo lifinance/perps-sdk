@@ -830,6 +830,73 @@ describe('Extended deposit', () => {
     expect(sent).toHaveLength(1)
   })
 
+  it('returns every confirmed leg when the progress callback throws on it', async () => {
+    const { fetchImpl } = venue(bridgeRoutes)
+    const { client, sent } = wallet()
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const onProgress = vi.fn((progress: { status: string }) => {
+      if (progress.status === 'confirmed') {
+        throw new Error('consumer bug')
+      }
+    })
+
+    const result = await extendedSignActions(
+      await deps(fetchImpl),
+      SigningMethod.EVM_TX,
+      legs(),
+      ADDRESS,
+      { userWallet: client, onProgress }
+    )
+
+    expect(sent).toHaveLength(2)
+    expect(result.executed).toEqual([])
+    expect(
+      result.signed.map((leg) =>
+        'txParams' in leg ? leg.txParams.functionName : undefined
+      )
+    ).toEqual(['approve', 'depositWithId'])
+    expect(warn).toHaveBeenCalledTimes(2)
+  })
+
+  it('waits for the deposit receipt when the progress callback throws on its submission', async () => {
+    const { fetchImpl } = venue(bridgeRoutes)
+    const { client, sent } = wallet()
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const onProgress = vi.fn(
+      (progress: { status: string; functionName: string }) => {
+        if (
+          progress.status === 'submitted' &&
+          progress.functionName === 'depositWithId'
+        ) {
+          throw new Error('consumer bug')
+        }
+      }
+    )
+
+    const result = await extendedSignActions(
+      await deps(fetchImpl),
+      SigningMethod.EVM_TX,
+      legs(),
+      ADDRESS,
+      { userWallet: client, onProgress }
+    )
+
+    expect(sent).toHaveLength(2)
+    expect(result.executed).toEqual([])
+    expect(
+      result.signed.map((leg) =>
+        'txParams' in leg ? [leg.txParams.functionName, leg.txHash] : []
+      )
+    ).toEqual([
+      ['approve', `0x${'1'.padStart(64, '0')}`],
+      ['depositWithId', `0x${'2'.padStart(64, '0')}`],
+    ])
+    expect(onProgress).toHaveBeenLastCalledWith(
+      expect.objectContaining({ status: 'confirmed', index: 1 })
+    )
+    expect(warn).toHaveBeenCalledTimes(1)
+  })
+
   it('refuses an approval to another spender before the wallet signs', async () => {
     const { fetchImpl } = venue(bridgeRoutes)
     const { client, sent } = wallet()

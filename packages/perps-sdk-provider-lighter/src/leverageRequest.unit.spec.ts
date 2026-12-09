@@ -183,6 +183,39 @@ describe.each([
     ])
   })
 
+  it('encodes no IMF from stray leverage settings on an order', async () => {
+    const order = {
+      market: MARKET,
+      side: OrderSide.BUY,
+      type: OrderType.MARKET as const,
+      size: '1',
+      leverage: 15,
+    }
+    await expect(
+      factory().resolveActionRequest!(
+        ActionType.PLACE_ORDER,
+        ADDRESS,
+        PerpsSigner.SDK,
+        { ...order, initialMarginFractionBps: '1500' }
+      )
+    ).resolves.toEqual({})
+
+    await client().buildAction(ActionType.PLACE_ORDER, {
+      provider: key,
+      address: ADDRESS,
+      params: order,
+    })
+
+    expect(createActionBodies).toEqual([
+      {
+        provider: key,
+        address: ADDRESS,
+        action: ActionType.PLACE_ORDER,
+        params: order,
+      },
+    ])
+  })
+
   it.each([
     '0',
     '-1',

@@ -13,7 +13,11 @@ import { ondoErrorFromBody } from './ondoErrorCode.js'
 /** @internal */
 export type ApiParams = Record<string, string | number | boolean>
 
-/** One page of a paginated Ondo response: `pageInfo` is a SIBLING of `result`. @public */
+/**
+ * One page of a paginated Ondo response: `pageInfo` is a SIBLING of `result`.
+ * An absent `pageInfo.nextCursor` marks the last page.
+ * @public
+ */
 export interface OndoPage<T> {
   result: T[]
   pageInfo: OndoPageInfo | undefined
@@ -160,7 +164,14 @@ export class OndoApiClient {
     })
     const result = this.unwrap<T[] | null>(path, status, data, text)
     const pageInfo = (data as { pageInfo?: OndoPageInfo }).pageInfo
-    return { result: result ?? [], pageInfo }
+    // Ondo sends an empty cursor where no page exists in that direction.
+    return {
+      result: result ?? [],
+      pageInfo: pageInfo && {
+        ...(pageInfo.prevCursor ? { prevCursor: pageInfo.prevCursor } : {}),
+        ...(pageInfo.nextCursor ? { nextCursor: pageInfo.nextCursor } : {}),
+      },
+    }
   }
 
   /**

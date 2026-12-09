@@ -425,6 +425,8 @@ let maxOrderSizeResponse: { body: unknown; status: number }
 let leverageResponse: { body: unknown; status: number }
 /** `GET /v1/perps/fills` result rows. */
 let fillsResult: OndoFill[]
+/** `GET /v1/perps/fills` `pageInfo.nextCursor`; Ondo sends `''` on the last page. */
+let fillsNextCursor: string
 /** `GET /v1/perps/mark_prices` response body and HTTP status. */
 let markPricesResponse: { body: unknown; status: number }
 /** `GET /status` answer: `serverTime` is the client clock moved by `offsetMs`. */
@@ -485,6 +487,7 @@ beforeEach(() => {
   maxOrderSizeResponse = { body: envelope(MAX_ORDER_SIZES_RESULT), status: 200 }
   leverageResponse = { body: envelope(LEVERAGE_RESULT), status: 200 }
   fillsResult = [FILL_RESULT]
+  fillsNextCursor = 'fills-cur-2'
   markPricesResponse = { body: envelope(MARK_PRICES_RESULT), status: 200 }
   statusAnswer = { offsetMs: 0, status: 200 }
   fetchMock = vi.fn(async (url: string | URL, init?: RequestInit) => {
@@ -544,7 +547,7 @@ beforeEach(() => {
       return respond({
         success: true,
         result: fillsResult,
-        pageInfo: { nextCursor: 'fills-cur-2' },
+        pageInfo: { nextCursor: fillsNextCursor },
       })
     }
     if (u.includes('/v1/perps/funding_fees')) {
@@ -2291,6 +2294,15 @@ describe('OndoProvider — getFills', () => {
     expect(fills.items[0]).toMatchObject({ closedSize: '4', entryPrice: '200' })
     expect(fills.items[0]).not.toHaveProperty('returnOnEquity')
     warn.mockRestore()
+  })
+
+  it('ends the fills pages when Ondo sends an empty nextCursor', async () => {
+    fillsNextCursor = ''
+    const { provider } = await loggedInProvider()
+    const fills = await provider.getFills({ address: ADDRESS, limit: 20 })
+
+    expect(fills.items).toHaveLength(1)
+    expect(fills.pagination).toEqual({ limit: 20, hasMore: false })
   })
 })
 
