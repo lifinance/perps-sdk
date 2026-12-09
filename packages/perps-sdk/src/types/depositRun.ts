@@ -34,6 +34,7 @@ export interface DepositStepState {
   /** The on-chain legs of a `venueDeposit` step, as the venue reported them. */
   legs?: SignActionProgress[]
   error?: string
+  userRejected?: true
 }
 
 /**
@@ -49,6 +50,7 @@ export interface DepositRunState {
   /** `true` once the venue reports the account that the plan creates. */
   accountCreated?: boolean
   error?: string
+  userRejected?: true
   /** Unix epoch milliseconds of the first step's start. */
   startedAt: number
 }

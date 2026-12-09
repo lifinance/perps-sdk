@@ -474,6 +474,11 @@ before any broadcast of the current step, for example a rejected signature,
 resolves with a `failed` state and removes the record. A failed storage write
 logs a warning and does not stop the run.
 
+If a wallet rejection causes a step to fail, the run and its failed step
+have `userRejected: true`. Both keep the error text. Other failures omit
+`userRejected`. Check the marker instead of the error text to identify a
+wallet rejection.
+
 Each step checks that the user wallet holds `plan.address` before it
 broadcasts. One `PerpsClient` runs one deposit per provider and address at a
 time: a second `executeDeposit()` or `resumeDeposit()` for the same pair

@@ -23,8 +23,11 @@ import type {
 import {
   createClient,
   executeRoute,
+  LiFiErrorCode,
   resumeRoute,
+  SDKError,
   stopRouteExecution,
+  TransactionError,
 } from '@lifi/sdk'
 import { isEthereumProvider } from '@lifi/sdk-provider-ethereum'
 import { HttpResponse, http } from 'msw'
@@ -33,6 +36,7 @@ import {
   createWalletClient,
   custom,
   type Hex,
+  UserRejectedRequestError,
   zeroAddress,
 } from 'viem'
 import { arbitrum, mainnet } from 'viem/chains'
@@ -486,7 +490,37 @@ describe('PerpsClient.executeDeposit', () => {
       }
     })
 
-    it('fails before a broadcast when the wallet rejects the signature', async () => {
+    it.each([
+      false,
+      true,
+    ])('marks a LI.FI call-bundle rejection (wrapped: %s)', async (wrapped) => {
+      const venue = createVenue()
+      const message =
+        'The wallet has no record of the call bundle. The SDK treats it as never sent.'
+      const rejection = new SDKError(
+        new TransactionError(LiFiErrorCode.SignatureRejected, message)
+      )
+      const error = wrapped
+        ? new Error(message, {
+            cause: new Error(message, { cause: rejection }),
+          })
+        : rejection
+      vi.mocked(executeRoute).mockRejectedValue(error)
+
+      const state = await venue.client.executeDeposit(lifiPlan, {
+        onUpdate: venue.onUpdate,
+      })
+
+      expect(state).toMatchObject({
+        phase: 'failed',
+        error: error.message,
+        userRejected: true,
+        steps: [{ status: 'failed', error: error.message, userRejected: true }],
+      })
+      expect(venue.updates.at(-1)).toEqual(state)
+    })
+
+    it('keeps the error text without a marker when the error has no rejection code', async () => {
       const venue = createVenue()
       vi.mocked(executeRoute).mockImplementation(async (_lifi, r, options) => {
         options?.updateRouteHook?.(executedRoute(r, { status: 'FAILED' }))
@@ -502,6 +536,8 @@ describe('PerpsClient.executeDeposit', () => {
         error: 'User rejected the request.',
         steps: [{ status: 'failed', error: 'User rejected the request.' }],
       })
+      expect(state).not.toHaveProperty('userRejected')
+      expect(state.steps[0]).not.toHaveProperty('userRejected')
       await expect(venue.storage.get(STORAGE_KEY)).resolves.toBeNull()
     })
 
@@ -753,7 +789,9 @@ describe('PerpsClient.executeDeposit', () => {
 
     it('fails before a broadcast when the wallet rejects the transfer', async () => {
       const wallet = createWallet(mainnet.id, {
-        sendError: new Error('User rejected the request.'),
+        sendError: Object.assign(new Error('User rejected the request.'), {
+          code: UserRejectedRequestError.code,
+        }),
       })
       const venue = createVenue({ wallet: wallet.wallet })
 
@@ -761,8 +799,9 @@ describe('PerpsClient.executeDeposit', () => {
 
       expect(state).toMatchObject({
         phase: 'failed',
+        userRejected: true,
         error: expect.stringContaining('User rejected the request.'),
-        steps: [{ status: 'failed' }],
+        steps: [{ status: 'failed', userRejected: true }],
       })
       expect(wallet.sent).toEqual([])
       await expect(venue.storage.get(STORAGE_KEY)).resolves.toBeNull()
@@ -834,6 +873,24 @@ describe('PerpsClient.executeDeposit', () => {
       ).toEqual([0, 1, 1, 2, 2, 2, 2, 2])
     })
 
+    it('marks a viem rejection when the wallet refuses the venue deposit', async () => {
+      mockVenueDeposit()
+      const venue = createVenue()
+      const rejection = new UserRejectedRequestError(new Error('Denied'))
+      venue.signActions.mockRejectedValue(rejection)
+
+      const state = await venue.client.executeDeposit(pipelinePlan)
+
+      expect(state).toMatchObject({
+        phase: 'failed',
+        error: rejection.message,
+        userRejected: true,
+        steps: [
+          { status: 'failed', error: rejection.message, userRejected: true },
+        ],
+      })
+    })
+
     it('fails when the venue refuses the deposit', async () => {
       mockVenueDeposit()
       const venue = createVenue()
@@ -858,6 +915,8 @@ describe('PerpsClient.executeDeposit', () => {
         error: 'The deposit transaction reverted.',
         steps: [{ status: 'failed' }],
       })
+      expect(state).not.toHaveProperty('userRejected')
+      expect(state.steps[0]).not.toHaveProperty('userRejected')
       expect(venue.getDepositStatus).not.toHaveBeenCalled()
     })
 

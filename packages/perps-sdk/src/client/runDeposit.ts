@@ -9,10 +9,12 @@ import {
 import {
   type ExecutionOptions,
   executeRoute,
+  LiFiErrorCode,
   type Route,
   type RouteExtended,
   resumeRoute,
   type SDKClient,
+  SDKError,
   stopRouteExecution,
 } from '@lifi/sdk'
 import {
@@ -21,6 +23,7 @@ import {
   type Hex,
   isAddressEqual,
   TransactionReceiptNotFoundError,
+  UserRejectedRequestError,
 } from 'viem'
 import { getChainId, getTransactionReceipt, writeContract } from 'viem/actions'
 import { PerpsError } from '../errors/PerpsError.js'
@@ -80,6 +83,26 @@ export interface DepositRunContext {
   /** @throws {PerpsError} `SDKError` when no user wallet is configured. */
   userWallet: () => PerpsClientSigner
   switchChain: SwitchChainHook | undefined
+}
+
+function isWalletRejection(error: unknown): boolean {
+  let seen: Set<object> | undefined
+  while (typeof error === 'object' && error !== null) {
+    if (
+      ('code' in error && error.code === UserRejectedRequestError.code) ||
+      (error instanceof SDKError &&
+        error.code === LiFiErrorCode.SignatureRejected)
+    ) {
+      return true
+    }
+    if (!('cause' in error) || seen?.has(error)) {
+      return false
+    }
+    seen ??= new Set()
+    seen.add(error)
+    error = error.cause
+  }
+  return false
 }
 
 /** The source-chain transaction of the route's last swap or bridge action. */
@@ -189,7 +212,7 @@ class DepositRun {
       }
       this.failStep(
         this.state.steps.findIndex((step) => step.status !== 'sent'),
-        error instanceof Error ? error.message : String(error)
+        error
       )
     } finally {
       await this.writes
@@ -224,13 +247,19 @@ class DepositRun {
     })
   }
 
-  private failStep(index: number, message: string): void {
+  private failStep(index: number, error: unknown): void {
+    const failure: Pick<DepositRunState, 'error' | 'userRejected'> = {
+      error: error instanceof Error ? error.message : String(error),
+    }
+    if (isWalletRejection(error)) {
+      failure.userRejected = true
+    }
     this.update({
       steps: this.state.steps.map((step, i) =>
-        i === index ? { ...step, status: 'failed', error: message } : step
+        i === index ? { ...step, status: 'failed', ...failure } : step
       ),
       phase: 'failed',
-      error: message,
+      ...failure,
     })
   }
 

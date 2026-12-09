@@ -102,8 +102,19 @@ describe('buildDepositRunState', () => {
 })
 
 describe('isDepositRunState', () => {
-  it('accepts a run state after a JSON round trip', () => {
+  it('accepts a stored run state without a rejection marker', () => {
     expect(isDepositRunState(JSON.parse(JSON.stringify(state())))).toBe(true)
+  })
+
+  it('accepts a stored run state with a rejection marker', () => {
+    const failed = {
+      ...state(),
+      phase: 'failed',
+      userRejected: true,
+      steps: [{ status: 'failed', userRejected: true }],
+    }
+
+    expect(isDepositRunState(JSON.parse(JSON.stringify(failed)))).toBe(true)
   })
 
   it.each([
@@ -120,6 +131,11 @@ describe('isDepositRunState', () => {
     ['an unknown step status', { ...state(), steps: [{ status: 'done' }] }],
     ['an unknown phase', { ...state(), phase: 'settling' }],
     ['a missing startedAt', { ...state(), startedAt: undefined }],
+    ['an invalid run rejection marker', { ...state(), userRejected: false }],
+    [
+      'an invalid step rejection marker',
+      { ...state(), steps: [{ status: 'failed', userRejected: 'true' }] },
+    ],
   ])('rejects %s', (_, value) => {
     expect(isDepositRunState(value)).toBe(false)
   })
