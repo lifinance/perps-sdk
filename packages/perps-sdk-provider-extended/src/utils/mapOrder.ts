@@ -16,6 +16,7 @@ import {
   PerpsErrorCode,
   TimeInForce,
   type TriggerOrder,
+  type TwapOrder,
 } from '@lifi/perps-types'
 import { EXTENDED_PROVIDER_KEY } from '../constants.js'
 import type { ExtendedOrder, ExtendedOrderTpslLeg } from '../types/wire.js'
@@ -92,6 +93,8 @@ const mapTimeInForce = (order: ExtendedOrder): TimeInForce => {
       return TimeInForce.GTT
     case 'IOC':
       return TimeInForce.IOC
+    case 'TOB':
+      return TimeInForce.POST_ONLY
     default:
       return unsupported(
         `Unsupported Extended time in force: ${order.timeInForce}`
@@ -124,6 +127,26 @@ const buildTriggerOrder = (
   ...(limitPrice === undefined ? {} : { limitPrice }),
 })
 
+const twapOrder = (
+  base: OrderBase,
+  filledSize: TwapOrder['filledSize'],
+  order: ExtendedOrder
+): TwapOrder => {
+  const durationSeconds = order.twap?.durationSeconds
+  if (durationSeconds === undefined || !Number.isSafeInteger(durationSeconds)) {
+    return unsupported(
+      `Extended TWAP order ${base.orderId} has no valid durationSeconds.`
+    )
+  }
+  return {
+    ...base,
+    type: OrderType.TWAP,
+    filledSize,
+    durationSeconds,
+    startedAt: base.createdAt,
+  }
+}
+
 const tpslLegOrder = (
   base: OrderBase,
   leg: ExtendedOrderTpslLeg,
@@ -140,33 +163,33 @@ const tpslLegOrder = (
  * Map an Extended order row. A `TPSL` row gives one trigger order for each
  * leg, and both carry the venue id because one cancel removes both legs. A
  * `CONDITIONAL` row is a stop when its trigger moves against the order side:
- * a buy that triggers up, or a sell that triggers down. A `TWAP` row, an
- * unknown status, and a row without `filledQty` whose status is not `NEW` or
- * `UNTRIGGERED` throw, so the caller drops the row.
+ * a buy that triggers up, or a sell that triggers down. A `TWAP` row starts
+ * at its creation time. An unknown status, and a row without `filledQty`
+ * whose status is not `NEW` or `UNTRIGGERED`, throw, so the caller drops the
+ * row.
  *
  * @public
  */
 export function mapOrder(order: ExtendedOrder, market: MarketDisplay): Order[] {
-  if (order.type === 'TWAP') {
-    return unsupported('Extended TWAP orders are not supported.')
-  }
+  const orderId = String(order.id)
   const status = mapOrderStatus(order.status)
   const originalSize = unknownToDecimalString(
     order.qty,
     'qty',
     EXTENDED_PROVIDER_KEY
   )
-  // Extended defines NEW and UNTRIGGERED as unfilled; elsewhere a missing value is unknown.
+  // Extended defines NEW and UNTRIGGERED, the OPEN statuses, as unfilled.
   const filledSize = unknownToDecimalString(
     order.filledQty ??
-      (order.status === 'NEW' || order.status === 'UNTRIGGERED'
+      (status === OrderStatus.OPEN
         ? '0'
-        : undefined),
+        : unsupported(
+            `Extended ${order.status} order ${orderId} has no filledQty.`
+          )),
     'filledQty',
     EXTENDED_PROVIDER_KEY
   )
   const statusReason = statusReasonOf(status, order.statusReason)
-  const orderId = String(order.id)
   const base: OrderBase = {
     orderId,
     ...(order.externalId === undefined || order.externalId === orderId
@@ -186,6 +209,10 @@ export function mapOrder(order: ExtendedOrder, market: MarketDisplay): Order[] {
     reduceOnly: order.reduceOnly === true || order.type === 'TPSL',
     createdAt: timestampToIsoString(order.createdTime),
     updatedAt: timestampToIsoString(order.updatedTime),
+  }
+
+  if (order.type === 'TWAP') {
+    return [twapOrder(base, filledSize, order)]
   }
 
   if (order.type === 'TPSL') {

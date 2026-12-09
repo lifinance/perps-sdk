@@ -511,6 +511,46 @@ describe('ExtendedWsProvider', () => {
       ])
     })
 
+    it('map a TWAP order frame', async () => {
+      const { provider, feed } = await setup()
+      const orders = collect()
+      await provider.subscribe(
+        { dex: 'extended', channel: 'orderUpdates', address: ADDRESS },
+        orders.listener
+      )
+
+      feed(
+        frame('account.330870', 0, 'ACCOUNT.ORDER', {
+          isSnapshot: true,
+          orders: [
+            {
+              ...OPEN_ORDERS[1],
+              type: 'TWAP',
+              status: 'NEW',
+              twap: {
+                durationSeconds: 600,
+                frequencySeconds: 30,
+                randomise: true,
+              },
+            },
+          ],
+        })
+      )
+
+      expect(
+        orders.events[0]?.channel === 'orderUpdates' &&
+          orders.events[0].data.orders
+      ).toMatchObject([
+        {
+          orderId: '2123010000000000003',
+          type: OrderType.TWAP,
+          status: OrderStatus.OPEN,
+          filledSize: '0',
+          durationSeconds: 600,
+        },
+      ])
+    })
+
     it('reject every account channel and remove the credentials when Extended refuses the key', async () => {
       const { provider, feed, store } = await setup()
       const onError = vi.fn()
