@@ -28,7 +28,7 @@ export const venueBody = (data: unknown): string =>
   )
 
 /** Mark an id that `venueBody` writes as a JSON number above 2^53. */
-const bigId = (digits: string): string => `__id:${digits}`
+export const bigId = (digits: string): string => `__id:${digits}`
 
 const COLLATERAL_ASSET = {
   providerId: 'extended',
