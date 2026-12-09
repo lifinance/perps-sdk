@@ -60,13 +60,18 @@ The SDK refuses a Stark message that spends from another position, and a deposit
 
 Extended's own WebAssembly signer (`@x10xchange/stark-crypto-wrapper-wasm`) calculates the Stark keys, hashes, and signatures. The binary ships in `wasm/`, and the build checks that the ESM and CJS builds load it and sign.
 
+## Activity
+
+`getActivity` reads deposits and withdrawals, funding payments, and liquidation and deleverage trades. It merges them newest first under one cursor. A liquidation or deleverage trade is a `LIQUIDATION` activity.
+
 ## WebSocket
 
 `extendedWsProvider()` uses Extended's v2 stream: one connection for all subscriptions. It streams the market context, the order book, trades, candles, and the account channels (`orderUpdates`, `fills`, `positions`, `accountSummary`). The account subscription carries the API key in the subscribe message, so a browser can open it.
+
+If Extended refuses a subscription for a reason other than the API key, the SDK rejects the channel with an `ExchangeRejected` error. The error carries Extended's message and code. The SDK does not send that subscription again on a reconnect.
 
 ## Not supported
 
 - Spot markets.
 - `spotBalances` and `availableToTrade` streams.
-- Funding payments in `getActivity`.
 - Deposits from a chain other than Arbitrum One.

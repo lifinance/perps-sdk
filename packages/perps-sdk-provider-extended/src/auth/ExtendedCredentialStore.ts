@@ -80,8 +80,20 @@ export class ExtendedCredentialStore {
     )
   }
 
-  async remove(address: Address): Promise<void> {
+  /**
+   * With `rejectedApiKey`, removes the record only while it still holds that
+   * key. Resolves `false` when it removed nothing for that reason.
+   */
+  async remove(address: Address, rejectedApiKey?: string): Promise<boolean> {
+    // Not atomic: the storage adapter has no compare-and-delete.
+    if (
+      rejectedApiKey !== undefined &&
+      (await this.get(address))?.apiKey !== rejectedApiKey
+    ) {
+      return false
+    }
     await this.storage.remove(this.storageKey(address))
+    return true
   }
 
   private accountCreatedKey(address: Address): string {

@@ -32,7 +32,11 @@ import {
   EXTENDED_DEPOSIT_COLLATERAL,
   EXTENDED_VENUE_BRIDGE_CHAIN,
 } from '../constants.js'
-import { type ExtendedApiClient, ExtendedApiError } from '../utils/apiClient.js'
+import {
+  type ExtendedApiClient,
+  ExtendedApiError,
+  LifiApiRefusalError,
+} from '../utils/apiClient.js'
 
 const refuse = (message: string): never => {
   throw new PerpsError(PerpsErrorCode.SDKError, message)
@@ -68,8 +72,10 @@ function validateDepositLegs(steps: EvmTxActionStep[], bridge: Address): void {
   }
 }
 
-/** Extended answered a bridge read before the deposit leg was sent. */
-const venueRefusal = (error: ExtendedApiError): ActionResult => ({
+/** Extended or the LI.FI API refused a bridge read before the deposit leg was sent. */
+const venueRefusal = (
+  error: ExtendedApiError | LifiApiRefusalError
+): ActionResult => ({
   action: ActionType.DEPOSIT,
   status: UserActionStatus.Failed,
   error: error.message,
@@ -122,7 +128,10 @@ export async function executeDeposit(
   try {
     bridge = await readBridgeContract(client, apiKey, chainIn)
   } catch (error) {
-    if (error instanceof ExtendedApiError) {
+    if (
+      error instanceof ExtendedApiError ||
+      error instanceof LifiApiRefusalError
+    ) {
       return { signed: [], executed: [venueRefusal(error)] }
     }
     throw error
@@ -162,7 +171,10 @@ export async function executeDeposit(
             amount: formatUnits(amount, EXTENDED_DEPOSIT_COLLATERAL.decimals),
           })
         } catch (error) {
-          if (error instanceof ExtendedApiError) {
+          if (
+            error instanceof ExtendedApiError ||
+            error instanceof LifiApiRefusalError
+          ) {
             return {
               signed: [],
               executed: [...confirmed(), venueRefusal(error)],
