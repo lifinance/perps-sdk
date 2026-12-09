@@ -538,6 +538,60 @@ describe('extendedProvider', () => {
         [`8:${OrderType.LIMIT}`],
       ])
     })
+
+    it('getOrders ends the page before a history row that does not fit after the open orders', async () => {
+      stubFetch({
+        '/api/v1/user/orders': { body: venueBody([OPEN_ORDERS[1]]) },
+        '/api/v1/user/orders/history': {
+          body: page(
+            [
+              { ...OPEN_ORDERS[0], id: 9, status: 'CANCELLED' },
+              historyOrder(8, 'FILLED'),
+            ],
+            8
+          ),
+        },
+        '/api/v1/user/orders/history?cursor=9': {
+          body: page([historyOrder(8, 'FILLED')], 8),
+        },
+      })
+      const { provider } = await setup()
+
+      const pages: string[][] = []
+      let cursor: string | undefined
+      do {
+        const { orders, pagination } = await provider.getOrders({
+          address: ADDRESS,
+          limit: 2,
+          ...(cursor === undefined ? {} : { cursor }),
+        })
+        pages.push(orders.map((order) => `${order.orderId}:${order.type}`))
+        cursor = pagination.cursor
+      } while (cursor !== undefined)
+
+      expect(pages).toEqual([
+        [`2123010000000000003:${OrderType.STOP_LIMIT}`],
+        [`9:${OrderType.TAKE_PROFIT_LIMIT}`, `9:${OrderType.STOP_MARKET}`],
+        [`8:${OrderType.LIMIT}`],
+      ])
+    })
+
+    it('getFills sends endTime to Extended', async () => {
+      const calls = stubFetch({
+        '/api/v1/user/trades': { body: page([trade(5, 500)], 5) },
+      })
+      const { provider } = await setup()
+
+      const { items, pagination } = await provider.getFills({
+        address: ADDRESS,
+        limit: 5,
+        endTime: 600,
+      })
+
+      expect(calls[0].path).toBe('/api/v1/user/trades?endTime=600&limit=5')
+      expect(items.map((fill) => fill.id)).toEqual(['5'])
+      expect(pagination).toEqual({ limit: 5, hasMore: false })
+    })
   })
 
   it('getActivity maps the recorded deposit and withdrawal', async () => {
@@ -764,6 +818,78 @@ describe('extendedProvider', () => {
       ])
       expect(second.items.map((item) => item.id)).toEqual(['6'])
       expect(second.pagination.hasMore).toBe(true)
+    })
+
+    it('keeps a row older than an unread row of a source with more for a later page', async () => {
+      stubFetch({
+        '/api/v1/user/assetOperations': {
+          body: page([operation(10, 1000), operation(9, 900)], 2),
+        },
+        '/api/v1/user/assetOperations?cursor=2': {
+          body: page([operation(85, 850)]),
+        },
+        '/api/v1/user/funding/history': {
+          body: page([payment(8, 800), payment(7, 700), payment(6, 600)]),
+        },
+      })
+      const { provider } = await setup()
+      const request: ProviderGetActivityParams = {
+        address: ADDRESS,
+        type: [ActivityType.DEPOSIT, ActivityType.FUNDING],
+        limit: 3,
+      }
+
+      const pages: string[][] = []
+      let cursor: string | undefined
+      do {
+        const { items, pagination } = await provider.getActivity({
+          ...request,
+          ...(cursor === undefined ? {} : { cursor }),
+        })
+        pages.push(items.map((item) => item.id))
+        cursor = pagination.cursor
+      } while (cursor !== undefined)
+
+      expect(pages).toEqual([['10', '9'], ['85', '8', '7'], ['6']])
+    })
+
+    it('sends the time window to the sources that take it', async () => {
+      const calls = stubFetch(allSources)
+      const { provider } = await setup()
+
+      await provider.getActivity({
+        address: ADDRESS,
+        startTime: 50,
+        endTime: 500,
+      })
+
+      expect(calls.map((call) => call.path)).toEqual([
+        '/api/v1/user/assetOperations?startTime=50&endTime=500&limit=100',
+        '/api/v1/user/funding/history?startTime=50&limit=100',
+        '/api/v1/user/trades?type=liquidation&endTime=500&limit=100',
+        '/api/v1/user/trades?type=deleverage&endTime=500&limit=100',
+      ])
+    })
+
+    it('skips a trade that is not a liquidation or a deleverage', async () => {
+      stubFetch({
+        '/api/v1/user/trades?type=liquidation': {
+          body: page([
+            { ...forcedTrade(3, 200, 'LIQUIDATION'), tradeType: 'FORCE_CLOSE' },
+            { ...forcedTrade(5, 150, 'LIQUIDATION'), value: 'n/a' },
+          ]),
+        },
+        '/api/v1/user/trades?type=deleverage': { body: page([]) },
+      })
+      const { provider } = await setup()
+
+      const { items } = await provider.getActivity({
+        address: ADDRESS,
+        type: [ActivityType.LIQUIDATION],
+      })
+
+      expect(items).toEqual([expect.objectContaining({ id: 'liquidation-5' })])
+      expect(items[0]).not.toHaveProperty('liquidatedNotionalPosition')
     })
 
     it('refuses a malformed cursor', async () => {

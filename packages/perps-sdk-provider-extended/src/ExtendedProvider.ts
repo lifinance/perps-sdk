@@ -91,6 +91,7 @@ import type {
   ExtendedOrder,
   ExtendedPosition,
   ExtendedTrade,
+  ExtendedTradeQueryType,
 } from './types/wire.js'
 import {
   decodeActivityCursor,
@@ -147,6 +148,8 @@ const isUnauthorized = (error: unknown): error is ExtendedApiError =>
   error.code === PerpsErrorCode.Unauthorized
 
 const OPEN_ORDERS_CURSOR = 'open:'
+const LIQUIDATION_TRADES: ExtendedTradeQueryType = 'liquidation'
+const DELEVERAGE_TRADES: ExtendedTradeQueryType = 'deleverage'
 
 const venueError = (code: PerpsErrorCode, message: string): PerpsError => {
   const error = new PerpsError(code, message)
@@ -634,6 +637,7 @@ export const extendedProvider = (
             )
           }
           let orders: Order[] = []
+          let openEnd = 0
           if (openOffset !== undefined && wantsActive) {
             const market =
               params.marketId === undefined
@@ -647,12 +651,16 @@ export const extendedProvider = (
               )
             ).flatMap(keep)
             orders = open.slice(openOffset, openOffset + limit)
-            const next = openOffset + orders.length
+            openEnd = openOffset + orders.length
             if (
-              next < open.length ||
+              openEnd < open.length ||
               (orders.length === limit && wantsClosed)
             ) {
-              return ordersPage(orders, limit, `${OPEN_ORDERS_CURSOR}${next}`)
+              return ordersPage(
+                orders,
+                limit,
+                `${OPEN_ORDERS_CURSOR}${openEnd}`
+              )
             }
           }
           if (!wantsClosed) {
@@ -665,9 +673,14 @@ export const extendedProvider = (
               market: params.marketId,
               cursor: openOffset === undefined ? params.cursor : undefined,
             },
-            limit - orders.length,
-            keep
+            limit,
+            keep,
+            orders.length
           )
+          // The first history row did not fit after the open orders.
+          if (history.hasMore && history.cursor === undefined) {
+            return ordersPage(orders, limit, `${OPEN_ORDERS_CURSOR}${openEnd}`)
+          }
           return ordersPage(
             [...orders, ...history.items],
             limit,
@@ -725,12 +738,12 @@ export const extendedProvider = (
         async ({ apiKey }) => {
           await marketRegistry().sync()
           const limit = params.limit ?? EXTENDED_DEFAULT_PAGE_LIMIT
-          // Extended has no time filter: rows come newest first, so skip the
-          // rows after `endTime` and stop at the first one before `startTime`.
+          // Extended filters on `endTime` only: rows come newest first, so stop
+          // at the first one before `startTime`; the `endTime` skip is a guard.
           const page = await apiClient(opts).walkPages(
             '/api/v1/user/trades',
             apiKey,
-            { cursor: params.cursor },
+            { cursor: params.cursor, endTime: params.endTime },
             limit,
             (trade: ExtendedTrade) => {
               if (
@@ -775,29 +788,34 @@ export const extendedProvider = (
           const limit = params.limit ?? EXTENDED_DEFAULT_PAGE_LIMIT
           const client = apiClient(opts)
           // A source is read on the first page, then only while its cursor lasts.
+          // `oldest` is the time of its oldest row read while it has more rows.
           const read = async <T extends { id: string | number }>(
             source: ExtendedActivitySource,
             isWanted: boolean,
             path: string,
-            query: Record<string, string | number>,
+            query: Record<string, string | number | undefined>,
             timeOf: (row: T) => number
-          ): Promise<ExtendedPage<T>> => {
+          ): Promise<ExtendedPage<T> & { oldest: number | undefined }> => {
             const cursor = previous?.sources[source]
             if (!isWanted || (previous !== undefined && cursor === undefined)) {
-              return { data: [], cursor: undefined }
+              return { data: [], cursor: undefined, oldest: undefined }
             }
             const page = await client.getPage<T>(path, apiKey, {
               ...query,
               cursor,
               limit,
             })
-            const oldest = page.data.at(-1)
+            const last = page.data.at(-1)
+            const oldest =
+              page.cursor === undefined || last === undefined
+                ? undefined
+                : timeOf(last)
             // Rows come newest first: past `startTime`, the source is done.
             return params.startTime !== undefined &&
               oldest !== undefined &&
-              timeOf(oldest) < params.startTime
-              ? { data: page.data, cursor: undefined }
-              : page
+              oldest < params.startTime
+              ? { data: page.data, cursor: undefined, oldest: undefined }
+              : { ...page, oldest }
           }
           const wantsOperations =
             wanted(ActivityType.DEPOSIT) || wanted(ActivityType.WITHDRAWAL)
@@ -809,7 +827,7 @@ export const extendedProvider = (
                 'operations',
                 wantsOperations,
                 '/api/v1/user/assetOperations',
-                {},
+                { startTime: params.startTime, endTime: params.endTime },
                 (operation) => operation.time
               ),
               read<ExtendedFundingPayment>(
@@ -823,14 +841,14 @@ export const extendedProvider = (
                 'liquidations',
                 wantsLiquidations,
                 '/api/v1/user/trades',
-                { type: 'liquidation' },
+                { type: LIQUIDATION_TRADES, endTime: params.endTime },
                 tradeTime
               ),
               read<ExtendedTrade>(
                 'deleverages',
                 wantsLiquidations,
                 '/api/v1/user/trades',
-                { type: 'deleverage' },
+                { type: DELEVERAGE_TRADES, endTime: params.endTime },
                 tradeTime
               ),
               wantsOperations
@@ -863,15 +881,28 @@ export const extendedProvider = (
             ...[...liquidations.data, ...deleverages.data].flatMap(
               (trade): ActivityItem[] => {
                 const market = marketDisplay(trade.market)
-                return market === undefined
-                  ? []
-                  : [mapLiquidationTrade(trade, market)]
+                const activity =
+                  market === undefined
+                    ? null
+                    : mapLiquidationTrade(trade, market)
+                return activity === null ? [] : [activity]
               }
             ),
           ]
+          // Sources page at different sizes (assetOperations caps at 50), so a
+          // row older than an unread row of a source with more stays for later.
+          const horizon = Math.max(
+            ...[operations, funding, liquidations, deleverages].map(
+              (source) => source.oldest ?? Number.NEGATIVE_INFINITY
+            )
+          )
+          const candidates = [...(previous?.overflow ?? []), ...items]
+          const isReady = (item: ActivityItem) =>
+            Date.parse(item.timestamp) >= horizon
+          const later = candidates.filter((item) => !isReady(item))
           const page = paginateActivity(
-            items,
-            previous?.overflow ?? [],
+            candidates.filter(isReady),
+            [],
             { ...params, limit },
             (overflow) =>
               encodeActivityCursor({
@@ -881,7 +912,7 @@ export const extendedProvider = (
                   liquidations: liquidations.cursor,
                   deleverages: deleverages.cursor,
                 },
-                overflow,
+                overflow: [...overflow, ...later],
               })
           )
           return {
