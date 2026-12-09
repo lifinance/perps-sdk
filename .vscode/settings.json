@@ -8,8 +8,8 @@
   },
   "javascript.updateImportsOnFileMove.enabled": "always",
   "typescript.updateImportsOnFileMove.enabled": "always",
-  "typescript.tsdk": "node_modules/typescript/lib",
-  "typescript.enablePromptUseWorkspaceTsdk": true,
+  "js/ts.tsdk.path": "node_modules/tsrs/tsdk",
+  "js/ts.tsdk.promptToUseWorkspaceVersion": true,
   "javascript.preferences.autoImportFileExcludePatterns": ["**/types/**"],
   "typescript.preferences.autoImportFileExcludePatterns": ["**/types/**"],
   "[json]": {
