@@ -26,7 +26,7 @@ jobs:
         run: pnpm check:types:spec
       - name: Check circular dependencies
         run: pnpm check:circular-deps
-      - name: Knip
-        run: pnpm knip:check
+      - name: Check unused files and dependencies
+        run: pnpm fallow:deps
       - name: Test
         run: pnpm -r --workspace-concurrency=1 --filter './packages/**' test

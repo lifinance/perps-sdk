@@ -17,7 +17,7 @@ pnpm test:changed    # Unit tests that import a file changed since origin/main
 pnpm check           # Biome lint/format check
 pnpm check:write     # Biome auto-fix
 pnpm check:types     # TypeScript type checking
-pnpm knip:check      # Unused deps/exports check
+pnpm fallow:deps     # Check unused files, dependencies, and unresolved imports
 ```
 
 Use `pnpm test:affected` for the fast loop. Run `pnpm test:changed` before you push, not the full `pnpm test`. The `pre-push` hook runs `pnpm test:changed`.

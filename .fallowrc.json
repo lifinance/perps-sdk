@@ -1,0 +1,15 @@
+{
+  "publicPackages": ["@lifi/perps-*"],
+  "entry": ["packages/*/src/index.ts", "packages/*/src/**/wasmBinaryUrl.cjs"],
+  "supportEntry": ["examples/*/*.ts", "packages/*/scripts/verify-consumer-bundlers.mjs"],
+  "ignorePatterns": ["packages/*/test/consumer/**"],
+  "ignoreDependencies": ["vite"],
+  "workspaces": {
+    "settings": {
+      "packages/perps-sdk-provider-lighter": { "ignoreDependencies": ["partysocket"] }
+    }
+  },
+  "rules": {
+    "unused-dev-dependencies": "error"
+  }
+}
