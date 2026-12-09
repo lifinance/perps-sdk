@@ -91,7 +91,7 @@ import type {
   HlWsUserTwapSliceFillsData,
 } from '../types/index.js'
 import { isUnifiedAbstraction } from '../utils/abstractionMode.js'
-import { safeCalculateSpotAvailableMargin } from '../utils/calculateSpotAvailableMargin.js'
+import { calculateSpotAvailableMargin } from '../utils/calculateSpotAvailableMargin.js'
 import {
   assetIsOutcome,
   decodeCompressedJson,
@@ -1662,10 +1662,14 @@ export class HyperliquidWsProvider extends WsProviderBase<object> {
       const quoteAssetIds = new Set(
         this.registry?.markets.map((market) => market.quoteAsset.id)
       )
-      pipeline.availableMargin = safeCalculateSpotAvailableMargin(
-        data.spotState.balances,
-        quoteAssetIds
-      )
+      try {
+        pipeline.availableMargin = calculateSpotAvailableMargin(
+          data.spotState.balances,
+          quoteAssetIds
+        )
+      } catch (error) {
+        wsLog.handlerFailure(this.providerKey, error)
+      }
     }
     this.emitSpotBalances(user)
   }

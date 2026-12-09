@@ -43,6 +43,7 @@ import type {
   HlOrderDetail,
   HlOrderStatusFound,
   HlOrderStatusResponse,
+  HlSpotBalance,
   HlWsOrder,
 } from '../types/index.js'
 import {
@@ -5678,7 +5679,7 @@ describe('accountSummary channel', () => {
 
   const spotFrame = (
     user: string,
-    balances: Array<{
+    balances: ReadonlyArray<{
       coin: string
       token: number
       total: string
@@ -6403,34 +6404,55 @@ describe('accountSummary channel', () => {
     }
   })
 
+  const usdcBalance: HlSpotBalance = {
+    coin: 'USDC',
+    token: 0,
+    total: '36.30',
+    hold: '2.39',
+    entryNtl: '0',
+  }
+  const usdtBalance: HlSpotBalance = {
+    coin: 'USDT0',
+    token: 268,
+    total: '9.00',
+    hold: '1.50',
+    entryNtl: '0',
+  }
+  const purrBalance: HlSpotBalance = {
+    coin: 'PURR',
+    token: 1,
+    total: '100',
+    hold: '10',
+    entryNtl: '0',
+  }
+  const multiQuoteBalances = [usdcBalance, usdtBalance, purrBalance]
+
   it.each([
-    ['unifiedAccount', '33.91'],
-    ['portfolioMargin', '33.91'],
-    ['unifiedAccount', '0'],
-  ] as const)('reports the same free spot margin on REST and WebSocket for %s (%s)', async (mode, expected) => {
-    const balances =
-      expected === '0'
-        ? []
-        : [
-            {
-              coin: 'USDC',
-              token: 0,
-              total: '36.30',
-              hold: '2.39',
-              entryNtl: '0',
-            },
-          ]
+    ['unifiedAccount', '33.91', [usdcBalance], '36.3'],
+    ['unifiedAccount', '41.41', multiQuoteBalances, '45.3'],
+    ['portfolioMargin', '41.41', multiQuoteBalances, '45.3'],
+    ['unifiedAccount', '0', [], '0'],
+  ] as const)('reports the same free spot margin on REST and WebSocket for %s (%s)', async (mode, expected, balances, portfolioValue) => {
     const address = '0x1234567890123456789012345678901234567890' as const
-    const markets = [...HL_MARKETS, HL_SPOT_MARKET]
+    const usdtMarket = {
+      ...XYZ_BRENTOIL_MARKET,
+      quoteAsset: { ...USDC_ASSET, id: '268', displaySymbol: 'USDT0' },
+    }
+    const markets = [...HL_MARKETS, HL_SPOT_MARKET, usdtMarket]
     const { restore } = installInfoFetchMock(
       {
         userAbstraction: mode,
         userFees: HL_USER_FEES,
         extraAgents: [],
-        spotClearinghouseState: { balances },
+        spotClearinghouseState: {
+          balances,
+          tokenToAvailableAfterMaintenance: [[0, '35.13']],
+        },
         clearinghouseState: HL_CLEARINGHOUSE_STATE,
       },
-      markets
+      markets,
+      [],
+      [USDC_ASSET, usdtMarket.quoteAsset]
     )
     const provider = new HyperliquidWsProvider(
       'wss://api.hyperliquid.xyz/ws',
@@ -6445,11 +6467,13 @@ describe('accountSummary channel', () => {
       )
       await flushMicrotasks()
       getMockRwsInstance().simulateMessage(summaryFrame(address))
-      getMockRwsInstance().simulateMessage(spotFrame(address, balances))
+      getMockRwsInstance().simulateMessage(
+        spotFrame(address, balances, '35.13')
+      )
       expect(listener).toHaveBeenLastCalledWith({
         channel: 'accountSummary',
         data: {
-          portfolioValue: expected === '0' ? '0' : '36.3',
+          portfolioValue,
           availableMargin: expected,
           marginUsed: '940',
           unrealizedPnl: '100',
@@ -6466,6 +6490,52 @@ describe('accountSummary channel', () => {
     } finally {
       provider.close()
       restore()
+    }
+  })
+
+  it.each([
+    'total',
+    'hold',
+  ] as const)('keeps the previous spot margin and recovers after a malformed %s', async (field) => {
+    const address = '0xabc'
+    abstractionFetchMock.mockResolvedValue('unifiedAccount')
+    const provider = createEnrichingProvider()
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+    try {
+      const listener = vi.fn()
+      await provider.subscribe(
+        { channel: 'accountSummary', dex: providerKey, address },
+        listener
+      )
+      await flushMicrotasks()
+      const socket = getMockRwsInstance()
+      socket.simulateMessage(summaryFrame(address))
+      socket.simulateMessage(spotFrame(address, [usdcBalance]))
+      expect(listener.mock.calls.at(-1)?.[0].data.availableMargin).toBe('33.91')
+
+      socket.simulateMessage(
+        spotFrame(address, [{ ...usdcBalance, [field]: 'abc' }])
+      )
+      listener.mockClear()
+      socket.simulateMessage(summaryFrame(address))
+      expect(listener.mock.calls.at(-1)?.[0].data.availableMargin).toBe('33.91')
+      expect(error).toHaveBeenCalledWith(
+        '[hyperliquid:ws] message handler threw',
+        expect.objectContaining({
+          message: expect.stringContaining(`spotClearinghouseState.${field}`),
+        })
+      )
+
+      socket.simulateMessage(
+        spotFrame(address, [{ ...usdcBalance, hold: '0' }])
+      )
+      expect(listener.mock.calls.at(-1)?.[0].data.availableMargin).toBe('36.3')
+    } finally {
+      provider.close()
+      warn.mockRestore()
+      error.mockRestore()
+      abstractionFetchMock.mockReset()
     }
   })
 

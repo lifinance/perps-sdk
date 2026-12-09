@@ -1,6 +1,5 @@
 import {
   addDecimalString,
-  createSafeFunction,
   subtractDecimalString,
   unknownToDecimalString,
 } from '@lifi/perps-sdk'
@@ -30,8 +29,3 @@ export const calculateSpotAvailableMargin = (
   }
   return available
 }
-
-export const safeCalculateSpotAvailableMargin = createSafeFunction(
-  'calculateSpotAvailableMargin',
-  calculateSpotAvailableMargin
-)

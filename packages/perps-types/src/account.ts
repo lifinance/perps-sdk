@@ -722,12 +722,16 @@ export interface HyperliquidAccountConfig {
   /** One entry per perps sub-dex that still has a live market. */
   dexStates: HyperliquidDexAccountState[]
   /**
-   * Venue buying power: the quote-asset entry of the spot
-   * `tokenToAvailableAfterMaintenance` list. Unified and portfolio-margin
-   * accounts only; other modes derive buying power from `marginSummary`.
+   * Main perps quote asset's entry in `tokenToAvailableAfterMaintenance` for
+   * pooled accounts. This venue figure excludes resting-order holds and does
+   * not supply `AccountSummary.availableMargin`.
    */
   availableAfterMaintenance?: DecimalString
-  /** Total minus hold across spot margin tokens in a unified or portfolio-margin account. */
+  /**
+   * Sum of `total − hold` across spot margin tokens, without a per-token floor.
+   * The account summary requires this field for unified and portfolio-margin
+   * accounts, including when the amount is zero.
+   */
   spotAvailableMargin?: DecimalString
   /** `true` when the account holds spot and perps collateral in one balance. */
   pooledCollateral: boolean

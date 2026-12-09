@@ -9,6 +9,7 @@ import type {
 } from '@lifi/perps-types'
 import {
   MarginMode,
+  PerpsErrorCode,
   PositionMarginAdjustment,
   PositionSide,
 } from '@lifi/perps-types'
@@ -166,6 +167,15 @@ describe('getAccountSummary', () => {
       expect(summary.marginUsed).toBe(totalMarginUsed)
       expect(summary.unrealizedPnl).toBe('-100')
       expect(summary.portfolioValue).toBe('10000')
+    })
+
+    it('reports a missing spot margin as an incomplete account snapshot', () => {
+      expect(() => getAccountSummary(account(mode, []), [])).toThrow(
+        expect.objectContaining({
+          code: PerpsErrorCode.SDKError,
+          message: `Hyperliquid '${mode}' account snapshot is missing \`spotAvailableMargin\`.`,
+        })
+      )
     })
   })
 
