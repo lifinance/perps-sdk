@@ -50,7 +50,8 @@ The credentials go to the `StorageAdapter` (encrypted `localStorage` by default)
 
 | Action | Signing method | What the SDK does |
 | --- | --- | --- |
-| Order placement, cancel, leverage | `stark` | Signs each Stark message of the step, writes the signatures into the request body, sends the request with the API key, and reports it to the backend with the venue order id. |
+| Order placement | `stark` | Signs each Stark message of the step, writes the signatures into the request body, sends the request with the API key, and reports it to the backend with the venue order id. |
+| Cancel, leverage change | `stark` | The step carries no Stark message. The SDK sends the request body unchanged with the API key, and reports it to the backend. |
 | Withdrawal | `stark` | Also writes the account's bridge address as the recipient and commits a Rhino.fi bridge quote. |
 | Deposit | `evmTx` | Sends `approve` and `depositWithId` to the Rhino.fi bridge on Arbitrum from the user's wallet, with a bridge quote committed right before the deposit transaction, and reports each confirmed transaction to the backend. |
 
