@@ -9,7 +9,7 @@
   "javascript.updateImportsOnFileMove.enabled": "always",
   "typescript.updateImportsOnFileMove.enabled": "always",
   "js/ts.tsdk.path": "node_modules/tsrs/tsdk",
-  "typescript.enablePromptUseWorkspaceTsdk": true,
+  "js/ts.tsdk.promptToUseWorkspaceVersion": true,
   "javascript.preferences.autoImportFileExcludePatterns": ["**/types/**"],
   "typescript.preferences.autoImportFileExcludePatterns": ["**/types/**"],
   "[json]": {

@@ -41,7 +41,8 @@ interface ExportedName {
   from: string
 }
 
-const EXPORT_BLOCK = /export\s+(?:type\s+)?\{([^}]*)\}\s*from\s*'([^']+)'/g
+const EXPORT_BLOCK =
+  /export\s+(?:type\s+)?\{([^}]*)\}\s*from\s*['"]([^'"]+)['"]/g
 
 function parseEntryExports(declaration: string): ExportedName[] {
   const names: ExportedName[] = []
@@ -120,11 +121,10 @@ let entryExports: ExportedName[] = []
 let publicDeclarations: DeclarationWalk = { reached: new Map(), missing: [] }
 
 beforeAll(() => {
-  execFileSync(
-    join(PACKAGE_ROOT, 'node_modules', '.bin', 'tsc'),
-    ['--build', 'tsconfig.build.json'],
-    { cwd: PACKAGE_ROOT, stdio: 'pipe' }
-  )
+  execFileSync('pnpm', ['run', 'build:types'], {
+    cwd: PACKAGE_ROOT,
+    stdio: 'pipe',
+  })
   entryExports = parseEntryExports(readFileSync(ENTRY_PATH, 'utf8'))
   publicDeclarations = walkDeclarations(ENTRY_PATH, (path) =>
     existsSync(path) ? readFileSync(path, 'utf8') : undefined
@@ -151,17 +151,10 @@ describe('Big never crosses the public API boundary', () => {
   })
 })
 
-/**
- * An emit in the shape `tsc` produces: the entry re-exports a function whose
- * parameter type comes from an `import type` and whose return type is an
- * inline `import()` that carries a `Big`, and star-re-exports a module. One
- * module names `Big` in prose only, and one internal module that holds a `Big`
- * is never named.
- */
 const WALK_EMIT: Record<string, string> = {
   '/emit/index.d.ts': `
 export { walkBook } from './order.js';
-export type { Grid } from './grid.js';
+export type { Grid } from "./grid.js";
 export * from './math.js';
 `,
   '/emit/math.d.ts': `
@@ -196,6 +189,13 @@ export declare function parseLevel(level: string): Big;
 
 describe('the declaration walk', () => {
   const walk = walkDeclarations('/emit/index.d.ts', (path) => WALK_EMIT[path])
+
+  it('reads named re-exports with either quote style', () => {
+    expect(parseEntryExports(WALK_EMIT['/emit/index.d.ts'])).toEqual([
+      { exported: 'walkBook', from: './order.js' },
+      { exported: 'Grid', from: './grid.js' },
+    ])
+  })
 
   it('follows re-exports, type imports and inline import() types only', () => {
     expect([...walk.reached.keys()].sort()).toEqual([
