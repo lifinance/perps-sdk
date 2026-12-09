@@ -1050,6 +1050,69 @@ describe('PerpsClient.executeDeposit', () => {
         venue.updates[firstSending].steps.map((step) => step.status)
       ).toEqual(['sent', 'sent', 'sending'])
     })
+
+    it('records a later wallet rejection and resumes without repeating the sent step', async () => {
+      const message = 'User rejected the request.'
+      const wallet = createWallet(mainnet.id, {
+        sendError: Object.assign(new Error(message), {
+          code: UserRejectedRequestError.code,
+        }),
+      })
+      const venue = createVenue({
+        wallet: wallet.wallet,
+        depositStatus: DepositStatus.CREDITED,
+      })
+      const fundingRoute = route(arbitrumUsdc, ETHEREUM_USDC)
+      const transferPlan = plan([
+        { kind: 'fundingSwap', route: fundingRoute },
+        rawTransfer,
+      ])
+      vi.mocked(executeRoute).mockResolvedValueOnce(
+        executedRoute(fundingRoute, { status: 'DONE', txHash: hash(10) })
+      )
+
+      await expect(
+        venue.client.executeDeposit(transferPlan, { onUpdate: venue.onUpdate })
+      ).rejects.toThrow(message)
+
+      const pending = await venue.client.getPendingDeposit({
+        provider: 'venue',
+        address,
+      })
+      expect(pending).toEqual(venue.updates.at(-1))
+      expect(pending).toMatchObject({
+        phase: 'sending',
+        error: expect.stringContaining(message),
+        userRejected: true,
+        steps: [
+          { status: 'sent', txHash: hash(10) },
+          {
+            status: 'failed',
+            error: expect.stringContaining(message),
+            userRejected: true,
+          },
+        ],
+      })
+      if (pending === undefined) {
+        throw new Error('The run left no pending deposit.')
+      }
+
+      const retryWallet = createWallet(mainnet.id)
+      retryWallet.receipts.set(hash(1), '0x1')
+      venue.client.setUserWallet(retryWallet.wallet)
+      const state = await venue.client.resumeDeposit(pending)
+
+      expect(state.phase).toBe('credited')
+      expect(state).not.toHaveProperty('userRejected')
+      expect(state).not.toHaveProperty('error')
+      expect(state.steps).toEqual([
+        { status: 'sent', txHash: hash(10) },
+        { status: 'sent', txHash: hash(1) },
+      ])
+      expect(executeRoute).toHaveBeenCalledTimes(1)
+      expect(retryWallet.sent).toHaveLength(1)
+      await expect(venue.storage.get(STORAGE_KEY)).resolves.toBeNull()
+    })
   })
 
   describe('abort', () => {
