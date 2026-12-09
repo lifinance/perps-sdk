@@ -194,8 +194,8 @@ export interface VenueFeeSchedule {
 }
 
 /**
- * Static venue rules of a provider. Every key is required: a `null` value
- * means that the venue has no such rule. USD values are decimal strings.
+ * Static venue rules of a provider. A `null` value means that the venue has
+ * no such rule. USD values are decimal strings.
  *
  * @public
  */
@@ -245,8 +245,9 @@ export interface ProviderRuleSet {
     withdrawableAssetIds: string[] | null
   }
   funding: ProviderFunding
-  portfolio: {
-    /** Ranges for which the venue gives correct PnL and equity history, from shortest to longest. */
+  /** Omit this rule to use the SDK's full portfolio history range list. */
+  portfolio?: {
+    /** Ranges with correct PnL and equity history, shortest first. An empty list means none. */
     historyRanges: PortfolioHistoryRange[]
   }
 }

@@ -34,5 +34,4 @@ export const ONDO_RULES: ProviderRuleSet = {
     withdrawableAssetIds: null,
   },
   funding: { ratePeriodSeconds: 3600, payoutCadenceSeconds: 3600 },
-  portfolio: { historyRanges: ['7d', '30d', 'all'] },
 }

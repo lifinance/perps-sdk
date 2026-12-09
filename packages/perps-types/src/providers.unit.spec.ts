@@ -165,7 +165,6 @@ const ruleSetWithoutOptionalRules: ProviderRuleSet = {
     withdrawableAssetIds: null,
   },
   funding: hourlyProviderFunding,
-  portfolio: { historyRanges: [] },
 }
 
 const usdcAsset: Asset = {
@@ -621,10 +620,13 @@ type _RuleSetExport = Expect<Equals<ExportedProviderRuleSet, ProviderRuleSet>>
 type _VenueFeeScheduleExport = Expect<
   Equals<ExportedVenueFeeSchedule, VenueFeeSchedule>
 >
-// Every rule key is required, so a descriptor that omits a rule does not
-// compile.
 type AllKeysRequired<T> = Equals<RequiredKeys<T>, keyof T>
-type _RuleSetKeysRequired = Expect<AllKeysRequired<ProviderRuleSet>>
+type _RuleSetKeysRequired = Expect<
+  Equals<
+    RequiredKeys<ProviderRuleSet>,
+    Exclude<keyof ProviderRuleSet, 'portfolio'>
+  >
+>
 type _OrderRulesKeysRequired = Expect<
   AllKeysRequired<ProviderRuleSet['orders']>
 >
@@ -696,7 +698,7 @@ type _RuleSetFundingShape = Expect<
 type _RuleSetPortfolioShape = Expect<
   Equals<
     ProviderRuleSet['portfolio'],
-    { historyRanges: PortfolioHistoryRange[] }
+    { historyRanges: PortfolioHistoryRange[] } | undefined
   >
 >
 type _MarketContextHasNoFundingCadence = Expect<
