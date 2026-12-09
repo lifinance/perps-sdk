@@ -87,9 +87,10 @@ const FORCED_TRADE_TYPES: ReadonlySet<string> =
   new Set<ExtendedForcedTradeType>(['LIQUIDATION', 'DELEVERAGE'])
 
 /**
- * Map an Extended liquidation or deleverage trade to a liquidation activity
- * for its market and size, or `null` for another trade type. Extended reports
- * no account value or margin mode on the trade.
+ * Map the taker side of an Extended liquidation or deleverage trade to a
+ * liquidation activity for its market and size, or `null` for another trade.
+ * The maker side is the counterparty, like in {@link mapFill}. Extended
+ * reports no account value or margin mode on the trade.
  *
  * @public
  */
@@ -97,7 +98,7 @@ export const mapLiquidationTrade = (
   trade: ExtendedTrade,
   market: MarketDisplay
 ): LiquidationActivity | null => {
-  if (!FORCED_TRADE_TYPES.has(trade.tradeType)) {
+  if (!trade.isTaker || !FORCED_TRADE_TYPES.has(trade.tradeType)) {
     return null
   }
   const notional =

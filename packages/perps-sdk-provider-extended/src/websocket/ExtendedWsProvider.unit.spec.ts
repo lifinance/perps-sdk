@@ -4,6 +4,7 @@ import {
   WS_CHANNEL_TEARDOWN_LINGER_MS,
 } from '@lifi/perps-sdk'
 import {
+  LiquidationMethod,
   type OrderbookResponse,
   OrderStatus,
   OrderType,
@@ -17,6 +18,7 @@ import {
   MARKETS_RESPONSE,
   OPEN_ORDERS,
   OPEN_POSITION,
+  tradeRow,
   venueBody,
 } from '../../test/venueFixtures.js'
 import {
@@ -736,6 +738,38 @@ describe('ExtendedWsProvider', () => {
           filledSize: '0',
           durationSeconds: 600,
         },
+      ])
+    })
+
+    it('mark the taker side of liquidation and deleverage trades on the fills stream', async () => {
+      const { provider, feed } = await setup()
+      const fills = collect()
+      await provider.subscribe(
+        { dex: 'extended', channel: 'fills', address: ADDRESS },
+        fills.listener
+      )
+
+      feed(
+        frame('account.330870', 0, 'ACCOUNT.TRADE', {
+          trades: [
+            tradeRow('2123010000000000011', 'TRADE'),
+            tradeRow('2123010000000000012', 'LIQUIDATION'),
+            tradeRow('2123010000000000013', 'DELEVERAGE'),
+            tradeRow('2123010000000000014', 'DELEVERAGE', false),
+          ],
+        })
+      )
+
+      expect(fills.events).toHaveLength(1)
+      const [event] = fills.events
+      expect(
+        event.channel === 'fills' &&
+          event.data.map((fill) => [fill.id, fill.liquidation])
+      ).toStrictEqual([
+        ['2123010000000000011', undefined],
+        ['2123010000000000012', {}],
+        ['2123010000000000013', { method: LiquidationMethod.DELEVERAGE }],
+        ['2123010000000000014', undefined],
       ])
     })
 

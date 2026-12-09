@@ -7,6 +7,7 @@ import {
   ActionRelay,
   ActionType,
   ActivityType,
+  LiquidationMethod,
   MarginMode,
   OrderStatus,
   OrderType,
@@ -34,6 +35,7 @@ import {
   OPEN_POSITION,
   PROVIDER_METADATA,
   recordedBody,
+  tradeRow,
   venueBody,
 } from '../test/venueFixtures.js'
 import {
@@ -829,6 +831,31 @@ describe('extendedProvider', () => {
     })
   })
 
+  it('getFills marks the taker side of liquidation and deleverage trades', async () => {
+    stubFetch({
+      '/api/v1/user/trades': {
+        body: venueBody([
+          tradeRow('2123010000000000011', 'TRADE'),
+          tradeRow('2123010000000000012', 'LIQUIDATION'),
+          tradeRow('2123010000000000013', 'DELEVERAGE'),
+          tradeRow('2123010000000000014', 'DELEVERAGE', false),
+          tradeRow('2123010000000000015', 'FORCE_CLOSE'),
+        ]),
+      },
+    })
+    const { provider } = await setup()
+
+    const { items } = await provider.getFills({ address: ADDRESS, limit: 20 })
+
+    expect(items.map((fill) => fill.liquidation)).toStrictEqual([
+      undefined,
+      {},
+      { method: LiquidationMethod.DELEVERAGE },
+      undefined,
+      undefined,
+    ])
+  })
+
   it('getActivity maps the recorded deposit and withdrawal', async () => {
     const calls = stubFetch({
       '/api/v1/user/assetOperations': {
@@ -1125,6 +1152,26 @@ describe('extendedProvider', () => {
 
       expect(items).toEqual([expect.objectContaining({ id: 'liquidation-5' })])
       expect(items[0]).not.toHaveProperty('liquidatedNotionalPosition')
+    })
+
+    it('skips the maker side of a deleverage trade', async () => {
+      stubFetch({
+        '/api/v1/user/trades?type=liquidation': { body: page([]) },
+        '/api/v1/user/trades?type=deleverage': {
+          body: page([
+            { ...forcedTrade(3, 200, 'DELEVERAGE'), isTaker: false },
+            forcedTrade(4, 150, 'DELEVERAGE'),
+          ]),
+        },
+      })
+      const { provider } = await setup()
+
+      const { items } = await provider.getActivity({
+        address: ADDRESS,
+        type: [ActivityType.LIQUIDATION],
+      })
+
+      expect(items.map((item) => item.id)).toEqual(['liquidation-4'])
     })
 
     it('refuses a malformed cursor', async () => {
