@@ -34,11 +34,13 @@ import {
   EXTENDED_BASE_FEE_TIER,
   EXTENDED_PROVIDER_KEY,
 } from '../constants.js'
-import type {
-  ExtendedBalance,
-  ExtendedOrder,
-  ExtendedPosition,
-  ExtendedTrade,
+import {
+  type ExtendedBalance,
+  type ExtendedOrder,
+  type ExtendedPosition,
+  type ExtendedRpcError,
+  type ExtendedTrade,
+  INVALID_AUTH_TOKEN_CODE,
 } from '../types/wire.js'
 import { mapFill } from '../utils/mapFill.js'
 import { mapOrder, mapOrderStatus } from '../utils/mapOrder.js'
@@ -48,9 +50,6 @@ import { parseVenueJson } from '../utils/parseVenueJson.js'
 // One v2 JSON-RPC connection carries every stream. The venue names each
 // subscription (`orderbooks.BTC-USD`, `account.330870`), and every data frame
 // repeats that name, so the name is the wire key and the routing key.
-
-/** JSON-RPC error that Extended returns for a refused account API key. */
-const INVALID_AUTH_TOKEN_CODE = -32602
 
 const ACCOUNT_CHANNELS = [
   'orderUpdates',
@@ -88,13 +87,13 @@ interface SubState {
   params: { scope: string; selector: Record<string, unknown> }
   /** Set on the account wire: the API key is read from the store per send. */
   address?: Address
-  /** Channel key a candle wire emits to; candle frames do not name the market. */
-  candleKey?: string
+  /** Channel key of a public wire; candle frames do not name the market. */
+  channelKey?: string
 }
 
 interface Envelope {
   id?: string
-  error?: { code?: number; message?: string }
+  error?: ExtendedRpcError
   type?: string
   data?: unknown
   seq?: number
@@ -127,7 +126,9 @@ export interface ExtendedWsProviderOptions {
  * channels need no credential. The account channels share one `account`
  * subscription per address, which carries the stored API key in the
  * subscribe message; a refused key removes the credentials and rejects those
- * channels with `Unauthorized`. A gap in the connection's `seq` counter
+ * channels with `Unauthorized`. Any other refused subscribe drops its wire
+ * and rejects the channels on it with `ExchangeRejected`, and no reconnect
+ * sends it again. A gap in the connection's `seq` counter
  * reconnects, and the base replays every subscription for fresh snapshots.
  *
  * @public
@@ -139,7 +140,10 @@ export class ExtendedWsProvider extends WsProviderBase<SubState> {
 
   private nextRequestId = 1
   /** Subscribe requests waiting for the venue's answer, by request id. */
-  private readonly pendingRequests = new Map<string, string>()
+  private readonly pendingRequests = new Map<
+    string,
+    { key: string; state: SubState }
+  >()
   private lastSeq: number | undefined
   private contexts: Record<string, MarketContext> = {}
   private pendingFunding = new Map<string, MarketContext['funding']>()
@@ -218,7 +222,10 @@ export class ExtendedWsProvider extends WsProviderBase<SubState> {
     if (isAccountSubscription(sub)) {
       return this.openAccountChannel(sub)
     }
-    const wires = this.publicWires(sub)
+    const channelKey = this.toKey(sub)
+    const wires = this.publicWires(sub).map(
+      ([key, state]): [string, SubState] => [key, { ...state, channelKey }]
+    )
     return this.openWires(
       async () => {
         for (const [key, state] of wires) {
@@ -306,7 +313,6 @@ export class ExtendedWsProvider extends WsProviderBase<SubState> {
                 scope: 'candles',
                 selector: { market: sub.marketId, type: 'last', interval },
               },
-              candleKey: this.toKey(sub),
             },
           ],
         ]
@@ -372,7 +378,9 @@ export class ExtendedWsProvider extends WsProviderBase<SubState> {
     state: SubState
   ): string[] {
     if (state.address === undefined) {
-      return super.resolveChannelKeys(key, state)
+      return state.channelKey === undefined
+        ? super.resolveChannelKeys(key, state)
+        : [state.channelKey]
     }
     const address = state.address.toLowerCase()
     return ACCOUNT_CHANNELS.map((channel) => `${channel}:${address}`)
@@ -380,7 +388,7 @@ export class ExtendedWsProvider extends WsProviderBase<SubState> {
 
   protected async sendSubscribe(state: SubState): Promise<void> {
     if (state.address === undefined) {
-      this.sendRequest('subscribe', state.params, this.keyOf(state))
+      this.sendRequest('subscribe', state.params, state)
       return
     }
     const credentials = await this.credentialStore.get(state.address)
@@ -393,7 +401,7 @@ export class ExtendedWsProvider extends WsProviderBase<SubState> {
     this.sendRequest(
       'subscribe',
       { ...state.params, apiKey: credentials.apiKey },
-      this.keyOf(state)
+      state
     )
   }
 
@@ -409,11 +417,12 @@ export class ExtendedWsProvider extends WsProviderBase<SubState> {
   private sendRequest(
     method: 'subscribe' | 'unsubscribe',
     params: Record<string, unknown>,
-    key?: string
+    state?: SubState
   ): void {
     const id = String(this.nextRequestId++)
-    if (key !== undefined) {
-      this.pendingRequests.set(id, key)
+    const key = state && this.keyOf(state)
+    if (state !== undefined && key !== undefined) {
+      this.pendingRequests.set(id, { key, state })
     }
     this.rws.send(JSON.stringify({ jsonrpc: '2.0', id, method, params }))
   }
@@ -456,24 +465,36 @@ export class ExtendedWsProvider extends WsProviderBase<SubState> {
   }
 
   private handleReply(message: Envelope): void {
-    const key = this.pendingRequests.get(String(message.id))
+    const pending = this.pendingRequests.get(String(message.id))
     this.pendingRequests.delete(String(message.id))
-    if (message.error === undefined || key === undefined) {
+    if (message.error === undefined || pending === undefined) {
       return
     }
-    const state = this.wireSubs.get(key)
-    if (
-      state?.address !== undefined &&
-      message.error.code === INVALID_AUTH_TOKEN_CODE
-    ) {
+    const { key, state } = pending
+    const { code, message: text } = message.error
+    const refusal = `Extended refused the ${key} subscription: ${text ?? 'no message'}${typeof code === 'number' ? ` (code ${code})` : ''}.`
+    if (this.wireSubs.get(key) !== state) {
+      // The channel closed, or opened again on a new wire, after this request.
+      wsLog.serverError(this.providerKey, refusal)
+      return
+    }
+    if (state.address !== undefined && code === INVALID_AUTH_TOKEN_CODE) {
       void this.rejectAccount(key, state)
       return
     }
-    wsLog.subscribeFailure(
-      this.providerKey,
-      key,
-      new Error(message.error.message ?? `code ${message.error.code}`)
-    )
+    const error = new PerpsError(PerpsErrorCode.ExchangeRejected, refusal)
+    error.tool = this.providerKey
+    this.rejectWire(key, state, error)
+  }
+
+  /** Drop a wire Extended refused, so no reconnect replays it, and fail its channels. */
+  private rejectWire(key: string, state: SubState, error: PerpsError): void {
+    this.unregisterSub(key)
+    this.accountWireRefs.delete(key)
+    this.accounts.delete(key)
+    for (const channelKey of this.resolveChannelKeys(key, state)) {
+      this.rejectChannel(channelKey, error)
+    }
   }
 
   private async rejectAccount(key: string, state: SubState): Promise<void> {
@@ -630,7 +651,7 @@ export class ExtendedWsProvider extends WsProviderBase<SubState> {
   }
 
   private handleCandles(subscription: string, candles: CandleFrame[]): void {
-    const key = this.wireSubs.get(subscription)?.candleKey
+    const key = this.wireSubs.get(subscription)?.channelKey
     if (key === undefined) {
       return
     }
