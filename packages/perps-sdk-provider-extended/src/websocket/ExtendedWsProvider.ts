@@ -142,7 +142,7 @@ export class ExtendedWsProvider extends WsProviderBase<SubState> {
   /** Subscribe requests waiting for the venue's answer, by request id. */
   private readonly pendingRequests = new Map<
     string,
-    { key: string; state: SubState }
+    { key: string; state: SubState; apiKey?: string }
   >()
   private lastSeq: number | undefined
   private contexts: Record<string, MarketContext> = {}
@@ -401,7 +401,8 @@ export class ExtendedWsProvider extends WsProviderBase<SubState> {
     this.sendRequest(
       'subscribe',
       { ...state.params, apiKey: credentials.apiKey },
-      state
+      state,
+      credentials.apiKey
     )
   }
 
@@ -417,12 +418,13 @@ export class ExtendedWsProvider extends WsProviderBase<SubState> {
   private sendRequest(
     method: 'subscribe' | 'unsubscribe',
     params: Record<string, unknown>,
-    state?: SubState
+    state?: SubState,
+    apiKey?: string
   ): void {
     const id = String(this.nextRequestId++)
     const key = state && this.keyOf(state)
     if (state !== undefined && key !== undefined) {
-      this.pendingRequests.set(id, { key, state })
+      this.pendingRequests.set(id, { key, state, apiKey })
     }
     this.rws.send(JSON.stringify({ jsonrpc: '2.0', id, method, params }))
   }
@@ -470,7 +472,7 @@ export class ExtendedWsProvider extends WsProviderBase<SubState> {
     if (message.error === undefined || pending === undefined) {
       return
     }
-    const { key, state } = pending
+    const { key, state, apiKey } = pending
     const { code, message: text } = message.error
     const refusal = `Extended refused the ${key} subscription: ${text ?? 'no message'}${typeof code === 'number' ? ` (code ${code})` : ''}.`
     if (this.wireSubs.get(key) !== state) {
@@ -478,8 +480,12 @@ export class ExtendedWsProvider extends WsProviderBase<SubState> {
       wsLog.serverError(this.providerKey, refusal)
       return
     }
-    if (state.address !== undefined && code === INVALID_AUTH_TOKEN_CODE) {
-      void this.rejectAccount(key, state)
+    if (
+      state.address !== undefined &&
+      apiKey !== undefined &&
+      code === INVALID_AUTH_TOKEN_CODE
+    ) {
+      void this.rejectAccount(key, state, apiKey)
       return
     }
     const error = new PerpsError(PerpsErrorCode.ExchangeRejected, refusal)
@@ -497,21 +503,39 @@ export class ExtendedWsProvider extends WsProviderBase<SubState> {
     }
   }
 
-  private async rejectAccount(key: string, state: SubState): Promise<void> {
+  private async rejectAccount(
+    key: string,
+    state: SubState,
+    apiKey: string
+  ): Promise<void> {
     if (state.address === undefined) {
       return
     }
-    this.unregisterSub(key)
-    this.accountWireRefs.delete(key)
-    this.accounts.delete(key)
-    await this.credentialStore.remove(state.address)
-    const error = new PerpsError(
-      PerpsErrorCode.Unauthorized,
-      `Extended refused the stored API key for ${state.address}. Run the Extended setup again.`
-    )
-    for (const channelKey of this.resolveChannelKeys(key, state)) {
-      this.rejectChannel(channelKey, error)
+    const removed = await this.credentialStore.remove(state.address, apiKey)
+    const stored = removed
+      ? null
+      : await this.credentialStore.get(state.address)
+    if (this.wireSubs.get(key) !== state) {
+      return
     }
+    // A newer API key was stored after this subscribe: subscribe with it.
+    if (stored !== null) {
+      this.sendRequest(
+        'subscribe',
+        { ...state.params, apiKey: stored.apiKey },
+        state,
+        stored.apiKey
+      )
+      return
+    }
+    this.rejectWire(
+      key,
+      state,
+      new PerpsError(
+        PerpsErrorCode.Unauthorized,
+        `Extended refused the stored API key for ${state.address}. Run the Extended setup again.`
+      )
+    )
   }
 
   private route(subscription: string, type: string, data: unknown): void {
