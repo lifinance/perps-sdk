@@ -493,7 +493,7 @@ export const mockPrices: PricesResponse = {
   ],
 }
 
-export const mockOhlcv: OhlcvResponse = {
+const mockOhlcv: OhlcvResponse = {
   provider: 'hyperliquid',
   marketId: 'BTC',
   interval: '1h',
@@ -626,7 +626,7 @@ export const mockPositions: PositionsResponse = {
   pagination: { limit: 100, hasMore: false },
 }
 
-export const mockOrders: OrdersResponse = {
+const mockOrders: OrdersResponse = {
   provider: 'hyperliquid',
   orders: [
     {
@@ -711,26 +711,6 @@ export const mockOrder: Order = {
   updatedAt: '2024-01-01T00:00:00Z',
 }
 
-export const mockCreateAuthResponse: CreateActionResponse = {
-  actions: [
-    {
-      action: ActionType.APPROVE_AGENT,
-      typedData: {
-        domain: { name: 'Hyperliquid', chainId: 1 },
-        types: { ApproveAgent: [{ name: 'agent', type: 'address' }] },
-        primaryType: 'HyperliquidTransaction:ApproveAgent',
-        message: { agent: '0xabcd' },
-      },
-    },
-  ],
-}
-
-export const mockAuthResponse: ExecuteActionResponse = {
-  results: [
-    { action: ActionType.APPROVE_AGENT, status: UserActionStatus.Submitted },
-  ],
-}
-
 export const mockCreateOrderResponse: CreateActionResponse = {
   actions: [
     {
@@ -752,34 +732,6 @@ export const mockCreateOrderResponse: CreateActionResponse = {
         message: {
           source: 'a',
           connectionId: `0x${'ab'.repeat(32)}`,
-          nonce: 1700000000000,
-        },
-      },
-    },
-  ],
-}
-
-export const mockCancelOrderResponse: CreateActionResponse = {
-  actions: [
-    {
-      action: ActionType.CANCEL_ORDER,
-      typedData: {
-        domain: {
-          name: 'Exchange',
-          version: '1',
-          chainId: 1337,
-          verifyingContract: '0x0000000000000000000000000000000000000000',
-        },
-        types: {
-          Agent: [
-            { name: 'source', type: 'string' },
-            { name: 'connectionId', type: 'bytes32' },
-          ],
-        },
-        primaryType: 'Agent',
-        message: {
-          source: 'a',
-          connectionId: `0x${'cd'.repeat(32)}`,
           nonce: 1700000000000,
         },
       },
@@ -837,7 +789,7 @@ export const mockSubmitWithdrawalResponse: ExecuteActionResponse = {
   ],
 }
 
-export const handlers = [
+const handlers = [
   // Market data
   http.get(`${BASE_URL}/providers`, () => HttpResponse.json(mockProviders)),
 

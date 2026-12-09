@@ -692,17 +692,17 @@ const spotMarket = (id: string, symbol: string, tokenId: string): Market => ({
   szDecimals: 6,
 })
 
-export const MEGA_MARKET: Market = perpMarket('MEGA', 0, 3)
+const MEGA_MARKET: Market = perpMarket('MEGA', 0, 3)
 export const HYPE_PERP_MARKET: Market = perpMarket('HYPE', 2, 10)
-export const ETH_PERP_MARKET: Market = perpMarket('ETH', 4, 25)
-export const NEAR_PERP_MARKET: Market = perpMarket('NEAR', 1, 10)
-export const PENGU_PERP_MARKET: Market = perpMarket('PENGU', 0, 5)
-export const XPL_PERP_MARKET: Market = perpMarket('XPL', 1, 10)
+const ETH_PERP_MARKET: Market = perpMarket('ETH', 4, 25)
+const NEAR_PERP_MARKET: Market = perpMarket('NEAR', 1, 10)
+const PENGU_PERP_MARKET: Market = perpMarket('PENGU', 0, 5)
+const XPL_PERP_MARKET: Market = perpMarket('XPL', 1, 10)
 
-export const BRIDGE_SPOT_MARKET: Market = spotMarket('@219', 'BRIDGE', '73')
-export const HYPE_SPOT_MARKET: Market = spotMarket('@107', 'HYPE', '150')
-export const BASED_SPOT_MARKET: Market = spotMarket('@305', 'BASED', '339')
-export const MAX_SPOT_MARKET: Market = spotMarket('@591', 'MAX', '734')
+const BRIDGE_SPOT_MARKET: Market = spotMarket('@219', 'BRIDGE', '73')
+const HYPE_SPOT_MARKET: Market = spotMarket('@107', 'HYPE', '150')
+const BASED_SPOT_MARKET: Market = spotMarket('@305', 'BASED', '339')
+const MAX_SPOT_MARKET: Market = spotMarket('@591', 'MAX', '734')
 
 export const UNIFIED_MARKETS: Market[] = [
   MEGA_MARKET,

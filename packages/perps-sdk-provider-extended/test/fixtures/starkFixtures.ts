@@ -21,7 +21,7 @@ interface SignedRequestFixture {
 }
 
 /** `POST /api/v1/user/withdrawal` body of the Python SDK. */
-export interface WithdrawalRequestFixture {
+interface WithdrawalRequestFixture {
   accountId: string
   amount: string
   chainId: string
