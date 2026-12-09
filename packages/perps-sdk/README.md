@@ -11,7 +11,7 @@
 
 Core of the [LI.FI Perps SDK](https://public-perps-docs.mintlify.app/) — a TypeScript SDK for trading perpetuals across multiple DEXes through one unified interface.
 
-- **Unified API** across perpetual DEXes (Hyperliquid, Lighter, Ondo).
+- **Unified API** across perpetual DEXes (Extended, Hyperliquid, Lighter, Ondo).
 - **Provider plugins** — each DEX ships as a separate package you register on the client.
 - **Agent-based signing** — trades execute without per-order wallet popups (one-time wallet signature during setup).
 - **Two layers** — low-level service functions and the high-level `PerpsClient`.
@@ -42,6 +42,7 @@ route execution state that `executeDeposit()` and `resumeDeposit()` read.
 | Package | Install for |
 | --- | --- |
 | `@lifi/perps-sdk` | every project |
+| [`@lifi/perps-sdk-provider-extended`](https://www.npmjs.com/package/@lifi/perps-sdk-provider-extended) | Extended |
 | [`@lifi/perps-sdk-provider-hyperliquid`](https://www.npmjs.com/package/@lifi/perps-sdk-provider-hyperliquid) | Hyperliquid |
 | [`@lifi/perps-sdk-provider-lighter`](https://www.npmjs.com/package/@lifi/perps-sdk-provider-lighter) | Lighter |
 | [`@lifi/perps-sdk-provider-ondo`](https://www.npmjs.com/package/@lifi/perps-sdk-provider-ondo) | Ondo |
@@ -1198,16 +1199,16 @@ example stores the agent key with `LocalJSONFileAdapter`.
 ## Examples
 
 The [`examples/`](https://github.com/lifinance/perps-sdk/tree/main/examples)
-folder holds type-checked TypeScript examples. It has one folder for each
-provider:
+folder holds type-checked TypeScript examples in the folders below:
 
 - [`hyperliquid/`](https://github.com/lifinance/perps-sdk/tree/main/examples/hyperliquid): Hyperliquid, with `hyperliquidProvider()`.
 - [`lighter/`](https://github.com/lifinance/perps-sdk/tree/main/examples/lighter): Lighter mainnet, with `lighterProvider()`.
 - [`lighter-rh/`](https://github.com/lifinance/perps-sdk/tree/main/examples/lighter-rh): Lighter on Robinhood Chain, with `lighterRhProvider()`.
 - [`ondo/`](https://github.com/lifinance/perps-sdk/tree/main/examples/ondo): Ondo, with `ondoProvider()`.
 
-Each folder uses the same numbered file set. One number shows the same
-capability in each folder. Each file stands alone.
+The repository does not include an example folder for Extended.
+
+The folders use a common numbering scheme. Each file stands alone.
 
 | File | Shows |
 | --- | --- |
@@ -1232,7 +1233,7 @@ Some folders do not have each number:
 - Ondo has no `11`, `12`, or `13` example. Its `06-limit-order.ts` does not modify the order, because Ondo has no order modification.
 
 The README of the `examples/` folder gives the prerequisites and a table of
-common failures for each provider.
+common failures for the providers in the list above.
 
 ## Documentation
 
