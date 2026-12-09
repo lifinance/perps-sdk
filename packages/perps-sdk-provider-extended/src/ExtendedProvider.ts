@@ -26,6 +26,7 @@ import {
   type ProviderGetWithdrawableBalancesParams,
   type ProviderGetWithdrawFlowParams,
   type ProviderWithdrawableBalance,
+  paginateActivity,
   resolveQuote,
   resolveRetryPolicy,
   type SDKRequestOptions,
@@ -61,7 +62,7 @@ import {
   type PositionsResponse,
   type Quote,
   type SetupAction,
-  type SigningMethod,
+  SigningMethod,
   UserActionStatus,
 } from '@lifi/perps-types'
 import { getAddress } from 'viem'
@@ -75,6 +76,7 @@ import { extendedSignActions } from './auth/signActions.js'
 import {
   DEFAULT_EXTENDED_API_URL,
   EXTENDED_BASE_FEE_TIER,
+  EXTENDED_DEFAULT_PAGE_LIMIT,
   EXTENDED_DEPOSIT_COLLATERAL,
   EXTENDED_DEPOSIT_GAS,
   EXTENDED_PROVIDER_KEY,
@@ -89,14 +91,25 @@ import type {
   ExtendedOrder,
   ExtendedPosition,
   ExtendedTrade,
+  ExtendedTradeQueryType,
 } from './types/wire.js'
+import {
+  decodeActivityCursor,
+  type ExtendedActivitySource,
+  encodeActivityCursor,
+} from './utils/activityCursor.js'
 import {
   EXTENDED_RETRY_DEFAULTS,
   ExtendedApiClient,
   ExtendedApiError,
+  type ExtendedPage,
 } from './utils/apiClient.js'
 import { requireExtendedCollateralAsset } from './utils/collateralAsset.js'
-import { mapAssetOperation, mapFundingPayment } from './utils/mapActivity.js'
+import {
+  mapAssetOperation,
+  mapFundingPayment,
+  mapLiquidationTrade,
+} from './utils/mapActivity.js'
 import { mapFill } from './utils/mapFill.js'
 import { mapOrder } from './utils/mapOrder.js'
 import {
@@ -133,6 +146,10 @@ const EXTENDED_SETUP = [
 const isUnauthorized = (error: unknown): error is ExtendedApiError =>
   error instanceof ExtendedApiError &&
   error.code === PerpsErrorCode.Unauthorized
+
+const OPEN_ORDERS_CURSOR = 'open:'
+const LIQUIDATION_TRADES: ExtendedTradeQueryType = 'liquidation'
+const DELEVERAGE_TRADES: ExtendedTradeQueryType = 'deleverage'
 
 const venueError = (code: PerpsErrorCode, message: string): PerpsError => {
   const error = new PerpsError(code, message)
@@ -181,7 +198,13 @@ export const extendedProvider = (
     apiUrl
   )
 
-  const apiClient = (opts?: SDKRequestOptions): ExtendedApiClient => {
+  // The API key that Extended refused on a signed step, read by `onExecuteResults`.
+  const refusedApiKeys = new Map<string, string>()
+
+  const apiClient = (
+    opts?: SDKRequestOptions,
+    onRefusedApiKey?: (apiKey: string) => void
+  ): ExtendedApiClient => {
     const client = requireClient()
     const requestUrl = (
       options.requestUrl ??
@@ -197,6 +220,7 @@ export const extendedProvider = (
         EXTENDED_PROVIDER_KEY
       ),
       fetchImpl: client.config.fetch,
+      onRefusedApiKey,
     })
   }
 
@@ -204,6 +228,20 @@ export const extendedProvider = (
     getMarketRegistry(requireClient(), EXTENDED_PROVIDER_KEY)
 
   const warnDroppedOrder = createWarnOnce()
+
+  const ordersPage = (
+    orders: Order[],
+    limit: number,
+    cursor: string | undefined
+  ): OrdersResponse => ({
+    provider: EXTENDED_PROVIDER_KEY,
+    orders,
+    pagination: {
+      limit,
+      hasMore: cursor !== undefined,
+      ...(cursor === undefined ? {} : { cursor }),
+    },
+  })
 
   const mapOrderOrDrop = (
     raw: ExtendedOrder,
@@ -239,14 +277,16 @@ export const extendedProvider = (
 
   // Runs a read with the stored credentials. `missing` answers when this
   // device holds none; `rejected` answers after Extended refuses the API key,
-  // which is removed first so the setup step stages again.
+  // which is removed first so the setup step stages again. When a newer key
+  // was stored meanwhile, the read runs once more with it.
   const withCredentials = async <T>(
     address: Address,
     fallback: {
       missing: () => T | Promise<T>
       rejected: () => T | Promise<T>
     },
-    fn: (credentials: ExtendedCredentials) => Promise<T>
+    fn: (credentials: ExtendedCredentials) => Promise<T>,
+    retried = false
   ): Promise<T> => {
     const credentials = await credentialStore.get(address)
     if (credentials === null) {
@@ -255,11 +295,18 @@ export const extendedProvider = (
     try {
       return await fn(credentials)
     } catch (error) {
-      if (isUnauthorized(error)) {
-        await credentialStore.remove(address)
-        return fallback.rejected()
+      if (!isUnauthorized(error)) {
+        throw error
       }
-      throw error
+      const removed = await credentialStore.remove(address, credentials.apiKey)
+      if (
+        !removed &&
+        !retried &&
+        (await credentialStore.get(address)) !== null
+      ) {
+        return withCredentials(address, fallback, fn, true)
+      }
+      return fallback.rejected()
     }
   }
 
@@ -576,52 +623,85 @@ export const extendedProvider = (
           const wantsClosed =
             statuses === undefined ||
             [...statuses].some((status) => !ACTIVE_ORDER_STATUSES.has(status))
-          const market =
-            params.marketId === undefined
-              ? ''
-              : `?market=${encodeURIComponent(params.marketId)}`
+          const limit = params.limit ?? EXTENDED_DEFAULT_PAGE_LIMIT
           const client = apiClient(opts)
-          // Open orders have no pagination, so they come on the first page only.
-          const [open, history] = await Promise.all([
-            wantsActive && params.cursor === undefined
-              ? client.send<ExtendedOrder[]>(
-                  'GET',
-                  `/api/v1/user/orders${market}`,
-                  { apiKey }
+          const keep = (row: ExtendedOrder): Order[] => {
+            const display = marketDisplay(row.market)
+            return display === undefined
+              ? []
+              : mapOrderOrDrop(row, display).filter(
+                  (order) =>
+                    statuses === undefined || statuses.has(order.status)
                 )
-              : Promise.resolve([]),
-            wantsClosed
-              ? client.getPage<ExtendedOrder>(
-                  '/api/v1/user/orders/history',
-                  apiKey,
-                  {
-                    market: params.marketId,
-                    cursor: params.cursor,
-                    limit: params.limit,
-                  }
-                )
-              : Promise.resolve({ data: [], cursor: undefined }),
-            marketRegistry().sync(),
-          ])
-          const orders = [...open, ...history.data]
-            .flatMap((row) => {
-              const display = marketDisplay(row.market)
-              return display === undefined ? [] : mapOrderOrDrop(row, display)
-            })
-            .filter(
-              (order) => statuses === undefined || statuses.has(order.status)
-            )
-          return {
-            provider: EXTENDED_PROVIDER_KEY,
-            orders,
-            pagination: {
-              limit: params.limit ?? orders.length,
-              hasMore: history.cursor !== undefined,
-              ...(history.cursor === undefined
-                ? {}
-                : { cursor: history.cursor }),
-            },
           }
+          await marketRegistry().sync()
+          // Open orders have no pagination: `open:<n>` resumes them at order n,
+          // and history cursors start once they are all returned.
+          const openOffset =
+            params.cursor === undefined
+              ? 0
+              : params.cursor.startsWith(OPEN_ORDERS_CURSOR)
+                ? Number(params.cursor.slice(OPEN_ORDERS_CURSOR.length))
+                : undefined
+          if (
+            openOffset !== undefined &&
+            !(Number.isSafeInteger(openOffset) && openOffset >= 0)
+          ) {
+            throw venueError(
+              PerpsErrorCode.ValidationError,
+              `Invalid Extended orders cursor: ${params.cursor}`
+            )
+          }
+          let orders: Order[] = []
+          let openEnd = 0
+          if (openOffset !== undefined && wantsActive) {
+            const market =
+              params.marketId === undefined
+                ? ''
+                : `?market=${encodeURIComponent(params.marketId)}`
+            const open = (
+              await client.send<ExtendedOrder[]>(
+                'GET',
+                `/api/v1/user/orders${market}`,
+                { apiKey }
+              )
+            ).flatMap(keep)
+            orders = open.slice(openOffset, openOffset + limit)
+            openEnd = openOffset + orders.length
+            if (
+              openEnd < open.length ||
+              (orders.length === limit && wantsClosed)
+            ) {
+              return ordersPage(
+                orders,
+                limit,
+                `${OPEN_ORDERS_CURSOR}${openEnd}`
+              )
+            }
+          }
+          if (!wantsClosed) {
+            return ordersPage(orders, limit, undefined)
+          }
+          const history = await client.walkPages(
+            '/api/v1/user/orders/history',
+            apiKey,
+            {
+              market: params.marketId,
+              cursor: openOffset === undefined ? params.cursor : undefined,
+            },
+            limit,
+            keep,
+            orders.length
+          )
+          // The first history row did not fit after the open orders.
+          if (history.hasMore && history.cursor === undefined) {
+            return ordersPage(orders, limit, `${OPEN_ORDERS_CURSOR}${openEnd}`)
+          }
+          return ordersPage(
+            [...orders, ...history.items],
+            limit,
+            history.cursor
+          )
         }
       )
     },
@@ -672,34 +752,35 @@ export const extendedProvider = (
         params.address,
         dataRead('fills read'),
         async ({ apiKey }) => {
-          const [page] = await Promise.all([
-            apiClient(opts).getPage<ExtendedTrade>(
-              '/api/v1/user/trades',
-              apiKey,
-              {
-                cursor: params.cursor,
-                limit: params.limit,
+          await marketRegistry().sync()
+          const limit = params.limit ?? EXTENDED_DEFAULT_PAGE_LIMIT
+          // Extended filters on `endTime` only: rows come newest first, so stop
+          // at the first one before `startTime`; the `endTime` skip is a guard.
+          const page = await apiClient(opts).walkPages(
+            '/api/v1/user/trades',
+            apiKey,
+            { cursor: params.cursor, endTime: params.endTime },
+            limit,
+            (trade: ExtendedTrade) => {
+              if (
+                params.startTime !== undefined &&
+                trade.createdTime < params.startTime
+              ) {
+                return 'stop'
               }
-            ),
-            marketRegistry().sync(),
-          ])
-          const items = page.data
-            .flatMap((trade) => {
               const display = marketDisplay(trade.market)
-              return display === undefined ? [] : [mapFill(trade, display)]
-            })
-            .filter((fill) => {
-              const time = Date.parse(fill.createdAt)
-              return (
-                (params.startTime === undefined || time >= params.startTime) &&
-                (params.endTime === undefined || time <= params.endTime)
-              )
-            })
+              return display === undefined ||
+                (params.endTime !== undefined &&
+                  trade.createdTime > params.endTime)
+                ? []
+                : [mapFill(trade, display)]
+            }
+          )
           return {
             provider: EXTENDED_PROVIDER_KEY,
-            items,
+            items: page.items,
             pagination: {
-              limit: params.limit ?? items.length,
+              limit,
               hasMore: page.cursor !== undefined,
               ...(page.cursor === undefined ? {} : { cursor: page.cursor }),
             },
@@ -708,7 +789,7 @@ export const extendedProvider = (
       )
     },
 
-    /** Deposits and withdrawals, or funding payments when asked without them. Other activity types give an empty page. */
+    /** Deposits, withdrawals, funding payments and liquidation or deleverage trades, merged newest first under one cursor. */
     getActivity(
       params: ProviderGetActivityParams,
       opts?: SDKRequestOptions
@@ -717,80 +798,143 @@ export const extendedProvider = (
         params.address,
         dataRead('activity read'),
         async ({ apiKey }) => {
+          const previous = decodeActivityCursor(params.cursor)
           const wanted = (type: ActivityType) =>
             params.type === undefined || params.type.includes(type)
-          const inRange = (timestamp: string) => {
-            const time = Date.parse(timestamp)
-            return (
-              (params.startTime === undefined || time >= params.startTime) &&
-              (params.endTime === undefined || time <= params.endTime)
-            )
-          }
-          if (
-            !wanted(ActivityType.DEPOSIT) &&
-            !wanted(ActivityType.WITHDRAWAL)
-          ) {
-            if (!wanted(ActivityType.FUNDING)) {
-              return {
-                provider: EXTENDED_PROVIDER_KEY,
-                items: [],
-                pagination: { limit: params.limit ?? 0, hasMore: false },
-              }
+          const limit = params.limit ?? EXTENDED_DEFAULT_PAGE_LIMIT
+          const client = apiClient(opts)
+          // A source is read on the first page, then only while its cursor lasts.
+          // `oldest` is the time of its oldest row read while it has more rows.
+          const read = async <T extends { id: string | number }>(
+            source: ExtendedActivitySource,
+            isWanted: boolean,
+            path: string,
+            query: Record<string, string | number | undefined>,
+            timeOf: (row: T) => number
+          ): Promise<ExtendedPage<T> & { oldest: number | undefined }> => {
+            const cursor = previous?.sources[source]
+            if (!isWanted || (previous !== undefined && cursor === undefined)) {
+              return { data: [], cursor: undefined, oldest: undefined }
             }
-            const [page] = await Promise.all([
-              apiClient(opts).getPage<ExtendedFundingPayment>(
-                '/api/v1/user/funding/history',
-                apiKey,
-                {
-                  startTime: params.startTime ?? 0,
-                  cursor: params.cursor,
-                  limit: params.limit,
-                }
-              ),
-              marketRegistry().sync(),
-            ])
-            const items = page.data.flatMap((payment): ActivityItem[] => {
-              const market = marketDisplay(payment.market)
-              if (market === undefined) {
-                return []
-              }
-              const activity = mapFundingPayment(payment, market)
-              return inRange(activity.timestamp) ? [activity] : []
+            const page = await client.getPage<T>(path, apiKey, {
+              ...query,
+              cursor,
+              limit,
             })
-            return {
-              provider: EXTENDED_PROVIDER_KEY,
-              items,
-              pagination: {
-                limit: params.limit ?? items.length,
-                hasMore: page.cursor !== undefined,
-                ...(page.cursor === undefined ? {} : { cursor: page.cursor }),
-              },
-            }
+            const last = page.data.at(-1)
+            const oldest =
+              page.cursor === undefined || last === undefined
+                ? undefined
+                : timeOf(last)
+            // Rows come newest first: past `startTime`, the source is done.
+            return params.startTime !== undefined &&
+              oldest !== undefined &&
+              oldest < params.startTime
+              ? { data: page.data, cursor: undefined, oldest: undefined }
+              : { ...page, oldest }
           }
-          const [{ providers }, page] = await Promise.all([
-            getProviders(requireClient(), opts),
-            apiClient(opts).getPage<ExtendedAssetOperation>(
-              '/api/v1/user/assetOperations',
-              apiKey,
-              { cursor: params.cursor, limit: params.limit }
+          const wantsOperations =
+            wanted(ActivityType.DEPOSIT) || wanted(ActivityType.WITHDRAWAL)
+          const wantsLiquidations = wanted(ActivityType.LIQUIDATION)
+          const tradeTime = (trade: ExtendedTrade) => trade.createdTime
+          const [operations, funding, liquidations, deleverages, providers] =
+            await Promise.all([
+              read<ExtendedAssetOperation>(
+                'operations',
+                wantsOperations,
+                '/api/v1/user/assetOperations',
+                { startTime: params.startTime, endTime: params.endTime },
+                (operation) => operation.time
+              ),
+              read<ExtendedFundingPayment>(
+                'funding',
+                wanted(ActivityType.FUNDING),
+                '/api/v1/user/funding/history',
+                { startTime: params.startTime ?? 0 },
+                (payment) => payment.paidTime
+              ),
+              read<ExtendedTrade>(
+                'liquidations',
+                wantsLiquidations,
+                '/api/v1/user/trades',
+                { type: LIQUIDATION_TRADES, endTime: params.endTime },
+                tradeTime
+              ),
+              read<ExtendedTrade>(
+                'deleverages',
+                wantsLiquidations,
+                '/api/v1/user/trades',
+                { type: DELEVERAGE_TRADES, endTime: params.endTime },
+                tradeTime
+              ),
+              wantsOperations
+                ? getProviders(requireClient(), opts).then(
+                    ({ providers }) => providers
+                  )
+                : Promise.resolve(undefined),
+              wanted(ActivityType.FUNDING) || wantsLiquidations
+                ? marketRegistry().sync()
+                : Promise.resolve(),
+            ])
+          const collateral =
+            providers === undefined
+              ? undefined
+              : requireExtendedCollateralAsset(providers)
+          const items: ActivityItem[] = [
+            ...operations.data.flatMap((operation): ActivityItem[] => {
+              const activity =
+                collateral === undefined
+                  ? null
+                  : mapAssetOperation(operation, collateral)
+              return activity === null ? [] : [activity]
+            }),
+            ...funding.data.flatMap((payment): ActivityItem[] => {
+              const market = marketDisplay(payment.market)
+              return market === undefined
+                ? []
+                : [mapFundingPayment(payment, market)]
+            }),
+            ...[...liquidations.data, ...deleverages.data].flatMap(
+              (trade): ActivityItem[] => {
+                const market = marketDisplay(trade.market)
+                const activity =
+                  market === undefined
+                    ? null
+                    : mapLiquidationTrade(trade, market)
+                return activity === null ? [] : [activity]
+              }
             ),
-          ])
-          const collateral = requireExtendedCollateralAsset(providers)
-          const items = page.data.flatMap((operation): ActivityItem[] => {
-            const activity = mapAssetOperation(operation, collateral)
-            if (activity === null || !wanted(activity.type)) {
-              return []
-            }
-            return inRange(activity.timestamp) ? [activity] : []
-          })
+          ]
+          // Sources page at different sizes (assetOperations caps at 50), so a
+          // row older than an unread row of a source with more stays for later.
+          const horizon = Math.max(
+            ...[operations, funding, liquidations, deleverages].map(
+              (source) => source.oldest ?? Number.NEGATIVE_INFINITY
+            )
+          )
+          const candidates = [...(previous?.overflow ?? []), ...items]
+          const isReady = (item: ActivityItem) =>
+            Date.parse(item.timestamp) >= horizon
+          const later = candidates.filter((item) => !isReady(item))
+          const page = paginateActivity(
+            candidates.filter(isReady),
+            [],
+            { ...params, limit },
+            (overflow) =>
+              encodeActivityCursor({
+                sources: {
+                  operations: operations.cursor,
+                  funding: funding.cursor,
+                  liquidations: liquidations.cursor,
+                  deleverages: deleverages.cursor,
+                },
+                overflow: [...overflow, ...later],
+              })
+          )
           return {
             provider: EXTENDED_PROVIDER_KEY,
-            items,
-            pagination: {
-              limit: params.limit ?? items.length,
-              hasMore: page.cursor !== undefined,
-              ...(page.cursor === undefined ? {} : { cursor: page.cursor }),
-            },
+            items: page.items,
+            pagination: page.pagination,
           }
         }
       )
@@ -885,9 +1029,16 @@ export const extendedProvider = (
       address: Address,
       ctx?: SignActionsContext
     ): Promise<SignActionsResult> {
+      refusedApiKeys.delete(address.toLowerCase())
+      // A session step reports no refusal, so it records none.
+      const onRefusedApiKey =
+        method === SigningMethod.SESSION
+          ? undefined
+          : (apiKey: string) =>
+              refusedApiKeys.set(address.toLowerCase(), apiKey)
       return extendedSignActions(
         {
-          client: apiClient(),
+          client: apiClient(undefined, onRefusedApiKey),
           credentialStore,
           baseUrl: apiUrl,
           signingDomain: EXTENDED_SIGNING_DOMAIN,
@@ -920,8 +1071,10 @@ export const extendedProvider = (
           result.status === UserActionStatus.Failed &&
           result.errorCode === PerpsErrorCode.Unauthorized
       )
-      if (unauthorized) {
-        await credentialStore.remove(address)
+      const refusedApiKey = refusedApiKeys.get(address.toLowerCase())
+      refusedApiKeys.delete(address.toLowerCase())
+      if (unauthorized && refusedApiKey !== undefined) {
+        await credentialStore.remove(address, refusedApiKey)
       }
       return undefined
     },

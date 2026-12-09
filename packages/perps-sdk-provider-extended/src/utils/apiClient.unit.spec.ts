@@ -1,7 +1,7 @@
 import { PerpsErrorCode } from '@lifi/perps-types'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { createFetchMock, okAnswer } from '../../test/fetchMock.js'
-import { ExtendedApiClient } from './apiClient.js'
+import { ExtendedApiClient, ExtendedApiError } from './apiClient.js'
 
 const L1_HEADERS = {
   L1_SIGNATURE: 'abc',
@@ -71,5 +71,72 @@ describe('ExtendedApiClient paths', () => {
       client.send('GET', '//attacker.test/api/v1/user/balance')
     ).rejects.toMatchObject({ code: PerpsErrorCode.SDKError })
     expect(requests).toEqual([])
+  })
+})
+
+describe('ExtendedApiClient 401', () => {
+  const LIFI_401 = {
+    status: 401,
+    body: '{"code":2013,"message":"Invalid or unauthorized API key"}',
+  }
+
+  const request = async (proxied: boolean, answer: typeof LIFI_401) => {
+    const { fetchImpl } = createFetchMock([answer])
+    const onRefusedApiKey = vi.fn()
+    const client = new ExtendedApiClient('https://api.test/extended', {
+      fetchImpl,
+      proxied,
+      onRefusedApiKey,
+    })
+    const error = await client
+      .send('GET', '/api/v1/user/balance', { apiKey: 'key' })
+      .catch((caught: unknown) => caught)
+    return { error, onRefusedApiKey }
+  }
+
+  it('reads a proxied 401 with an empty body as Extended refusing the key', async () => {
+    const { error, onRefusedApiKey } = await request(true, {
+      status: 401,
+      body: '',
+    })
+
+    expect(error).toBeInstanceOf(ExtendedApiError)
+    expect(error).toMatchObject({ code: PerpsErrorCode.Unauthorized })
+    expect(onRefusedApiKey).toHaveBeenCalledWith('key')
+  })
+
+  it('reads a proxied 401 with a PerpsErrorBody as the LI.FI API refusing the request', async () => {
+    const { error, onRefusedApiKey } = await request(true, LIFI_401)
+
+    expect(error).not.toBeInstanceOf(ExtendedApiError)
+    expect(error).toMatchObject({
+      code: PerpsErrorCode.ThirdPartyError,
+      message:
+        'The LI.FI API refused the Extended /api/v1/user/balance request (2013): Invalid or unauthorized API key',
+    })
+    expect(onRefusedApiKey).not.toHaveBeenCalled()
+  })
+
+  it('reads a proxied 401 with a body that is not a PerpsErrorBody as the LI.FI API refusing the request', async () => {
+    const { error, onRefusedApiKey } = await request(true, {
+      status: 401,
+      body: 'Unauthorized',
+    })
+
+    expect(error).not.toBeInstanceOf(ExtendedApiError)
+    expect(error).toMatchObject({
+      code: PerpsErrorCode.ThirdPartyError,
+      message:
+        'The LI.FI API refused the Extended /api/v1/user/balance request (401): Unauthorized',
+    })
+    expect(onRefusedApiKey).not.toHaveBeenCalled()
+  })
+
+  it('reads every direct 401 as Extended refusing the key', async () => {
+    const { error, onRefusedApiKey } = await request(false, LIFI_401)
+
+    expect(error).toBeInstanceOf(ExtendedApiError)
+    expect(error).toMatchObject({ code: PerpsErrorCode.Unauthorized })
+    expect(onRefusedApiKey).toHaveBeenCalledWith('key')
   })
 })

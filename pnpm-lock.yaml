@@ -199,7 +199,7 @@ importers:
         version: 2.31.0(@types/node@26.6.6)
       '@commitlint/cli':
         specifier: ^20.3.1
-        version: 20.5.3(@types/node@26.6.6)(conventional-commits-parser@6.4.0)(typescript@5.9.3)
+        version: 20.5.3(@types/node@26.6.6)(conventional-commits-parser@6.4.0)(typescript@6.0.3)
       '@commitlint/config-conventional':
         specifier: ^20.3.1
         version: 20.5.3
@@ -212,9 +212,12 @@ importers:
       husky:
         specifier: ^9.1.7
         version: 9.1.7
+      tsrs:
+        specifier: 7.1.0-rc.2
+        version: 7.1.0-rc.2
       typescript:
-        specifier: ^5.9.2
-        version: 5.9.3
+        specifier: ~6.0.3
+        version: 6.0.3
       vite:
         specifier: ^7.3.8
         version: 7.3.8(@types/node@26.6.6)(jiti@2.6.1)
@@ -238,10 +241,10 @@ importers:
         version: 4.12.1
       '@lifi/sdk-provider-ethereum':
         specifier: 4.2.12
-        version: 4.2.12(typescript@5.9.3)
+        version: 4.2.12(typescript@6.0.3)
       viem:
         specifier: 2.58.7
-        version: 2.58.7(typescript@5.9.3)
+        version: 2.58.7(typescript@6.0.3)
 
   packages/perps-sdk:
     dependencies:
@@ -250,7 +253,7 @@ importers:
         version: link:../perps-types
       '@lifi/types':
         specifier: ^18.3.0
-        version: 18.3.0
+        version: 18.16.0
       big.js:
         specifier: ^7.0.1
         version: 7.0.1
@@ -263,25 +266,28 @@ importers:
         version: 4.12.1
       '@lifi/sdk-provider-ethereum':
         specifier: 4.2.12
-        version: 4.2.12(typescript@5.9.3)
+        version: 4.2.12(typescript@6.0.3)
       '@types/big.js':
         specifier: ^7.0.0
         version: 7.0.0
       '@vitest/coverage-v8':
         specifier: ^5.1.0
-        version: 5.1.0(msw@2.14.6(@types/node@26.6.6)(typescript@5.9.3))(vitest@5.1.0)
+        version: 5.1.0(msw@2.14.6(@types/node@26.6.6)(typescript@6.0.3))(vitest@5.1.0)
       msw:
         specifier: ^2.7.0
-        version: 2.14.6(@types/node@26.6.6)(typescript@5.9.3)
+        version: 2.14.6(@types/node@26.6.6)(typescript@6.0.3)
+      tsrs:
+        specifier: 7.1.0-rc.2
+        version: 7.1.0-rc.2
       typescript:
-        specifier: ^5.9.2
-        version: 5.9.3
+        specifier: ~6.0.3
+        version: 6.0.3
       viem:
         specifier: ^2.58.7
-        version: 2.58.7(typescript@5.9.3)
+        version: 2.58.7(typescript@6.0.3)
       vitest:
         specifier: ^5.1.0
-        version: 5.1.0(@types/node@26.6.6)(@vitest/coverage-v8@5.1.0)(msw@2.14.6(@types/node@26.6.6)(typescript@5.9.3))(vite@7.3.8(@types/node@26.6.6)(jiti@2.6.1))
+        version: 5.1.0(@types/node@26.6.6)(@vitest/coverage-v8@5.1.0)(msw@2.14.6(@types/node@26.6.6)(typescript@6.0.3))(vite@7.3.8(@types/node@26.6.6)(jiti@2.6.1))
 
   packages/perps-sdk-provider-extended:
     dependencies:
@@ -309,19 +315,22 @@ importers:
         version: 7.0.0
       '@vitest/coverage-v8':
         specifier: ^5.1.0
-        version: 5.1.0(msw@2.14.6(@types/node@26.6.6)(typescript@5.9.3))(vitest@5.1.0)
+        version: 5.1.0(msw@2.14.6(@types/node@26.6.6)(typescript@6.0.3))(vitest@5.1.0)
       playwright:
         specifier: 1.65.0
         version: 1.65.0
+      tsrs:
+        specifier: 7.1.0-rc.2
+        version: 7.1.0-rc.2
       typescript:
-        specifier: ^5.9.2
-        version: 5.9.3
+        specifier: ~6.0.3
+        version: 6.0.3
       viem:
         specifier: ^2.58.7
-        version: 2.58.7(typescript@5.9.3)
+        version: 2.58.7(typescript@6.0.3)
       vitest:
         specifier: ^5.1.0
-        version: 5.1.0(@types/node@26.6.6)(@vitest/coverage-v8@5.1.0)(msw@2.14.6(@types/node@26.6.6)(typescript@5.9.3))(vite@7.3.8(@types/node@26.6.6)(jiti@2.6.1))
+        version: 5.1.0(@types/node@26.6.6)(@vitest/coverage-v8@5.1.0)(msw@2.14.6(@types/node@26.6.6)(typescript@6.0.3))(vite@7.3.8(@types/node@26.6.6)(jiti@2.6.1))
 
   packages/perps-sdk-provider-hyperliquid:
     dependencies:
@@ -340,16 +349,19 @@ importers:
         version: 7.0.0
       '@vitest/coverage-v8':
         specifier: ^5.1.0
-        version: 5.1.0(msw@2.14.6(@types/node@26.6.6)(typescript@5.9.3))(vitest@5.1.0)
+        version: 5.1.0(msw@2.14.6(@types/node@26.6.6)(typescript@6.0.3))(vitest@5.1.0)
+      tsrs:
+        specifier: 7.1.0-rc.2
+        version: 7.1.0-rc.2
       typescript:
-        specifier: ^5.9.2
-        version: 5.9.3
+        specifier: ~6.0.3
+        version: 6.0.3
       viem:
         specifier: ^2.58.7
-        version: 2.58.7(typescript@5.9.3)
+        version: 2.58.7(typescript@6.0.3)
       vitest:
         specifier: ^5.1.0
-        version: 5.1.0(@types/node@26.6.6)(@vitest/coverage-v8@5.1.0)(msw@2.14.6(@types/node@26.6.6)(typescript@5.9.3))(vite@7.3.8(@types/node@26.6.6)(jiti@2.6.1))
+        version: 5.1.0(@types/node@26.6.6)(@vitest/coverage-v8@5.1.0)(msw@2.14.6(@types/node@26.6.6)(typescript@6.0.3))(vite@7.3.8(@types/node@26.6.6)(jiti@2.6.1))
 
   packages/perps-sdk-provider-lighter:
     dependencies:
@@ -368,19 +380,22 @@ importers:
         version: 7.0.0
       '@vitest/coverage-v8':
         specifier: ^5.1.0
-        version: 5.1.0(msw@2.14.6(@types/node@26.6.6)(typescript@5.9.3))(vitest@5.1.0)
+        version: 5.1.0(msw@2.14.6(@types/node@26.6.6)(typescript@6.0.3))(vitest@5.1.0)
       playwright:
         specifier: 1.65.0
         version: 1.65.0
+      tsrs:
+        specifier: 7.1.0-rc.2
+        version: 7.1.0-rc.2
       typescript:
-        specifier: ^5.9.2
-        version: 5.9.3
+        specifier: ~6.0.3
+        version: 6.0.3
       viem:
         specifier: ^2.58.7
-        version: 2.58.7(typescript@5.9.3)
+        version: 2.58.7(typescript@6.0.3)
       vitest:
         specifier: ^5.1.0
-        version: 5.1.0(@types/node@26.6.6)(@vitest/coverage-v8@5.1.0)(msw@2.14.6(@types/node@26.6.6)(typescript@5.9.3))(vite@7.3.8(@types/node@26.6.6)(jiti@2.6.1))
+        version: 5.1.0(@types/node@26.6.6)(@vitest/coverage-v8@5.1.0)(msw@2.14.6(@types/node@26.6.6)(typescript@6.0.3))(vite@7.3.8(@types/node@26.6.6)(jiti@2.6.1))
 
   packages/perps-sdk-provider-ondo:
     dependencies:
@@ -399,28 +414,34 @@ importers:
         version: 7.0.0
       '@vitest/coverage-v8':
         specifier: ^5.1.0
-        version: 5.1.0(msw@2.14.6(@types/node@26.6.6)(typescript@5.9.3))(vitest@5.1.0)
+        version: 5.1.0(msw@2.14.6(@types/node@26.6.6)(typescript@6.0.3))(vitest@5.1.0)
+      tsrs:
+        specifier: 7.1.0-rc.2
+        version: 7.1.0-rc.2
       typescript:
-        specifier: ^5.9.2
-        version: 5.9.3
+        specifier: ~6.0.3
+        version: 6.0.3
       viem:
         specifier: ^2.58.7
-        version: 2.58.7(typescript@5.9.3)
+        version: 2.58.7(typescript@6.0.3)
       vitest:
         specifier: ^5.1.0
-        version: 5.1.0(@types/node@26.6.6)(@vitest/coverage-v8@5.1.0)(msw@2.14.6(@types/node@26.6.6)(typescript@5.9.3))(vite@7.3.8(@types/node@26.6.6)(jiti@2.6.1))
+        version: 5.1.0(@types/node@26.6.6)(@vitest/coverage-v8@5.1.0)(msw@2.14.6(@types/node@26.6.6)(typescript@6.0.3))(vite@7.3.8(@types/node@26.6.6)(jiti@2.6.1))
 
   packages/perps-types:
     devDependencies:
       '@vitest/coverage-v8':
         specifier: ^5.1.0
-        version: 5.1.0(msw@2.14.6(@types/node@26.6.6)(typescript@5.9.3))(vitest@5.1.0)
+        version: 5.1.0(msw@2.14.6(@types/node@26.6.6)(typescript@6.0.3))(vitest@5.1.0)
+      tsrs:
+        specifier: 7.1.0-rc.2
+        version: 7.1.0-rc.2
       typescript:
-        specifier: ^5.9.2
-        version: 5.9.3
+        specifier: ~6.0.3
+        version: 6.0.3
       vitest:
         specifier: ^5.1.0
-        version: 5.1.0(@types/node@26.6.6)(@vitest/coverage-v8@5.1.0)(msw@2.14.6(@types/node@26.6.6)(typescript@5.9.3))(vite@7.3.8(@types/node@26.6.6)(jiti@2.6.1))
+        version: 5.1.0(@types/node@26.6.6)(@vitest/coverage-v8@5.1.0)(msw@2.14.6(@types/node@26.6.6)(typescript@6.0.3))(vite@7.3.8(@types/node@26.6.6)(jiti@2.6.1))
 
 packages:
 
@@ -903,9 +924,6 @@ packages:
     resolution: {integrity: sha512-bRISgCIjP20/tbWSPWMEi54QVPRZExkuD9lJL+UIxUKtwVJA8wW1Trb1jMs1RFXo1CBTNZ/5hpC9QvmKWdopKw==}
     engines: {node: '>=6.0.0'}
 
-  '@jridgewell/sourcemap-codec@1.5.5':
-    resolution: {integrity: sha512-cYQ9310grqxueWbl+WuIUIaiUaDcj7WOq5fVhEljNVgRfOUhY9fy2zTvfoqWsnebh8Sl70VScFbICvJnLKB0Og==}
-
   '@jridgewell/sourcemap-codec@1.6.0':
     resolution: {integrity: sha512-T7jf+5zgsZHwNJ4lvQ7/aezbyk0nNX+zJVWpmHA7VYsEx7a7qr5Rg5IbtJFqkgze5Y2sruq1RUY8Q837Od7iFw==}
 
@@ -920,9 +938,6 @@ packages:
 
   '@lifi/types@18.16.0':
     resolution: {integrity: sha512-UWpAkkMjX4KTSvyoRLwrjzEWUFKPrANvijlO6dF+Vw6MrLYctcpmjWPp41sCcSqJboon0mtjs7x9CVGMgqJ4Fw==}
-
-  '@lifi/types@18.3.0':
-    resolution: {integrity: sha512-Qe7mIQ48P38FWguor4KNd5aFxFZqQElAt3T36Ft8X/vbrJLVEfNIOXgwBlvvxX5Fe1JADpu14MrS53mNVFKUbQ==}
 
   '@manypkg/find-root@1.1.0':
     resolution: {integrity: sha512-mki5uBvhHzO8kYYix/WRy2WX8S3B5wdVSc9D6KcU5lQNglP2yt58/VfLuAK49glRXChosY8ap2oJ1qgma3GUVA==}
@@ -1133,6 +1148,58 @@ packages:
     resolution: {integrity: sha512-KxXvfapcixpz6rVEB6HPjOUZT22yN6v0vI0urQSk1L8MlEWPDFCZkhw2xmkyoTGYeFw7tWTZd7e3lVzRZRN/EA==}
     engines: {node: '>=18'}
 
+  '@tsrs/darwin-arm64@7.1.0-rc.2':
+    resolution: {integrity: sha512-L4ymlR2bVvrTLW63tkZvQsBylcnDZLVbYXaAUsq/ej4qZfn4WmYYAsEigN1GcrqJuMWKWHn7MpucUn3fia9CSA==}
+    engines: {node: '>=16.20.0'}
+    cpu: [arm64]
+    os: [darwin]
+
+  '@tsrs/darwin-x64@7.1.0-rc.2':
+    resolution: {integrity: sha512-Tp0tmxwQX8JQqDXMFPRmKw4IU2SO2MUkDPStCZN//EPqbFbu2L0LVAaYFvf7XlIgP/2jaaPrr5DVTFn2T8BKGg==}
+    engines: {node: '>=16.20.0'}
+    cpu: [x64]
+    os: [darwin]
+
+  '@tsrs/linux-arm64-gnu@7.1.0-rc.2':
+    resolution: {integrity: sha512-w3FwmYURDyVVHDhW3uXL0kSlQuSlAYjCikhSjes6WDcIOU+BvPTZyWvVncJKf7NbhAgIvDkJeOEvqgJJVcALTw==}
+    engines: {node: '>=16.20.0'}
+    cpu: [arm64]
+    os: [linux]
+    libc: [glibc]
+
+  '@tsrs/linux-arm64-musl@7.1.0-rc.2':
+    resolution: {integrity: sha512-QtKo9O0S8/ciFvwsK5dzk7XmCVZk5rycGXn/28QlgJUGML1HUDYihfYBoy5uH/bJIxejP9d4oIT0D+1SztCRjA==}
+    engines: {node: '>=16.20.0'}
+    cpu: [arm64]
+    os: [linux]
+    libc: [musl]
+
+  '@tsrs/linux-x64-gnu@7.1.0-rc.2':
+    resolution: {integrity: sha512-JpIMENRX3oBZHIkIvwMPK0usB144LWysI79htwGoMUM6RB6tEQBY+J2STAHP+sIm6Vuh/23vn8uGoNF5H5zH4w==}
+    engines: {node: '>=16.20.0'}
+    cpu: [x64]
+    os: [linux]
+    libc: [glibc]
+
+  '@tsrs/linux-x64-musl@7.1.0-rc.2':
+    resolution: {integrity: sha512-oHiwPP4SAcnJ2up7n0wbhZcYFbmb84iBIZnHTSFvLXEg5ljexmd61tzQWH6VReY2rXq197Qa03sP/PtDdZRDFw==}
+    engines: {node: '>=16.20.0'}
+    cpu: [x64]
+    os: [linux]
+    libc: [musl]
+
+  '@tsrs/win32-arm64@7.1.0-rc.2':
+    resolution: {integrity: sha512-zwHTEu+/vU48XhxGNNa7cJL8uzzO2APgk+5ytUWiBF9/sU0e8jE3ZmpKIbXyrxOLPpSx+JfIxd8wDvI/uAr8xA==}
+    engines: {node: '>=16.20.0'}
+    cpu: [arm64]
+    os: [win32]
+
+  '@tsrs/win32-x64@7.1.0-rc.2':
+    resolution: {integrity: sha512-0fdKSguRKeNG/2pu3aEqwUuEKWQ9PxceZ1Dp8tFFVcCpZO4rLxYdJB1NqLH/LBhMr9ONDfNhJ41fNceJ34pBtg==}
+    engines: {node: '>=16.20.0'}
+    cpu: [x64]
+    os: [win32]
+
   '@types/big.js@7.0.0':
     resolution: {integrity: sha512-WfAGp7IbJvyB8EmWK4tJD24rJRAL6uVbw3LV/hJntFNam+os9KWKj0PzXo8rRRpjupYK8U0M8FoBB8dBhWF2dg==}
 
@@ -1145,14 +1212,8 @@ packages:
   '@types/estree@1.0.10':
     resolution: {integrity: sha512-lTyOMnOcmRBzdCv6/4zUZCrEhV0xrqQiUZBZtVcbmLHBXKLnN8q89v/wKRF/Q0HbwVsqbIG3o5HDoFl9sduM+g==}
 
-  '@types/estree@1.0.9':
-    resolution: {integrity: sha512-GhdPgy1el4/ImP05X05Uw4cw2/M93BCUmnEvWZNStlCzEKME4Fkk+YpoA5OiHNQmoS7Cafb8Xa3Pya8m1Qrzeg==}
-
   '@types/node@12.20.55':
     resolution: {integrity: sha512-J8xLz7q2OFulZ2cyGTLE1TbbZcjpno7FaN6zdJNrgAdrJ+DZzh/uFR6YrTb4C+nXakvud8Q4+rbhoIWlYQbUFQ==}
-
-  '@types/node@25.9.1':
-    resolution: {integrity: sha512-xfrlY7UD5rMJk3ZVJP8BNzS28J36YJg+xp+LPXV1TdWxr8uMH5A860QNxYDGQe/ylDSgjxE52Q9VnO7p75tJxg==}
 
   '@types/node@26.6.6':
     resolution: {integrity: sha512-MzQj+8Kx3XI40OmUAE6Qoh58ZMNstNNMwn2nfd3qWsfe7nDNSqJNzes4njhz6AHwrSHOffSLwXU6yb474Q4aog==}
@@ -1824,10 +1885,6 @@ packages:
     resolution: {integrity: sha512-g9Q1haeby36OSStwb4ntCGGGaKsaVSjQ68fBxoQcutl5fS1vuY18H3wSt3jFyFtrkx+Kz0V1G85A4MyAdDMi2Q==}
     engines: {node: '>=8'}
 
-  source-map-js@1.2.1:
-    resolution: {integrity: sha512-UXWMKhLOwVKb728IUtQPXxfYU+usdybtUrK/8uGE8CQMvrhOpwvzDBwj0QhSL7MQc7vIsISBG8VQ8+IDQxpfQA==}
-    engines: {node: '>=0.10.0'}
-
   source-map-js@1.2.2:
     resolution: {integrity: sha512-KGj/8Y43x35aZVDtt+J4mK1hoLGHULMYfSkODJNQjNDC3oW1PqPoxMwo0pLUsWM/UEGzON/NxeHywEfNXNP3Vw==}
     engines: {node: '>=0.10.0'}
@@ -1872,10 +1929,6 @@ packages:
     resolution: {integrity: sha512-Al01C2JIBnO2CXCAPbpAl6sUiOZHeThGtHYNTa51JRw9PyWOCdr+9Ong05R4qg/Sk3+H645E8ov1h2c58ityNw==}
     engines: {node: '>=20.0.0'}
 
-  tinyexec@1.1.2:
-    resolution: {integrity: sha512-dAqSqE/RabpBKI8+h26GfLq6Vb3JVXs30XYQjdMjaj/c2tS8IYYMbIzP599KtRj7c57/wYApb3QjgRgXmrCukA==}
-    engines: {node: '>=18'}
-
   tinyexec@1.3.1:
     resolution: {integrity: sha512-GCvB3aoys96IuDFBMcTB46JOR6mdMtAToqwiW8JlWhsoh1mhHi/xn9ss/Dg7N555GiJyEt2qzoG/NHCwM6h1EA==}
     engines: {node: '>=18'}
@@ -1906,17 +1959,19 @@ packages:
   tr46@0.0.3:
     resolution: {integrity: sha512-N3WMsuqV66lT30CrXNbEjx4GEwlow3v6rr4mCcv6prnfwhS01rkgyFdjPNBYd9br7LpXV1+Emh01fHnq2Gdgrw==}
 
+  tsrs@7.1.0-rc.2:
+    resolution: {integrity: sha512-xea0fm1FP6VIwIVacTLczPcgsrcrlG1S9Bj6VFKgY+gM82wLATX611++vpcRcY6VMdLXoyvoLe1ULRJACNUlZg==}
+    engines: {node: '>=16.20.0'}
+    hasBin: true
+
   type-fest@5.7.0:
     resolution: {integrity: sha512-1URUxUqfHFM1c+zfSPsa3gnkO7Aq21qyH75SIduNYz4SzY964rn1X2vCMQaHSHhktiw+0kPa2iyb6PUpXqB6Vg==}
     engines: {node: '>=20'}
 
-  typescript@5.9.3:
-    resolution: {integrity: sha512-jl1vZzPDinLr9eUt3J/t7V6FgNEw9QjvBPdysz9KfQDD41fQrC2Y4vKQdiaUpFT4bXlb1RHhLpp8wtm6M5TgSw==}
+  typescript@6.0.3:
+    resolution: {integrity: sha512-y2TvuxSZPDyQakkFRPZHKFm+KKVqIisdg9/CZwm9ftvKXLP8NRWj38/ODjNbr43SsoXqNuAisEf1GdCxqWcdBw==}
     engines: {node: '>=14.17'}
     hasBin: true
-
-  undici-types@7.24.6:
-    resolution: {integrity: sha512-WRNW+sJgj5OBN4/0JpHFqtqzhpbnV0GuB+OozA9gCL7a993SmU+1JBZCzLNxYsbMfIeDL+lTsphD5jN5N+n0zg==}
 
   undici-types@8.9.0:
     resolution: {integrity: sha512-KTDyRTYX8sWmKXAikPHHSyc63CRPETMctyjKFupcC6OBLXT3xsN0e9aF7m+mIXutFWpUXuedtowG7iLOzp0kQg==}
@@ -2284,14 +2339,14 @@ snapshots:
       human-id: 4.2.0
       prettier: 2.8.8
 
-  '@commitlint/cli@20.5.3(@types/node@26.6.6)(conventional-commits-parser@6.4.0)(typescript@5.9.3)':
+  '@commitlint/cli@20.5.3(@types/node@26.6.6)(conventional-commits-parser@6.4.0)(typescript@6.0.3)':
     dependencies:
       '@commitlint/format': 20.5.0
       '@commitlint/lint': 20.5.3
-      '@commitlint/load': 20.5.3(@types/node@26.6.6)(typescript@5.9.3)
+      '@commitlint/load': 20.5.3(@types/node@26.6.6)(typescript@6.0.3)
       '@commitlint/read': 20.5.0(conventional-commits-parser@6.4.0)
       '@commitlint/types': 20.5.0
-      tinyexec: 1.1.2
+      tinyexec: 1.3.1
       yargs: 17.7.2
     transitivePeerDependencies:
       - '@types/node'
@@ -2333,14 +2388,14 @@ snapshots:
       '@commitlint/rules': 20.5.3
       '@commitlint/types': 20.5.0
 
-  '@commitlint/load@20.5.3(@types/node@26.6.6)(typescript@5.9.3)':
+  '@commitlint/load@20.5.3(@types/node@26.6.6)(typescript@6.0.3)':
     dependencies:
       '@commitlint/config-validator': 20.5.0
       '@commitlint/execute-rule': 20.0.0
       '@commitlint/resolve-extends': 20.5.3
       '@commitlint/types': 20.5.0
-      cosmiconfig: 9.0.1(typescript@5.9.3)
-      cosmiconfig-typescript-loader: 6.3.0(@types/node@26.6.6)(cosmiconfig@9.0.1(typescript@5.9.3))(typescript@5.9.3)
+      cosmiconfig: 9.0.1(typescript@6.0.3)
+      cosmiconfig-typescript-loader: 6.3.0(@types/node@26.6.6)(cosmiconfig@9.0.1(typescript@6.0.3))(typescript@6.0.3)
       es-toolkit: 1.46.1
       is-plain-obj: 4.1.0
       picocolors: 1.1.1
@@ -2362,7 +2417,7 @@ snapshots:
       '@commitlint/types': 20.5.0
       git-raw-commits: 5.0.1(conventional-commits-parser@6.4.0)
       minimist: 1.2.8
-      tinyexec: 1.1.2
+      tinyexec: 1.3.1
     transitivePeerDependencies:
       - conventional-commits-filter
       - conventional-commits-parser
@@ -2540,19 +2595,17 @@ snapshots:
 
   '@jridgewell/resolve-uri@3.1.2': {}
 
-  '@jridgewell/sourcemap-codec@1.5.5': {}
-
   '@jridgewell/sourcemap-codec@1.6.0': {}
 
   '@jridgewell/trace-mapping@0.3.31':
     dependencies:
       '@jridgewell/resolve-uri': 3.1.2
-      '@jridgewell/sourcemap-codec': 1.5.5
+      '@jridgewell/sourcemap-codec': 1.6.0
 
-  '@lifi/sdk-provider-ethereum@4.2.12(typescript@5.9.3)':
+  '@lifi/sdk-provider-ethereum@4.2.12(typescript@6.0.3)':
     dependencies:
       '@lifi/sdk': 4.12.1
-      viem: 2.58.7(typescript@5.9.3)
+      viem: 2.58.7(typescript@6.0.3)
     transitivePeerDependencies:
       - bufferutil
       - mppx
@@ -2565,8 +2618,6 @@ snapshots:
       '@lifi/types': 18.16.0
 
   '@lifi/types@18.16.0': {}
-
-  '@lifi/types@18.3.0': {}
 
   '@manypkg/find-root@1.1.0':
     dependencies:
@@ -2726,6 +2777,30 @@ snapshots:
 
   '@simple-libs/stream-utils@1.2.0': {}
 
+  '@tsrs/darwin-arm64@7.1.0-rc.2':
+    optional: true
+
+  '@tsrs/darwin-x64@7.1.0-rc.2':
+    optional: true
+
+  '@tsrs/linux-arm64-gnu@7.1.0-rc.2':
+    optional: true
+
+  '@tsrs/linux-arm64-musl@7.1.0-rc.2':
+    optional: true
+
+  '@tsrs/linux-x64-gnu@7.1.0-rc.2':
+    optional: true
+
+  '@tsrs/linux-x64-musl@7.1.0-rc.2':
+    optional: true
+
+  '@tsrs/win32-arm64@7.1.0-rc.2':
+    optional: true
+
+  '@tsrs/win32-x64@7.1.0-rc.2':
+    optional: true
+
   '@types/big.js@7.0.0': {}
 
   '@types/chai@5.2.3':
@@ -2737,13 +2812,7 @@ snapshots:
 
   '@types/estree@1.0.10': {}
 
-  '@types/estree@1.0.9': {}
-
   '@types/node@12.20.55': {}
-
-  '@types/node@25.9.1':
-    dependencies:
-      undici-types: 7.24.6
 
   '@types/node@26.6.6':
     dependencies:
@@ -2751,11 +2820,11 @@ snapshots:
 
   '@types/set-cookie-parser@2.4.10':
     dependencies:
-      '@types/node': 25.9.1
+      '@types/node': 26.6.6
 
   '@types/statuses@2.0.6': {}
 
-  '@vitest/coverage-v8@5.1.0(msw@2.14.6(@types/node@26.6.6)(typescript@5.9.3))(vitest@5.1.0)':
+  '@vitest/coverage-v8@5.1.0(msw@2.14.6(@types/node@26.6.6)(typescript@6.0.3))(vitest@5.1.0)':
     dependencies:
       '@bcoe/v8-coverage': 1.0.2
       '@vitest/istanbul-lib-coverage': 2.1.0
@@ -2765,7 +2834,7 @@ snapshots:
       obug: 3.0.0
       std-env: 4.3.0
       tinyrainbow: 3.2.0
-      vitest: 5.1.0(@types/node@26.6.6)(@vitest/coverage-v8@5.1.0)(msw@2.14.6(@types/node@26.6.6)(typescript@5.9.3))(vite@7.3.8(@types/node@26.6.6)(jiti@2.6.1))
+      vitest: 5.1.0(@types/node@26.6.6)(@vitest/coverage-v8@5.1.0)(msw@2.14.6(@types/node@26.6.6)(typescript@6.0.3))(vite@7.3.8(@types/node@26.6.6)(jiti@2.6.1))
     transitivePeerDependencies:
       - msw
 
@@ -2775,23 +2844,23 @@ snapshots:
     dependencies:
       '@vitest/istanbul-lib-coverage': 2.1.0
 
-  '@vitest/mocker@5.1.0(msw@2.14.6(@types/node@26.6.6)(typescript@5.9.3))(vite@7.3.8(@types/node@26.6.6)(jiti@2.6.1))':
+  '@vitest/mocker@5.1.0(msw@2.14.6(@types/node@26.6.6)(typescript@6.0.3))(vite@7.3.8(@types/node@26.6.6)(jiti@2.6.1))':
     dependencies:
       '@jridgewell/trace-mapping': 0.3.31
       '@vitest/spy': 5.1.0
       estree-walker: 3.0.3
       magic-string: 1.4.5
     optionalDependencies:
-      msw: 2.14.6(@types/node@26.6.6)(typescript@5.9.3)
+      msw: 2.14.6(@types/node@26.6.6)(typescript@6.0.3)
       vite: 7.3.8(@types/node@26.6.6)(jiti@2.6.1)
 
   '@vitest/spy@5.1.0': {}
 
   '@x10xchange/stark-crypto-wrapper-wasm@0.4.0': {}
 
-  abitype@1.2.3(typescript@5.9.3):
+  abitype@1.2.3(typescript@6.0.3):
     optionalDependencies:
-      typescript: 5.9.3
+      typescript: 6.0.3
 
   ajv@8.20.0:
     dependencies:
@@ -2876,21 +2945,21 @@ snapshots:
 
   cookie@1.1.1: {}
 
-  cosmiconfig-typescript-loader@6.3.0(@types/node@26.6.6)(cosmiconfig@9.0.1(typescript@5.9.3))(typescript@5.9.3):
+  cosmiconfig-typescript-loader@6.3.0(@types/node@26.6.6)(cosmiconfig@9.0.1(typescript@6.0.3))(typescript@6.0.3):
     dependencies:
       '@types/node': 26.6.6
-      cosmiconfig: 9.0.1(typescript@5.9.3)
+      cosmiconfig: 9.0.1(typescript@6.0.3)
       jiti: 2.6.1
-      typescript: 5.9.3
+      typescript: 6.0.3
 
-  cosmiconfig@9.0.1(typescript@5.9.3):
+  cosmiconfig@9.0.1(typescript@6.0.3):
     dependencies:
       env-paths: 2.2.1
       import-fresh: 3.3.1
       js-yaml: 4.1.1
       parse-json: 5.2.0
     optionalDependencies:
-      typescript: 5.9.3
+      typescript: 6.0.3
 
   cross-spawn@7.0.6:
     dependencies:
@@ -2966,7 +3035,7 @@ snapshots:
 
   estree-walker@3.0.3:
     dependencies:
-      '@types/estree': 1.0.9
+      '@types/estree': 1.0.10
 
   event-target-polyfill@0.0.4: {}
 
@@ -3169,7 +3238,7 @@ snapshots:
     dependencies:
       '@babel/parser': 7.29.7
       '@babel/types': 7.29.7
-      source-map-js: 1.2.1
+      source-map-js: 1.2.2
 
   meow@13.2.0: {}
 
@@ -3184,7 +3253,7 @@ snapshots:
 
   mri@1.2.0: {}
 
-  msw@2.14.6(@types/node@26.6.6)(typescript@5.9.3):
+  msw@2.14.6(@types/node@26.6.6)(typescript@6.0.3):
     dependencies:
       '@inquirer/confirm': 6.1.1(@types/node@26.6.6)
       '@mswjs/interceptors': 0.41.9
@@ -3205,7 +3274,7 @@ snapshots:
       until-async: 3.0.2
       yargs: 17.7.2
     optionalDependencies:
-      typescript: 5.9.3
+      typescript: 6.0.3
     transitivePeerDependencies:
       - '@types/node'
 
@@ -3223,7 +3292,7 @@ snapshots:
 
   outvariant@1.4.3: {}
 
-  ox@0.14.67(typescript@5.9.3):
+  ox@0.14.67(typescript@6.0.3):
     dependencies:
       '@adraffy/ens-normalize': 1.11.1
       '@noble/ciphers': 1.3.0
@@ -3231,10 +3300,10 @@ snapshots:
       '@noble/hashes': 1.8.0
       '@scure/bip32': 1.7.0
       '@scure/bip39': 1.6.0
-      abitype: 1.2.3(typescript@5.9.3)
+      abitype: 1.2.3(typescript@6.0.3)
       eventemitter3: 5.0.1
     optionalDependencies:
-      typescript: 5.9.3
+      typescript: 6.0.3
     transitivePeerDependencies:
       - zod
 
@@ -3378,8 +3447,6 @@ snapshots:
 
   slash@3.0.0: {}
 
-  source-map-js@1.2.1: {}
-
   source-map-js@1.2.2: {}
 
   spawndamnit@3.0.1:
@@ -3413,8 +3480,6 @@ snapshots:
 
   tinybench@6.2.3: {}
 
-  tinyexec@1.1.2: {}
-
   tinyexec@1.3.1: {}
 
   tinyglobby@0.2.17:
@@ -3440,13 +3505,22 @@ snapshots:
 
   tr46@0.0.3: {}
 
+  tsrs@7.1.0-rc.2:
+    optionalDependencies:
+      '@tsrs/darwin-arm64': 7.1.0-rc.2
+      '@tsrs/darwin-x64': 7.1.0-rc.2
+      '@tsrs/linux-arm64-gnu': 7.1.0-rc.2
+      '@tsrs/linux-arm64-musl': 7.1.0-rc.2
+      '@tsrs/linux-x64-gnu': 7.1.0-rc.2
+      '@tsrs/linux-x64-musl': 7.1.0-rc.2
+      '@tsrs/win32-arm64': 7.1.0-rc.2
+      '@tsrs/win32-x64': 7.1.0-rc.2
+
   type-fest@5.7.0:
     dependencies:
       tagged-tag: 1.0.0
 
-  typescript@5.9.3: {}
-
-  undici-types@7.24.6: {}
+  typescript@6.0.3: {}
 
   undici-types@8.9.0: {}
 
@@ -3454,18 +3528,18 @@ snapshots:
 
   until-async@3.0.2: {}
 
-  viem@2.58.7(typescript@5.9.3):
+  viem@2.58.7(typescript@6.0.3):
     dependencies:
       '@noble/curves': 1.9.1
       '@noble/hashes': 1.8.0
       '@scure/bip32': 1.7.0
       '@scure/bip39': 1.6.0
-      abitype: 1.2.3(typescript@5.9.3)
+      abitype: 1.2.3(typescript@6.0.3)
       isows: 1.0.7(ws@8.21.1)
-      ox: 0.14.67(typescript@5.9.3)
+      ox: 0.14.67(typescript@6.0.3)
       ws: 8.21.1
     optionalDependencies:
-      typescript: 5.9.3
+      typescript: 6.0.3
     transitivePeerDependencies:
       - bufferutil
       - utf-8-validate
@@ -3484,10 +3558,10 @@ snapshots:
       fsevents: 2.3.3
       jiti: 2.6.1
 
-  vitest@5.1.0(@types/node@26.6.6)(@vitest/coverage-v8@5.1.0)(msw@2.14.6(@types/node@26.6.6)(typescript@5.9.3))(vite@7.3.8(@types/node@26.6.6)(jiti@2.6.1)):
+  vitest@5.1.0(@types/node@26.6.6)(@vitest/coverage-v8@5.1.0)(msw@2.14.6(@types/node@26.6.6)(typescript@6.0.3))(vite@7.3.8(@types/node@26.6.6)(jiti@2.6.1)):
     dependencies:
       '@types/chai': 5.2.3
-      '@vitest/mocker': 5.1.0(msw@2.14.6(@types/node@26.6.6)(typescript@5.9.3))(vite@7.3.8(@types/node@26.6.6)(jiti@2.6.1))
+      '@vitest/mocker': 5.1.0(msw@2.14.6(@types/node@26.6.6)(typescript@6.0.3))(vite@7.3.8(@types/node@26.6.6)(jiti@2.6.1))
       chai: 6.3.0
       es-module-lexer: 2.3.2
       expect-type: 1.4.0
@@ -3502,7 +3576,7 @@ snapshots:
       why-is-node-running: 3.2.1
     optionalDependencies:
       '@types/node': 26.6.6
-      '@vitest/coverage-v8': 5.1.0(msw@2.14.6(@types/node@26.6.6)(typescript@5.9.3))(vitest@5.1.0)
+      '@vitest/coverage-v8': 5.1.0(msw@2.14.6(@types/node@26.6.6)(typescript@6.0.3))(vitest@5.1.0)
     transitivePeerDependencies:
       - msw
 

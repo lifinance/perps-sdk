@@ -5,9 +5,10 @@ import {
   PerpsError,
   type ResolvedRetryPolicy,
 } from '@lifi/perps-sdk'
-import { PerpsErrorCode } from '@lifi/perps-types'
+import { type PerpsErrorBody, PerpsErrorCode } from '@lifi/perps-types'
 import {
   EXTENDED_DEFAULT_PAGE_LIMIT,
+  EXTENDED_MAX_PAGE_REQUESTS,
   EXTENDED_USER_AGENT,
 } from '../constants.js'
 import { parseVenueJson } from './parseVenueJson.js'
@@ -40,6 +41,18 @@ export class ExtendedApiError extends PerpsError {
   }
 }
 
+/**
+ * The LI.FI API refused a proxied request before it reached Extended, so
+ * Extended did not act on it. `code` is `ThirdPartyError`.
+ *
+ * @internal
+ */
+export class LifiApiRefusalError extends PerpsError {
+  constructor(message: string) {
+    super(PerpsErrorCode.ThirdPartyError, message)
+  }
+}
+
 /** @internal */
 export const EXTENDED_RETRY_DEFAULTS: ResolvedRetryPolicy = {
   enabled: true,
@@ -65,6 +78,8 @@ export interface ExtendedApiClientOptions {
   fetchImpl?: typeof fetch
   /** `baseUrl` is a proxy, so headers with an underscore get a proxy-safe name. */
   proxied?: boolean
+  /** Called with the `X-Api-Key` of a request that Extended answered with 401. */
+  onRefusedApiKey?: (apiKey: string) => void
 }
 
 // Proxies such as nginx drop header names with an underscore by default. The
@@ -125,8 +140,10 @@ const parseBody = (text: string): ExtendedEnvelope | undefined => {
 /**
  * HTTP boundary against Extended's REST API, directly or through a proxy that
  * forwards the request as it is. The client unwraps `data` from an `OK` envelope and throws
- * {@link ExtendedApiError} for every answer that is not a success. Only GET
- * requests are retried, because Extended writes are not idempotent.
+ * {@link ExtendedApiError} for every answer that is not a success. A proxied
+ * 401 with a body comes from the LI.FI API, not Extended, and throws a
+ * `ThirdPartyError` instead. Only GET requests are retried, because Extended
+ * writes are not idempotent.
  *
  * @public
  */
@@ -136,6 +153,7 @@ export class ExtendedApiClient {
   private readonly policy: ResolvedRetryPolicy
   private readonly fetchImpl: typeof fetch | undefined
   private readonly proxied: boolean
+  private readonly onRefusedApiKey: ((apiKey: string) => void) | undefined
 
   constructor(baseUrl: string, options?: ExtendedApiClientOptions) {
     this.baseUrl = baseUrl.replace(/\/$/, '')
@@ -143,6 +161,7 @@ export class ExtendedApiClient {
     this.policy = options?.policy ?? EXTENDED_RETRY_DEFAULTS
     this.fetchImpl = options?.fetchImpl
     this.proxied = options?.proxied ?? false
+    this.onRefusedApiKey = options?.onRefusedApiKey
   }
 
   async send<T>(
@@ -154,7 +173,7 @@ export class ExtendedApiClient {
     return envelope.data as T
   }
 
-  /** GET a paginated route; a page shorter than `limit` is the last one. */
+  /** GET a paginated route; the data ends at a page without a cursor or an empty page. */
   async getPage<T>(
     path: string,
     apiKey: string,
@@ -172,11 +191,68 @@ export class ExtendedApiClient {
     )
     const data = Array.isArray(envelope.data) ? (envelope.data as T[]) : []
     const cursor = envelope.pagination?.cursor
-    const isLastPage =
-      cursor === undefined ||
-      cursor === null ||
-      (typeof limit === 'number' && data.length < limit)
-    return { data, cursor: isLastPage ? undefined : String(cursor) }
+    // Extended caps some routes below `limit`, so a short page is not the last one.
+    if (cursor === undefined || cursor === null || data.length === 0) {
+      return { data, cursor: undefined }
+    }
+    if (typeof cursor !== 'string' && typeof cursor !== 'number') {
+      throw new PerpsError(
+        PerpsErrorCode.SDKError,
+        `Extended returned an invalid cursor on ${path}.`
+      )
+    }
+    return { data, cursor: String(cursor) }
+  }
+
+  /**
+   * Page through a newest-first route until `limit` items are on the page,
+   * `take` returns `'stop'`, the data ends, or {@link EXTENDED_MAX_PAGE_REQUESTS}
+   * requests ran. `onPage` counts the caller's items already on the page.
+   * Assumes the venue cursor is a row id: `cursor` is the id of the last row
+   * consumed, so a cursor walk takes each row once. `hasMore` without a
+   * `cursor` means the first row did not fit: resume from the start.
+   */
+  async walkPages<T extends { id: string | number }, U>(
+    path: string,
+    apiKey: string,
+    params: Record<string, string | number | undefined>,
+    limit: number,
+    take: (row: T) => U[] | 'stop',
+    onPage = 0
+  ): Promise<{ items: U[]; cursor: string | undefined; hasMore: boolean }> {
+    const items: U[] = []
+    let cursor = params.cursor
+    let lastId = params.cursor === undefined ? undefined : String(params.cursor)
+    const stopped = () => ({ items, cursor: lastId, hasMore: true })
+    const ended = () => ({ items, cursor: undefined, hasMore: false })
+    for (let request = 0; request < EXTENDED_MAX_PAGE_REQUESTS; request++) {
+      const page = await this.getPage<T>(path, apiKey, {
+        ...params,
+        cursor,
+        limit: limit - onPage,
+      })
+      for (const row of page.data) {
+        const taken = take(row)
+        if (taken === 'stop') {
+          return ended()
+        }
+        const count = onPage + items.length
+        if (count > 0 && count + taken.length > limit) {
+          return stopped()
+        }
+        items.push(...taken)
+        lastId = String(row.id)
+        if (onPage + items.length >= limit) {
+          return stopped()
+        }
+      }
+      if (page.cursor === undefined) {
+        return ended()
+      }
+      cursor = page.cursor
+      lastId = page.cursor
+    }
+    return stopped()
   }
 
   private async request(
@@ -204,11 +280,22 @@ export class ExtendedApiClient {
       signal: this.signal,
     })
     const text = await response.text()
+    const secret = options?.secretResponse === true
+    if (response.status === 401) {
+      // Extended answers a refused key with an empty body; every 401 of the
+      // LI.FI API itself has a JSON body.
+      if (this.proxied && text.trim() !== '') {
+        throw lifiApiRefusal(path, text, secret)
+      }
+      if (options?.apiKey !== undefined) {
+        this.onRefusedApiKey?.(options.apiKey)
+      }
+    }
     return unwrap(
       path,
       response.status,
       parseBody(text),
-      options?.secretResponse === true ? undefined : text
+      secret ? undefined : text
     )
   }
 
@@ -229,6 +316,35 @@ export class ExtendedApiClient {
       )
     }
     return url
+  }
+}
+
+function lifiApiRefusal(
+  path: string,
+  text: string,
+  secret: boolean
+): LifiApiRefusalError {
+  const body = parseLifiErrorBody(text)
+  const detail =
+    body !== undefined
+      ? `(${body.code}): ${body.message}`
+      : `(401): ${secret ? 'body withheld' : bodyPreview(text)}`
+  return new LifiApiRefusalError(
+    `The LI.FI API refused the Extended ${path} request ${detail}`
+  )
+}
+
+const parseLifiErrorBody = (text: string): PerpsErrorBody | undefined => {
+  try {
+    const body: unknown = JSON.parse(text)
+    return typeof body === 'object' &&
+      body !== null &&
+      typeof (body as PerpsErrorBody).code === 'number' &&
+      typeof (body as PerpsErrorBody).message === 'string'
+      ? (body as PerpsErrorBody)
+      : undefined
+  } catch {
+    return undefined
   }
 }
 

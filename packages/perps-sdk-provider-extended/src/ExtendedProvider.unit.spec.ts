@@ -1,4 +1,8 @@
-import { createMemoryStorage, type PerpsSDKClient } from '@lifi/perps-sdk'
+import {
+  createMemoryStorage,
+  type PerpsSDKClient,
+  type ProviderGetActivityParams,
+} from '@lifi/perps-sdk'
 import {
   ActionRelay,
   ActionType,
@@ -10,13 +14,21 @@ import {
   PerpsSigner,
   PositionSide,
   SigningMethod,
+  type StarkActionStep,
   TimeInForce,
   TriggerCondition,
   UserActionStatus,
 } from '@lifi/perps-types'
+import { createWalletClient, http } from 'viem'
+import { privateKeyToAccount } from 'viem/accounts'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { signingKey } from '../test/fixtures/starkFixtures.js'
 import {
+  registrationCases,
+  signingKey,
+  starkFixtures,
+} from '../test/fixtures/starkFixtures.js'
+import {
+  bigId,
   MARKETS_RESPONSE,
   OPEN_ORDERS,
   OPEN_POSITION,
@@ -42,6 +54,21 @@ const CREDENTIALS: ExtendedCredentials = {
   apiKey: 'test-api-key',
 }
 
+const RENEWED: ExtendedCredentials = { ...CREDENTIALS, apiKey: 'new-api-key' }
+const LIFI_401_BODY =
+  '{"code":2013,"message":"Invalid or unauthorized API key"}'
+const UPDATE_LEVERAGE_STEP: StarkActionStep = {
+  action: ActionType.UPDATE_LEVERAGE,
+  stark: {
+    request: {
+      method: 'PATCH',
+      path: '/api/v1/user/leverage',
+      body: { market: 'BTC-USD', leverage: '10' },
+    },
+    messages: [],
+  },
+}
+
 type Route = { status?: number; body: string }
 
 function stubFetch(venue: Record<string, Route>) {
@@ -60,7 +87,17 @@ function stubFetch(venue: Record<string, Route>) {
         path,
         apiKey: new Headers(init?.headers).get('x-api-key'),
       })
-      const route = venue[path.split('?')[0]]
+      // Routes may name `type` and `cursor`; an unknown cursor reads an empty last page.
+      const [base, query] = path.split('?')
+      const search = new URLSearchParams(query)
+      const cursor = search.get('cursor')
+      const routeQuery = (['type', 'cursor'] as const)
+        .filter((name) => search.has(name))
+        .map((name) => `${name}=${search.get(name)}`)
+        .join('&')
+      const route =
+        venue[routeQuery === '' ? base : `${base}?${routeQuery}`] ??
+        (cursor === null ? venue[base] : { body: '{"status":"OK","data":[]}' })
       if (route === undefined) {
         return new Response('{"status":"ERROR","error":{"code":404}}', {
           status: 404,
@@ -253,6 +290,22 @@ describe('extendedProvider', () => {
       expect(account.config).toMatchObject({ apiKeyRegistered: false })
       expect(await store.get(ADDRESS)).toBeNull()
     })
+
+    it('keeps the credentials when the LI.FI API refuses the request', async () => {
+      stubFetch({
+        '/api/v1/user/balance': { status: 401, body: LIFI_401_BODY },
+        '/api/v1/user/positions': { status: 401, body: LIFI_401_BODY },
+      })
+      const { provider, store } = await setup()
+
+      await expect(
+        provider.getAccount({ address: ADDRESS })
+      ).rejects.toMatchObject({
+        code: PerpsErrorCode.ThirdPartyError,
+        message: expect.stringContaining('The LI.FI API refused'),
+      })
+      expect(await store.get(ADDRESS)).toEqual(CREDENTIALS)
+    })
   })
 
   describe('data reads', () => {
@@ -272,6 +325,57 @@ describe('extendedProvider', () => {
       await expect(
         provider.getPositions({ address: ADDRESS })
       ).rejects.toMatchObject({ code: PerpsErrorCode.Unauthorized })
+    })
+
+    it('keeps a newer API key stored while Extended refused the earlier one, and reads with it', async () => {
+      const venueCalls = stubFetch({
+        '/api/v1/user/positions': POSITIONS_ROUTE,
+      })
+      const { provider, store } = await setup()
+      const venueFetch = globalThis.fetch
+      vi.stubGlobal(
+        'fetch',
+        async (input: RequestInfo | URL, init?: RequestInit) => {
+          if (
+            new Headers(init?.headers).get('x-api-key') === CREDENTIALS.apiKey
+          ) {
+            await store.set(ADDRESS, RENEWED)
+            return new Response('', { status: 401 })
+          }
+          return venueFetch(input, init)
+        }
+      )
+
+      const positions = await provider.getPositions({ address: ADDRESS })
+
+      expect(positions.positions).toHaveLength(1)
+      expect(venueCalls.map(({ apiKey }) => apiKey)).toEqual([RENEWED.apiKey])
+      expect(await store.get(ADDRESS)).toEqual(RENEWED)
+    })
+
+    it('removes the credentials on a 401 straight from Extended', async () => {
+      const fetchMock = vi.fn(async (input: RequestInfo | URL) =>
+        String(input).startsWith(`${BACKEND}/markets`)
+          ? new Response(JSON.stringify(MARKETS_RESPONSE))
+          : new Response(LIFI_401_BODY, { status: 401 })
+      )
+      vi.stubGlobal('fetch', fetchMock)
+      const storage = createMemoryStorage()
+      const store = new ExtendedCredentialStore(
+        storage,
+        DEFAULT_EXTENDED_API_URL
+      )
+      await store.set(ADDRESS, CREDENTIALS)
+      const provider = extendedProvider({
+        storage,
+        apiUrl: DEFAULT_EXTENDED_API_URL,
+      })
+      provider.bind(STUB_CLIENT)
+
+      await expect(
+        provider.getPositions({ address: ADDRESS })
+      ).rejects.toMatchObject({ code: PerpsErrorCode.Unauthorized })
+      expect(await store.get(ADDRESS)).toBeNull()
     })
   })
 
@@ -337,6 +441,151 @@ describe('extendedProvider', () => {
     })
   })
 
+  describe('filledQty', () => {
+    const row = (id: string, status: string) => ({
+      ...OPEN_ORDERS[1],
+      id: bigId(id),
+      type: 'LIMIT',
+      status,
+    })
+
+    it('reads an absent filledQty as zero only on an unfilled status', async () => {
+      stubFetch({
+        '/api/v1/user/orders': {
+          body: venueBody([
+            row('2123010000000000021', 'NEW'),
+            row('2123010000000000022', 'UNTRIGGERED'),
+          ]),
+        },
+        '/api/v1/user/orders/history': {
+          body: venueBody([
+            row('2123010000000000023', 'FILLED'),
+            row('2123010000000000024', 'CANCELLED'),
+            row('2123010000000000025', 'PARTIALLY_FILLED'),
+            row('2123010000000000026', 'EXPIRED'),
+            row('2123010000000000027', 'REJECTED'),
+          ]),
+        },
+      })
+      const { provider } = await setup()
+
+      const { orders } = await provider.getOrders({ address: ADDRESS })
+
+      expect(orders.map((order) => [order.orderId, order.filledSize])).toEqual([
+        ['2123010000000000021', '0'],
+        ['2123010000000000022', '0'],
+      ])
+    })
+
+    it('getOrder fails a filled row without filledQty', async () => {
+      stubFetch({
+        '/api/v1/user/orders/2123010000000000023': {
+          body: venueBody(row('2123010000000000023', 'FILLED')),
+        },
+      })
+      const { provider } = await setup()
+
+      await expect(
+        provider.getOrder({ address: ADDRESS, id: '2123010000000000023' })
+      ).rejects.toMatchObject({
+        message: 'Extended FILLED order 2123010000000000023 has no filledQty.',
+      })
+    })
+  })
+
+  describe('TWAP', () => {
+    const twapRow = (id: string, status: string, filledQty: string) => ({
+      id: bigId(id),
+      accountId: 330870,
+      market: 'BTC-USD',
+      type: 'TWAP',
+      side: 'BUY',
+      status,
+      qty: '0.01',
+      filledQty,
+      averagePrice: '64000',
+      twap: { durationSeconds: 1800, frequencySeconds: 30, randomise: false },
+      reduceOnly: false,
+      postOnly: false,
+      timeInForce: 'GTT',
+      createdTime: 1794990000000,
+      updatedTime: 1794990600000,
+      expireTime: 1797582000000,
+    })
+
+    it('maps open and history TWAP rows', async () => {
+      stubFetch({
+        '/api/v1/user/orders': {
+          body: venueBody([
+            twapRow('2123010000000000031', 'PARTIALLY_FILLED', '0.004'),
+          ]),
+        },
+        '/api/v1/user/orders/history': {
+          body: venueBody([twapRow('2123010000000000032', 'FILLED', '0.01')]),
+        },
+      })
+      const { provider } = await setup()
+
+      const { orders } = await provider.getOrders({ address: ADDRESS })
+
+      expect(orders).toMatchObject([
+        {
+          orderId: '2123010000000000031',
+          type: OrderType.TWAP,
+          status: OrderStatus.PARTIALLY_FILLED,
+          originalSize: '0.01',
+          filledSize: '0.004',
+          remainingSize: '0.006',
+          averagePrice: '64000',
+          durationSeconds: 1800,
+          startedAt: new Date(1794990000000).toISOString(),
+        },
+        {
+          orderId: '2123010000000000032',
+          type: OrderType.TWAP,
+          status: OrderStatus.FILLED,
+          remainingSize: '0',
+          durationSeconds: 1800,
+        },
+      ])
+      expect(orders[0]).not.toHaveProperty('timeInForce')
+    })
+
+    it('getOrder fails a TWAP row without twap', async () => {
+      const { twap: _twap, ...row } = twapRow('2123010000000000033', 'NEW', '0')
+      stubFetch({
+        '/api/v1/user/orders/2123010000000000033': { body: venueBody(row) },
+      })
+      const { provider } = await setup()
+
+      await expect(
+        provider.getOrder({ address: ADDRESS, id: '2123010000000000033' })
+      ).rejects.toMatchObject({ code: PerpsErrorCode.SDKError })
+    })
+  })
+
+  it('maps a TOB row to POST_ONLY', async () => {
+    stubFetch({
+      '/api/v1/user/orders/2123010000000000041': {
+        body: venueBody({
+          ...OPEN_ORDERS[1],
+          id: bigId('2123010000000000041'),
+          type: 'LIMIT',
+          status: 'NEW',
+          timeInForce: 'TOB',
+        }),
+      },
+    })
+    const { provider } = await setup()
+
+    await expect(
+      provider.getOrder({ address: ADDRESS, id: '2123010000000000041' })
+    ).resolves.toMatchObject({
+      type: OrderType.LIMIT,
+      timeInForce: TimeInForce.POST_ONLY,
+    })
+  })
+
   it('getOrder maps a 404 to OrderNotFound', async () => {
     stubFetch({})
     const { provider } = await setup()
@@ -369,6 +618,217 @@ describe('extendedProvider', () => {
     expect(pagination.hasMore).toBe(false)
   })
 
+  describe('pagination', () => {
+    const trade = (id: number, createdTime: number) => ({
+      id,
+      accountId: 330870,
+      market: 'BTC-USD',
+      orderId: id,
+      side: 'BUY',
+      price: '63000',
+      qty: '0.01',
+      fee: '0.3',
+      tradeType: 'TRADE',
+      createdTime,
+      isTaker: true,
+    })
+    const historyOrder = (id: number, status: string) => ({
+      ...OPEN_ORDERS[1],
+      id,
+      type: 'LIMIT',
+      status,
+      filledQty: '0',
+    })
+    const page = (data: unknown[], cursor?: unknown) =>
+      JSON.stringify({
+        status: 'OK',
+        data,
+        pagination: cursor === undefined ? {} : { cursor },
+      })
+
+    it('reads on after a page shorter than the limit that has a cursor', async () => {
+      const calls = stubFetch({
+        '/api/v1/user/trades': { body: page([trade(9, 900)], 9) },
+        '/api/v1/user/trades?cursor=9': { body: page([trade(8, 800)], 8) },
+      })
+      const { provider } = await setup()
+
+      const { items, pagination } = await provider.getFills({
+        address: ADDRESS,
+        limit: 5,
+      })
+
+      expect(items.map((fill) => fill.id)).toEqual(['9', '8'])
+      expect(pagination).toEqual({ limit: 5, hasMore: false })
+      expect(calls).toHaveLength(3)
+    })
+
+    it('refuses a cursor that is not a string or a number', async () => {
+      stubFetch({
+        '/api/v1/user/trades': { body: page([trade(9, 900)], { id: 9 }) },
+      })
+      const { provider } = await setup()
+
+      await expect(
+        provider.getFills({ address: ADDRESS, limit: 5 })
+      ).rejects.toMatchObject({ code: PerpsErrorCode.SDKError })
+    })
+
+    it('getFills skips rows after the window and stops at the first row before it', async () => {
+      stubFetch({
+        '/api/v1/user/trades': {
+          body: page([trade(9, 900), trade(8, 800)], 8),
+        },
+        '/api/v1/user/trades?cursor=8': {
+          body: page([trade(7, 700), trade(6, 600)], 6),
+        },
+        '/api/v1/user/trades?cursor=6': {
+          body: page([trade(5, 500), trade(4, 400)], 4),
+        },
+      })
+      const { provider } = await setup()
+
+      const { items, pagination } = await provider.getFills({
+        address: ADDRESS,
+        limit: 10,
+        startTime: 550,
+        endTime: 750,
+      })
+
+      expect(items.map((fill) => fill.id)).toEqual(['7', '6'])
+      expect(pagination).toEqual({ limit: 10, hasMore: false })
+    })
+
+    it('getFills returns the cursor of the last row it took', async () => {
+      stubFetch({
+        '/api/v1/user/trades': {
+          body: page([trade(9, 900), trade(8, 800), trade(7, 700)], 7),
+        },
+      })
+      const { provider } = await setup()
+
+      const { items, pagination } = await provider.getFills({
+        address: ADDRESS,
+        limit: 2,
+      })
+
+      expect(items.map((fill) => fill.id)).toEqual(['9', '8'])
+      expect(pagination).toEqual({ limit: 2, hasMore: true, cursor: '8' })
+    })
+
+    it('getOrders with statuses reads past a page with no match', async () => {
+      stubFetch({
+        '/api/v1/user/orders/history': {
+          body: page([historyOrder(9, 'CANCELLED')], 9),
+        },
+        '/api/v1/user/orders/history?cursor=9': {
+          body: page([historyOrder(8, 'FILLED')], 8),
+        },
+      })
+      const { provider } = await setup()
+
+      const { orders, pagination } = await provider.getOrders({
+        address: ADDRESS,
+        statuses: [OrderStatus.FILLED],
+        limit: 5,
+      })
+
+      expect(orders.map((order) => order.orderId)).toEqual(['8'])
+      expect(pagination).toEqual({ limit: 5, hasMore: false })
+    })
+
+    it('getOrders returns each open and history order once, at most limit per page', async () => {
+      stubFetch({
+        '/api/v1/user/orders': { body: venueBody(OPEN_ORDERS) },
+        '/api/v1/user/orders/history': {
+          body: page(
+            [historyOrder(9, 'CANCELLED'), historyOrder(8, 'FILLED')],
+            8
+          ),
+        },
+        '/api/v1/user/orders/history?cursor=9': {
+          body: page([historyOrder(8, 'FILLED')], 8),
+        },
+      })
+      const { provider } = await setup()
+
+      const pages: string[][] = []
+      let cursor: string | undefined
+      do {
+        const { orders, pagination } = await provider.getOrders({
+          address: ADDRESS,
+          limit: 2,
+          ...(cursor === undefined ? {} : { cursor }),
+        })
+        pages.push(orders.map((order) => `${order.orderId}:${order.type}`))
+        cursor = pagination.cursor
+      } while (cursor !== undefined)
+
+      expect(pages).toEqual([
+        [
+          `2123010000000000002:${OrderType.TAKE_PROFIT_LIMIT}`,
+          `2123010000000000002:${OrderType.STOP_MARKET}`,
+        ],
+        [`2123010000000000003:${OrderType.STOP_LIMIT}`, `9:${OrderType.LIMIT}`],
+        [`8:${OrderType.LIMIT}`],
+      ])
+    })
+
+    it('getOrders ends the page before a history row that does not fit after the open orders', async () => {
+      stubFetch({
+        '/api/v1/user/orders': { body: venueBody([OPEN_ORDERS[1]]) },
+        '/api/v1/user/orders/history': {
+          body: page(
+            [
+              { ...OPEN_ORDERS[0], id: 9, status: 'CANCELLED' },
+              historyOrder(8, 'FILLED'),
+            ],
+            8
+          ),
+        },
+        '/api/v1/user/orders/history?cursor=9': {
+          body: page([historyOrder(8, 'FILLED')], 8),
+        },
+      })
+      const { provider } = await setup()
+
+      const pages: string[][] = []
+      let cursor: string | undefined
+      do {
+        const { orders, pagination } = await provider.getOrders({
+          address: ADDRESS,
+          limit: 2,
+          ...(cursor === undefined ? {} : { cursor }),
+        })
+        pages.push(orders.map((order) => `${order.orderId}:${order.type}`))
+        cursor = pagination.cursor
+      } while (cursor !== undefined)
+
+      expect(pages).toEqual([
+        [`2123010000000000003:${OrderType.STOP_LIMIT}`],
+        [`9:${OrderType.TAKE_PROFIT_LIMIT}`, `9:${OrderType.STOP_MARKET}`],
+        [`8:${OrderType.LIMIT}`],
+      ])
+    })
+
+    it('getFills sends endTime to Extended', async () => {
+      const calls = stubFetch({
+        '/api/v1/user/trades': { body: page([trade(5, 500)], 5) },
+      })
+      const { provider } = await setup()
+
+      const { items, pagination } = await provider.getFills({
+        address: ADDRESS,
+        limit: 5,
+        endTime: 600,
+      })
+
+      expect(calls[0].path).toBe('/api/v1/user/trades?endTime=600&limit=5')
+      expect(items.map((fill) => fill.id)).toEqual(['5'])
+      expect(pagination).toEqual({ limit: 5, hasMore: false })
+    })
+  })
+
   it('getActivity maps the recorded deposit and withdrawal', async () => {
     const calls = stubFetch({
       '/api/v1/user/assetOperations': {
@@ -379,12 +839,14 @@ describe('extendedProvider', () => {
 
     const { items, pagination } = await provider.getActivity({
       address: ADDRESS,
+      type: [ActivityType.DEPOSIT, ActivityType.WITHDRAWAL],
     })
 
     expect(calls.map((call) => call.path)).toEqual([
       '/api/v1/user/assetOperations?limit=100',
     ])
-    expect(pagination).toEqual({ limit: 2, hasMore: false })
+    // Extended sends a cursor on its last page too; the next, empty page ends the data.
+    expect(pagination.hasMore).toBe(true)
 
     expect(items).toEqual([
       expect.objectContaining({
@@ -398,6 +860,281 @@ describe('extendedProvider', () => {
         amount: '19.989996',
       }),
     ])
+  })
+
+  describe('getActivity sources', () => {
+    const operation = (id: number, time: number) => ({
+      id,
+      type: 'DEPOSIT',
+      status: 'COMPLETED',
+      amount: '5',
+      fee: '0',
+      time,
+    })
+    const payment = (id: number, paidTime: number) => ({
+      id,
+      market: 'BTC-USD',
+      side: 'LONG',
+      size: '0.01',
+      value: '600',
+      markPrice: '60000',
+      fundingFee: '-0.0078',
+      fundingRate: '0.000013',
+      paidTime,
+    })
+    const forcedTrade = (
+      id: number,
+      createdTime: number,
+      tradeType: 'LIQUIDATION' | 'DELEVERAGE',
+      market = 'BTC-USD'
+    ) => ({
+      id,
+      market,
+      orderId: id,
+      side: 'SELL',
+      price: '60000',
+      qty: '0.01',
+      value: '600',
+      fee: '0.3',
+      tradeType,
+      createdTime,
+      isTaker: true,
+    })
+    const page = (data: unknown[], cursor?: number) =>
+      JSON.stringify({
+        status: 'OK',
+        data,
+        pagination: cursor === undefined ? {} : { cursor },
+      })
+    const allSources = {
+      '/api/v1/user/assetOperations': { body: page([operation(1, 400)]) },
+      '/api/v1/user/funding/history': { body: page([payment(2, 300)]) },
+      '/api/v1/user/trades?type=liquidation': {
+        body: page([forcedTrade(3, 200, 'LIQUIDATION')]),
+      },
+      '/api/v1/user/trades?type=deleverage': {
+        body: page([forcedTrade(4, 100, 'DELEVERAGE')]),
+      },
+    }
+    const basePaths = (calls: { path: string }[]) =>
+      calls.map((call) =>
+        call.path.replace(/&?(limit|startTime)=\d+/g, '').replace('?&', '?')
+      )
+
+    it('reads every source without a type filter, newest first', async () => {
+      stubFetch(allSources)
+      const { provider } = await setup()
+
+      const { items, pagination } = await provider.getActivity({
+        address: ADDRESS,
+      })
+
+      expect(items.map((item) => [item.id, item.type])).toEqual([
+        ['1', ActivityType.DEPOSIT],
+        ['2', ActivityType.FUNDING],
+        ['liquidation-3', ActivityType.LIQUIDATION],
+        ['liquidation-4', ActivityType.LIQUIDATION],
+      ])
+      expect(pagination.hasMore).toBe(false)
+    })
+
+    it('reads deposits and funding for [DEPOSIT, FUNDING]', async () => {
+      const calls = stubFetch(allSources)
+      const { provider } = await setup()
+
+      const { items } = await provider.getActivity({
+        address: ADDRESS,
+        type: [ActivityType.DEPOSIT, ActivityType.FUNDING],
+      })
+
+      expect(items.map((item) => item.type)).toEqual([
+        ActivityType.DEPOSIT,
+        ActivityType.FUNDING,
+      ])
+      expect(basePaths(calls)).toEqual([
+        '/api/v1/user/assetOperations?',
+        '/api/v1/user/funding/history?',
+      ])
+    })
+
+    it('maps liquidation and deleverage trades for [LIQUIDATION]', async () => {
+      const calls = stubFetch({
+        '/api/v1/user/trades?type=liquidation': {
+          body: page([
+            forcedTrade(3, 200, 'LIQUIDATION'),
+            forcedTrade(5, 150, 'LIQUIDATION', 'UNKNOWN-USD'),
+          ]),
+        },
+        '/api/v1/user/trades?type=deleverage': {
+          body: page([forcedTrade(4, 100, 'DELEVERAGE')]),
+        },
+      })
+      const { provider } = await setup()
+
+      const { items } = await provider.getActivity({
+        address: ADDRESS,
+        type: [ActivityType.LIQUIDATION],
+      })
+
+      expect(basePaths(calls)).toEqual([
+        '/api/v1/user/trades?type=liquidation',
+        '/api/v1/user/trades?type=deleverage',
+      ])
+      expect(items).toEqual([
+        {
+          id: 'liquidation-3',
+          provider: 'extended',
+          timestamp: new Date(200).toISOString(),
+          type: ActivityType.LIQUIDATION,
+          liquidatedNotionalPosition: '600',
+          liquidatedPositions: [
+            {
+              market: expect.objectContaining({ id: 'BTC-USD' }),
+              size: '0.01',
+            },
+          ],
+        },
+        expect.objectContaining({ id: 'liquidation-4' }),
+      ])
+    })
+
+    it('walks two pages with one cursor, each row once', async () => {
+      stubFetch({
+        '/api/v1/user/assetOperations': {
+          body: page([operation(9, 900), operation(7, 700)], 7),
+        },
+        '/api/v1/user/funding/history': {
+          body: page([payment(8, 800), payment(6, 600)], 6),
+        },
+      })
+      const { provider } = await setup()
+      const request: ProviderGetActivityParams = {
+        address: ADDRESS,
+        type: [ActivityType.DEPOSIT, ActivityType.FUNDING],
+        limit: 3,
+      }
+
+      const first = await provider.getActivity(request)
+      const second = await provider.getActivity({
+        ...request,
+        cursor: first.pagination.cursor,
+      })
+
+      expect(first.items.map((item) => item.id)).toEqual(['9', '8', '7'])
+      expect(first.pagination.hasMore).toBe(true)
+      expect(second.items.map((item) => item.id)).toEqual(['6'])
+      expect(second.pagination.hasMore).toBe(false)
+    })
+
+    it('stops reading a source that ended while another goes on', async () => {
+      const calls = stubFetch({
+        '/api/v1/user/assetOperations': { body: page([operation(9, 900)]) },
+        '/api/v1/user/funding/history': { body: page([payment(8, 800)], 8) },
+        '/api/v1/user/funding/history?cursor=8': {
+          body: page([payment(6, 600)], 6),
+        },
+      })
+      const { provider } = await setup()
+      const request: ProviderGetActivityParams = {
+        address: ADDRESS,
+        type: [ActivityType.DEPOSIT, ActivityType.FUNDING],
+        limit: 5,
+      }
+
+      const first = await provider.getActivity(request)
+      calls.length = 0
+      const second = await provider.getActivity({
+        ...request,
+        cursor: first.pagination.cursor,
+      })
+
+      expect(basePaths(calls)).toEqual([
+        '/api/v1/user/funding/history?cursor=8',
+      ])
+      expect(second.items.map((item) => item.id)).toEqual(['6'])
+      expect(second.pagination.hasMore).toBe(true)
+    })
+
+    it('keeps a row older than an unread row of a source with more for a later page', async () => {
+      stubFetch({
+        '/api/v1/user/assetOperations': {
+          body: page([operation(10, 1000), operation(9, 900)], 2),
+        },
+        '/api/v1/user/assetOperations?cursor=2': {
+          body: page([operation(85, 850)]),
+        },
+        '/api/v1/user/funding/history': {
+          body: page([payment(8, 800), payment(7, 700), payment(6, 600)]),
+        },
+      })
+      const { provider } = await setup()
+      const request: ProviderGetActivityParams = {
+        address: ADDRESS,
+        type: [ActivityType.DEPOSIT, ActivityType.FUNDING],
+        limit: 3,
+      }
+
+      const pages: string[][] = []
+      let cursor: string | undefined
+      do {
+        const { items, pagination } = await provider.getActivity({
+          ...request,
+          ...(cursor === undefined ? {} : { cursor }),
+        })
+        pages.push(items.map((item) => item.id))
+        cursor = pagination.cursor
+      } while (cursor !== undefined)
+
+      expect(pages).toEqual([['10', '9'], ['85', '8', '7'], ['6']])
+    })
+
+    it('sends the time window to the sources that take it', async () => {
+      const calls = stubFetch(allSources)
+      const { provider } = await setup()
+
+      await provider.getActivity({
+        address: ADDRESS,
+        startTime: 50,
+        endTime: 500,
+      })
+
+      expect(calls.map((call) => call.path)).toEqual([
+        '/api/v1/user/assetOperations?startTime=50&endTime=500&limit=100',
+        '/api/v1/user/funding/history?startTime=50&limit=100',
+        '/api/v1/user/trades?type=liquidation&endTime=500&limit=100',
+        '/api/v1/user/trades?type=deleverage&endTime=500&limit=100',
+      ])
+    })
+
+    it('skips a trade that is not a liquidation or a deleverage', async () => {
+      stubFetch({
+        '/api/v1/user/trades?type=liquidation': {
+          body: page([
+            { ...forcedTrade(3, 200, 'LIQUIDATION'), tradeType: 'FORCE_CLOSE' },
+            { ...forcedTrade(5, 150, 'LIQUIDATION'), value: 'n/a' },
+          ]),
+        },
+        '/api/v1/user/trades?type=deleverage': { body: page([]) },
+      })
+      const { provider } = await setup()
+
+      const { items } = await provider.getActivity({
+        address: ADDRESS,
+        type: [ActivityType.LIQUIDATION],
+      })
+
+      expect(items).toEqual([expect.objectContaining({ id: 'liquidation-5' })])
+      expect(items[0]).not.toHaveProperty('liquidatedNotionalPosition')
+    })
+
+    it('refuses a malformed cursor', async () => {
+      stubFetch(allSources)
+      const { provider } = await setup()
+
+      await expect(
+        provider.getActivity({ address: ADDRESS, cursor: 'not-a-cursor' })
+      ).rejects.toMatchObject({ code: PerpsErrorCode.ValidationError })
+    })
   })
 
   it('getActivity maps funding payments with the venue sign', async () => {
@@ -624,18 +1361,137 @@ describe('extendedProvider', () => {
     })
   })
 
-  it('removes the credentials after Extended refuses the API key on an action', async () => {
-    stubFetch({})
-    const { provider, store } = await setup()
+  describe('a refused API key on an action', () => {
+    const refusedLeverageUpdate = async () => {
+      stubFetch({ '/api/v1/user/leverage': { status: 401, body: '' } })
+      const { provider, store } = await setup()
+      const { executed } = await provider.signActions!(
+        SigningMethod.STARK,
+        [UPDATE_LEVERAGE_STEP],
+        ADDRESS
+      )
+      return { provider, store, executed }
+    }
 
-    await provider.onExecuteResults?.(ADDRESS, [
-      {
-        action: ActionType.PLACE_ORDER,
-        status: UserActionStatus.Failed,
-        errorCode: PerpsErrorCode.Unauthorized,
-      },
-    ])
+    it('removes the credentials', async () => {
+      const { provider, store, executed } = await refusedLeverageUpdate()
 
-    expect(await store.get(ADDRESS)).toBeNull()
+      await provider.onExecuteResults?.(ADDRESS, executed)
+
+      expect(executed).toMatchObject([
+        { errorCode: PerpsErrorCode.Unauthorized },
+      ])
+      expect(await store.get(ADDRESS)).toBeNull()
+    })
+
+    it('keeps a newer API key stored after the refusal', async () => {
+      const { provider, store, executed } = await refusedLeverageUpdate()
+      await store.set(ADDRESS, RENEWED)
+
+      await provider.onExecuteResults?.(ADDRESS, executed)
+
+      expect(await store.get(ADDRESS)).toEqual(RENEWED)
+    })
+
+    it('keeps the credentials when the LI.FI API refuses the action', async () => {
+      stubFetch({
+        '/api/v1/user/leverage': { status: 401, body: LIFI_401_BODY },
+      })
+      const { provider, store } = await setup()
+      const { executed } = await provider.signActions!(
+        SigningMethod.STARK,
+        [UPDATE_LEVERAGE_STEP],
+        ADDRESS
+      )
+
+      await provider.onExecuteResults?.(ADDRESS, executed)
+
+      expect(executed).toMatchObject([
+        {
+          status: UserActionStatus.Failed,
+          errorCode: PerpsErrorCode.ThirdPartyError,
+        },
+      ])
+      expect(await store.get(ADDRESS)).toEqual(CREDENTIALS)
+    })
+
+    it('keeps a new API key that the referral request swallowed a 401 for', async () => {
+      const { ethAddress, ethPrivateKey } = starkFixtures.meta
+      const userWallet = createWalletClient({
+        account: privateKeyToAccount(`0x${ethPrivateKey}`),
+        transport: http('http://127.0.0.1:1'),
+      })
+      stubFetch({
+        '/api/v1/user/account/api-key': {
+          body: venueBody({ key: 'new-api-key' }),
+        },
+        '/api/v1/user/account/info': {
+          body: venueBody({
+            accountId: 330870,
+            l2Key: signingKey.starkPublicKey,
+            l2Vault: '430876',
+          }),
+        },
+        '/api/v1/referrals/use': { status: 401, body: '' },
+      })
+      const { provider, store } = await setup(null)
+      vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+      const [registration] = registrationCases
+      await provider.signActions!(
+        SigningMethod.STARK,
+        [
+          {
+            action: ActionType.CREATE_ACCOUNT,
+            stark: {
+              request: {
+                method: 'POST',
+                path: '/auth/onboard',
+                body: {
+                  accountCreation: {
+                    ...registration.payload.accountCreation,
+                    accountIndex: 0,
+                  },
+                  referralCode: 'LIFI',
+                },
+              },
+              messages: [],
+            },
+          },
+        ],
+        ethAddress,
+        { userWallet }
+      )
+      await provider.signActions!(
+        SigningMethod.SESSION,
+        [{ action: ActionType.REGISTER_API_KEY, session: {} }],
+        ethAddress,
+        { userWallet }
+      )
+
+      await provider.onExecuteResults?.(ethAddress, [
+        {
+          action: ActionType.PLACE_ORDER,
+          status: UserActionStatus.Failed,
+          errorCode: PerpsErrorCode.Unauthorized,
+        },
+      ])
+
+      expect(await store.get(ethAddress)).toEqual(RENEWED)
+    })
+
+    it('keeps the credentials on an Unauthorized result that Extended did not give', async () => {
+      stubFetch({})
+      const { provider, store } = await setup()
+
+      await provider.onExecuteResults?.(ADDRESS, [
+        {
+          action: ActionType.PLACE_ORDER,
+          status: UserActionStatus.Failed,
+          errorCode: PerpsErrorCode.Unauthorized,
+        },
+      ])
+
+      expect(await store.get(ADDRESS)).toEqual(CREDENTIALS)
+    })
   })
 })

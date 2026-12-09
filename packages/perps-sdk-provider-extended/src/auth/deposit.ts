@@ -2,6 +2,7 @@ import {
   type PerpsClientSigner,
   PerpsError,
   rethrowWithKnownResults,
+  type SignActionProgress,
   type SignActionsContext,
   type SignActionsResult,
 } from '@lifi/perps-sdk'
@@ -31,7 +32,11 @@ import {
   EXTENDED_DEPOSIT_COLLATERAL,
   EXTENDED_VENUE_BRIDGE_CHAIN,
 } from '../constants.js'
-import { type ExtendedApiClient, ExtendedApiError } from '../utils/apiClient.js'
+import {
+  type ExtendedApiClient,
+  ExtendedApiError,
+  LifiApiRefusalError,
+} from '../utils/apiClient.js'
 
 const refuse = (message: string): never => {
   throw new PerpsError(PerpsErrorCode.SDKError, message)
@@ -67,13 +72,27 @@ function validateDepositLegs(steps: EvmTxActionStep[], bridge: Address): void {
   }
 }
 
-/** Extended answered a bridge read before the deposit leg was sent. */
-const venueRefusal = (error: ExtendedApiError): ActionResult => ({
+/** Extended or the LI.FI API refused a bridge read before the deposit leg was sent. */
+const venueRefusal = (
+  error: ExtendedApiError | LifiApiRefusalError
+): ActionResult => ({
   action: ActionType.DEPOSIT,
   status: UserActionStatus.Failed,
   error: error.message,
   errorCode: error.code,
 })
+
+// The leg is already broadcast: a failing callback must not keep it from the backend.
+const reportProgress = (
+  ctx: SignActionsContext | undefined,
+  progress: SignActionProgress
+): void => {
+  try {
+    ctx?.onProgress?.(progress)
+  } catch (error) {
+    console.warn('[perps-sdk] Extended deposit onProgress failed', error)
+  }
+}
 
 /** The arguments as JSON carries them to the backend: integers as decimal strings. */
 const toWireArgs = (args: readonly unknown[]): unknown[] =>
@@ -109,7 +128,10 @@ export async function executeDeposit(
   try {
     bridge = await readBridgeContract(client, apiKey, chainIn)
   } catch (error) {
-    if (error instanceof ExtendedApiError) {
+    if (
+      error instanceof ExtendedApiError ||
+      error instanceof LifiApiRefusalError
+    ) {
       return { signed: [], executed: [venueRefusal(error)] }
     }
     throw error
@@ -149,7 +171,10 @@ export async function executeDeposit(
             amount: formatUnits(amount, EXTENDED_DEPOSIT_COLLATERAL.decimals),
           })
         } catch (error) {
-          if (error instanceof ExtendedApiError) {
+          if (
+            error instanceof ExtendedApiError ||
+            error instanceof LifiApiRefusalError
+          ) {
             return {
               signed: [],
               executed: [...confirmed(), venueRefusal(error)],
@@ -170,25 +195,15 @@ export async function executeDeposit(
     } catch (error) {
       return rethrowWithKnownResults(confirmed(), error)
     }
-    try {
-      ctx?.onProgress?.({
-        index,
-        total: steps.length,
-        action: step.action,
-        functionName: txParams.functionName,
-        chainId: txParams.chainId,
-        status: 'submitted',
-        txHash,
-      })
-    } catch (error) {
-      return rethrowWithKnownResults(
-        [
-          ...confirmed(),
-          { action: step.action, status: UserActionStatus.Submitted, txHash },
-        ],
-        error
-      )
-    }
+    reportProgress(ctx, {
+      index,
+      total: steps.length,
+      action: step.action,
+      functionName: txParams.functionName,
+      chainId: txParams.chainId,
+      status: 'submitted',
+      txHash,
+    })
 
     let reverted: boolean
     let replacement: ReplacementReturnType | undefined
@@ -256,19 +271,15 @@ export async function executeDeposit(
       txParams: { ...txParams, args: toWireArgs(args) },
       txHash,
     })
-    try {
-      ctx?.onProgress?.({
-        index,
-        total: steps.length,
-        action: step.action,
-        functionName: txParams.functionName,
-        chainId: txParams.chainId,
-        status: 'confirmed',
-        txHash,
-      })
-    } catch (error) {
-      return rethrowWithKnownResults(confirmed(), error)
-    }
+    reportProgress(ctx, {
+      index,
+      total: steps.length,
+      action: step.action,
+      functionName: txParams.functionName,
+      chainId: txParams.chainId,
+      status: 'confirmed',
+      txHash,
+    })
   }
   return { signed, executed: [] }
 }

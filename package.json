@@ -29,7 +29,7 @@
     "check": "biome check",
     "check:write": "biome check --write",
     "check:write:unsafe": "biome check --write --unsafe",
-    "check:types": "tsc --build ./tsconfig.build.json",
+    "check:types": "tsrs --build ./tsconfig.build.json",
     "check:types:spec": "pnpm -r --parallel --filter './packages/**' check:types:spec",
     "check:circular-deps": "fallow architecture packages --cycles --production --fail-on-issues",
     "test": "pnpm -r --parallel --filter './packages/**' test",
@@ -51,7 +51,8 @@
     "@types/node": "^26.6.6",
     "husky": "^9.1.7",
     "fallow": "3.54.0",
-    "typescript": "^5.9.2",
+    "tsrs": "7.1.0-rc.2",
+    "typescript": "~6.0.3",
     "vite": "^7.3.8"
   },
   "publishConfig": {

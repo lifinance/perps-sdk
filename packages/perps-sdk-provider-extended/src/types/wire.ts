@@ -49,6 +49,27 @@ export interface ExtendedOrderTpslLeg {
   priceType: 'LIMIT' | 'MARKET'
 }
 
+/** TWAP parameters. Extended sends zeros on a row that is not a TWAP. @public */
+export interface ExtendedOrderTwap {
+  durationSeconds: number
+  frequencySeconds: number
+  randomise: boolean
+}
+
+/** @public */
+export type ExtendedOrderStatus =
+  | 'NEW'
+  | 'PARTIALLY_FILLED'
+  | 'FILLED'
+  | 'UNTRIGGERED'
+  | 'TRIGGERED'
+  | 'CANCELLED'
+  | 'REJECTED'
+  | 'EXPIRED'
+
+/** `TOB` is a post-only limit pegged one tick inside the best opposite price. @public */
+export type ExtendedTimeInForce = 'GTT' | 'IOC' | 'TOB'
+
 /** `GET /api/v1/user/orders`, `/orders/history` and `/orders/{id}`. @public */
 export interface ExtendedOrder {
   id: VenueId
@@ -56,7 +77,7 @@ export interface ExtendedOrder {
   market: string
   type: 'LIMIT' | 'MARKET' | 'CONDITIONAL' | 'TPSL' | 'TWAP'
   side: 'BUY' | 'SELL'
-  status: string
+  status: ExtendedOrderStatus
   statusReason?: string
   price?: string
   averagePrice?: string
@@ -67,7 +88,8 @@ export interface ExtendedOrder {
   trigger?: ExtendedOrderTrigger
   takeProfit?: ExtendedOrderTpslLeg
   stopLoss?: ExtendedOrderTpslLeg
-  timeInForce: string
+  twap?: ExtendedOrderTwap
+  timeInForce: ExtendedTimeInForce
   createdTime: number
   updatedTime: number
   expireTime?: number
@@ -81,12 +103,19 @@ export interface ExtendedTrade {
   side: 'BUY' | 'SELL'
   price: string
   qty: string
+  value?: string
   fee: string
   builderFee?: string
   isTaker: boolean
-  tradeType: 'TRADE' | 'LIQUIDATION' | 'DELEVERAGE'
+  tradeType: 'TRADE' | ExtendedForcedTradeType | 'FORCE_CLOSE' | 'CONVERSION'
   createdTime: number
 }
+
+/** `tradeType` of a trade that liquidated or deleveraged the account. @public */
+export type ExtendedForcedTradeType = 'LIQUIDATION' | 'DELEVERAGE'
+
+/** `type` query filter of `GET /api/v1/user/trades`. @public */
+export type ExtendedTradeQueryType = 'trade' | 'liquidation' | 'deleverage'
 
 /** `GET /api/v1/user/assetOperations`. @public */
 export interface ExtendedAssetOperation {
@@ -122,3 +151,12 @@ export interface ExtendedLeverage {
   market: string
   leverage: string
 }
+
+/** `error` of a v2 WebSocket JSON-RPC reply. @public */
+export interface ExtendedRpcError {
+  code?: number
+  message?: string
+}
+
+/** JSON-RPC error code that Extended returns for a refused account API key. */
+export const INVALID_AUTH_TOKEN_CODE = -32602

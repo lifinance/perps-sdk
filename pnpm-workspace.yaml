@@ -6,9 +6,21 @@ allowBuilds:
   esbuild: true
   msw: true
   nx: true
+
+# TSRS ships TypeScript 7.1 only as a release candidate; exempt that exact
+# version from the minimum release age.
 minimumReleaseAgeExclude:
   - '@lifi/*'
   - playwright-core@1.65.0
   - playwright@1.65.0
+  - '@tsrs/darwin-arm64@7.1.0-rc.2'
+  - '@tsrs/darwin-x64@7.1.0-rc.2'
+  - '@tsrs/linux-arm64-gnu@7.1.0-rc.2'
+  - '@tsrs/linux-arm64-musl@7.1.0-rc.2'
+  - '@tsrs/linux-x64-gnu@7.1.0-rc.2'
+  - '@tsrs/linux-x64-musl@7.1.0-rc.2'
+  - '@tsrs/win32-arm64@7.1.0-rc.2'
+  - '@tsrs/win32-x64@7.1.0-rc.2'
+  - tsrs@7.1.0-rc.2
 overrides:
   ws@8: 8.21.1
