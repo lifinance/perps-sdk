@@ -555,7 +555,10 @@ export const ondoProvider = (
           ])
           const feesByMarket =
             type === 'spot' ? fees.spotFeesByMarket : fees.perpsFeesByMarket
-          if (!Object.hasOwn(feesByMarket, market.marketId)) {
+          if (
+            feesByMarket == null ||
+            !Object.hasOwn(feesByMarket, market.marketId)
+          ) {
             const error = new PerpsError(
               PerpsErrorCode.ValidationError,
               `Ondo reports no fee rates for market ${market.marketId}.`
@@ -572,6 +575,17 @@ export const ondoProvider = (
             'referral.rebate',
             ONDO_PROVIDER_KEY
           )
+          if (
+            isDecimalStringGreaterThan('0', discount) ||
+            isDecimalStringGreaterThan(discount, '1')
+          ) {
+            const error = new PerpsError(
+              PerpsErrorCode.SDKError,
+              'Ondo referral.rebate must be between 0 and 1.'
+            )
+            error.tool = ONDO_PROVIDER_KEY
+            throw error
+          }
           const multiplier = subtractDecimalString('1', discount)
           const calculateNetFee = (fee: string) =>
             isDecimalStringGreaterThan(fee, '0')

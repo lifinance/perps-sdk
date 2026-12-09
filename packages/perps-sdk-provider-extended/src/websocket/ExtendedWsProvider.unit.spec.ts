@@ -164,13 +164,17 @@ describe('ExtendedWsProvider', () => {
       d: 'f',
     }
 
-    it('uses the backend fee schedule in a streamed quote', async () => {
+    it.each([
+      ['uses the backend fee schedule in a streamed quote', PROVIDER_METADATA],
+      [
+        'rejects a quote subscription without a backend fee schedule',
+        { ...PROVIDER_METADATA, active: false, rules: null },
+      ],
+    ])('%s', async (_title, metadata) => {
       vi.stubGlobal('fetch', async (input: RequestInfo | URL) => {
         const path = new URL(input.toString()).pathname
         if (path.endsWith('/providers')) {
-          return new Response(
-            JSON.stringify({ providers: [PROVIDER_METADATA] })
-          )
+          return new Response(JSON.stringify({ providers: [metadata] }))
         }
         if (path.endsWith('/marketsContext')) {
           return new Response(
@@ -190,10 +194,19 @@ describe('ExtendedWsProvider', () => {
       const { provider, feed } = await setup(null)
       const listener = vi.fn()
       try {
-        await provider.subscribeQuote(
+        const subscription = provider.subscribeQuote(
           { type: 'perps', symbol: 'BTC', side: 'buy', size: '1000' },
           listener
         )
+        if (metadata.rules === null) {
+          await expect(subscription).rejects.toMatchObject({
+            code: PerpsErrorCode.SDKError,
+            message: 'No public base fee tier for extended perps markets.',
+            tool: 'extended',
+          })
+          return
+        }
+        await subscription
         feed(
           frame('orderbooks.BTC-USD', 1, 'ORDERBOOKS.SNAPSHOT', {
             ...SNAPSHOT,

@@ -71,11 +71,11 @@ export async function getFeeTierForMarket(
   )
   const multiplier = subtractDecimalString('1', fees.activeReferralDiscount)
   const spot = isSpotCategory(market.categoryId)
+  const maker = spot ? fees.userSpotAddRate : fees.userAddRate
   return {
-    maker: multiplyDecimalString(
-      spot ? fees.userSpotAddRate : fees.userAddRate,
-      multiplier
-    ),
+    maker: isDecimalStringGreaterThan(maker, '0')
+      ? multiplyDecimalString(maker, multiplier)
+      : maker,
     taker: multiplyDecimalString(
       spot ? fees.userSpotCrossRate : fees.userCrossRate,
       multiplier

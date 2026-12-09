@@ -418,6 +418,7 @@ let depositsResult: OndoWalletDeposit[] | null
 let positionsResult: OndoPosition[] | null
 let orderDetailResult: OndoOrder
 let providersResult: Provider[]
+let accountFeeTierResult: unknown
 /** `GET /v1/perps/balance` result. */
 let balanceResult: OndoBalanceSummary
 /** `GET /v1/perps/max_order_size` response body and HTTP status. */
@@ -496,6 +497,7 @@ beforeEach(() => {
   positionsResult = [POSITION_RESULT]
   orderDetailResult = ORDER_OPEN
   providersResult = [ACCOUNT_PROVIDER_METADATA]
+  accountFeeTierResult = ACCOUNT_FEE_TIER
   balanceResult = BALANCE_RESULT
   maxOrderSizeResponse = { body: envelope(MAX_ORDER_SIZES_RESULT), status: 200 }
   leverageResponse = { body: envelope(LEVERAGE_RESULT), status: 200 }
@@ -625,7 +627,7 @@ beforeEach(() => {
       return respond(envelope(referralResult))
     }
     if (u.endsWith('/v1/perps/fee_tier')) {
-      return respond(envelope(ACCOUNT_FEE_TIER))
+      return respond(envelope(accountFeeTierResult))
     }
     if (u.includes('/v1/account')) {
       return respond(envelope(accountInfoResult))
@@ -871,6 +873,44 @@ describe('Ondo market fee tiers', () => {
         market: { marketId: 'SPY-USDC', categoryId: 'ondo' },
       })
     ).rejects.toMatchObject({ code: PerpsErrorCode.ValidationError })
+  })
+
+  it('rejects a market when the venue omits its fee map', async () => {
+    accountFeeTierResult = {
+      ...ACCOUNT_FEE_TIER,
+      perpsFeesByMarket: undefined,
+    }
+    const { provider } = await loggedInProvider()
+
+    await expect(
+      provider.getFeeTierForMarket?.({
+        address: ADDRESS,
+        market: { marketId: 'AAPL-USD.P', categoryId: 'ondo' },
+      })
+    ).rejects.toMatchObject({
+      code: PerpsErrorCode.ValidationError,
+      message: 'Ondo reports no fee rates for market AAPL-USD.P.',
+      tool: ONDO_PROVIDER_KEY,
+    })
+  })
+
+  it.each([
+    '-0.01',
+    '1.01',
+  ])('rejects the out-of-range referral rebate %s', async (rebate) => {
+    referralResult = { code: 'K04HBJ', rebate }
+    const { provider } = await loggedInProvider()
+
+    await expect(
+      provider.getFeeTierForMarket?.({
+        address: ADDRESS,
+        market: { marketId: 'AAPL-USD.P', categoryId: 'ondo' },
+      })
+    ).rejects.toMatchObject({
+      code: PerpsErrorCode.SDKError,
+      message: 'Ondo referral.rebate must be between 0 and 1.',
+      tool: ONDO_PROVIDER_KEY,
+    })
   })
 
   it('returns the backend base tier without an Ondo session', async () => {

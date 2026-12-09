@@ -65,11 +65,44 @@ const XYZ_MARKET: Market = {
 
 describe('Hyperliquid market fee tiers', () => {
   it.each([
-    ['hyperliquid', 'BTC', { maker: '0.00018', taker: '0.00045' }],
-    [SPOT_CATEGORY_ID, '@107', { maker: '0.00036', taker: '0.00072' }],
-  ])('returns the discounted %s rates', async (categoryId, marketId, expected) => {
+    {
+      categoryId: 'hyperliquid',
+      marketId: 'BTC',
+      fees: { activeReferralDiscount: '0.1' },
+      expected: { maker: '0.00018', taker: '0.00045' },
+    },
+    {
+      categoryId: SPOT_CATEGORY_ID,
+      marketId: '@107',
+      fees: { activeReferralDiscount: '0.1' },
+      expected: { maker: '0.00036', taker: '0.00072' },
+    },
+    {
+      categoryId: 'hyperliquid',
+      marketId: 'BTC',
+      fees: { activeReferralDiscount: '0.1', userAddRate: '-0.00003' },
+      expected: { maker: '-0.00003', taker: '0.00045' },
+    },
+    {
+      categoryId: SPOT_CATEGORY_ID,
+      marketId: '@107',
+      fees: { activeReferralDiscount: '0.1', userSpotAddRate: '-0.00002' },
+      expected: { maker: '-0.00002', taker: '0.00072' },
+    },
+    {
+      categoryId: 'hyperliquid',
+      marketId: 'BTC',
+      fees: { activeReferralDiscount: '0' },
+      expected: { maker: '0.0002', taker: '0.0005' },
+    },
+  ])('returns $expected for $marketId with $fees', async ({
+    categoryId,
+    marketId,
+    fees,
+    expected,
+  }) => {
     const { restore } = installInfoFetchMock({
-      userFees: { ...HL_USER_FEES, activeReferralDiscount: '0.1' },
+      userFees: { ...HL_USER_FEES, ...fees },
     })
     const reader = new PerpsClient({ providers: [hyperliquidProvider()] })
     try {

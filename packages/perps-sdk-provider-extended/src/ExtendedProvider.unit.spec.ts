@@ -14,6 +14,7 @@ import {
   PerpsErrorCode,
   PerpsSigner,
   PositionSide,
+  type Provider,
   SigningMethod,
   type StarkActionStep,
   TimeInForce,
@@ -73,7 +74,10 @@ const UPDATE_LEVERAGE_STEP: StarkActionStep = {
 
 type Route = { status?: number; body: string }
 
-function stubFetch(venue: Record<string, Route>) {
+function stubFetch(
+  venue: Record<string, Route>,
+  metadata: Provider = PROVIDER_METADATA
+) {
   const venueCalls: { path: string; apiKey: string | null }[] = []
   const fetchMock = vi.fn(
     async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -102,7 +106,7 @@ function stubFetch(venue: Record<string, Route>) {
         return new Response(JSON.stringify(MARKETS_RESPONSE))
       }
       if (url.startsWith(`${BACKEND}/providers`)) {
-        return new Response(JSON.stringify({ providers: [PROVIDER_METADATA] }))
+        return new Response(JSON.stringify({ providers: [metadata] }))
       }
       const path = url.slice(`${BACKEND}/extended`.length)
       venueCalls.push({
@@ -217,6 +221,28 @@ describe('extendedProvider', () => {
         size: '1000',
       })
     ).resolves.toMatchObject({ feeUsd: '0.35' })
+  })
+
+  it('rejects account snapshots and quotes when the backend publishes no fee schedule', async () => {
+    stubFetch({}, { ...PROVIDER_METADATA, active: false, rules: null })
+    const { provider } = await setup(null)
+    const feeError = {
+      code: PerpsErrorCode.SDKError,
+      message: 'No public base fee tier for extended perps markets.',
+      tool: 'extended',
+    }
+
+    await expect(
+      provider.getAccount({ address: ADDRESS })
+    ).rejects.toMatchObject(feeError)
+    await expect(
+      provider.getQuote({
+        type: 'perps',
+        symbol: 'BTC',
+        side: 'buy',
+        size: '1000',
+      })
+    ).rejects.toMatchObject(feeError)
   })
 
   describe('getAccount', () => {
