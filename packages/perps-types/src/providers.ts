@@ -10,6 +10,7 @@ import type {
 } from './enums.js'
 import type { FundingHistoryRange } from './funding.js'
 import type { OhlcvInterval } from './market.js'
+import type { PortfolioHistoryRange } from './portfolioHistory.js'
 import type { TradeType } from './quote.js'
 
 /** A fixed option value presented for a provider action parameter. @public */
@@ -244,6 +245,10 @@ export interface ProviderRuleSet {
     withdrawableAssetIds: string[] | null
   }
   funding: ProviderFunding
+  portfolio: {
+    /** Ranges for which the venue gives correct PnL and equity history, from shortest to longest. */
+    historyRanges: PortfolioHistoryRange[]
+  }
 }
 
 /**

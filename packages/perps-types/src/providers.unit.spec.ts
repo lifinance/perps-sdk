@@ -25,6 +25,7 @@ import type {
   VenueFeeSchedule as ExportedVenueFeeSchedule,
 } from './index.js'
 import type { MarketContext, OhlcvInterval } from './market.js'
+import type { PortfolioHistoryRange } from './portfolioHistory.js'
 import type { ProviderId } from './primitives.js'
 import type {
   Param,
@@ -90,6 +91,7 @@ const hyperliquidRules: ProviderRuleSet = {
     withdrawableAssetIds: ['0'],
   },
   funding: hourlyProviderFunding,
+  portfolio: { historyRanges: ['24h', '7d', '30d', 'all'] },
 }
 
 const lighterRules: ProviderRuleSet = {
@@ -139,6 +141,7 @@ const lighterRules: ProviderRuleSet = {
     withdrawableAssetIds: null,
   },
   funding: hourlyProviderFunding,
+  portfolio: { historyRanges: ['24h', '7d', '30d', 'all'] },
 }
 
 // A venue with no optional rule: every nullable rule is `null`.
@@ -162,6 +165,7 @@ const ruleSetWithoutOptionalRules: ProviderRuleSet = {
     withdrawableAssetIds: null,
   },
   funding: hourlyProviderFunding,
+  portfolio: { historyRanges: [] },
 }
 
 const usdcAsset: Asset = {
@@ -689,6 +693,12 @@ type _WithdrawableAssetIdsShape = Expect<
 type _RuleSetFundingShape = Expect<
   Equals<ProviderRuleSet['funding'], ProviderFunding>
 >
+type _RuleSetPortfolioShape = Expect<
+  Equals<
+    ProviderRuleSet['portfolio'],
+    { historyRanges: PortfolioHistoryRange[] }
+  >
+>
 type _MarketContextHasNoFundingCadence = Expect<
   Equals<
     Extract<keyof MarketContext, 'ratePeriodSeconds' | 'payoutCadenceSeconds'>,
@@ -905,6 +915,7 @@ export type _TypeAssertions = [
   _TransferUsdRulesShape,
   _WithdrawableAssetIdsShape,
   _RuleSetFundingShape,
+  _RuleSetPortfolioShape,
   _MarketContextHasNoFundingCadence,
   _MarketContextProviderShape,
   _MarketContextProviderIsRequired,

@@ -68,6 +68,7 @@ export const PROVIDER_METADATA: Provider = {
       withdrawableAssetIds: null,
     },
     funding: { ratePeriodSeconds: 3600, payoutCadenceSeconds: 3600 },
+    portfolio: { historyRanges: [] },
   },
   categories: [{ id: 'extended', quoteAsset: COLLATERAL_ASSET }],
 }

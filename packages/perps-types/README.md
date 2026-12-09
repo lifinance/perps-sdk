@@ -67,6 +67,9 @@ has no such rule. The rule set has these groups:
 - `transfers`: the deposit and withdrawal minimums and fees in USD, and the
   assets that a user can withdraw.
 - `funding`: the `ProviderFunding` rate period and payout cadence.
+- `portfolio.historyRanges`: the ranges for which the venue gives correct PnL
+  and equity history, from shortest to longest. An empty list means no range
+  meets this rule. Use this list to select the ranges to offer.
 
 The minimum order values are market rules. `Market.minOrderValueUsd` and
 `Market.minReduceOrderValueUsd` hold them, and
