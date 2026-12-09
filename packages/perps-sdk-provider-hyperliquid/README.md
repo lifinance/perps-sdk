@@ -97,10 +97,10 @@ For a held token with a listed spot market, balance and summary emissions wait
 for its first price rather than reporting a zero USD value. Tokens without a
 listed market retain their unpriced balances. In every account mode,
 `accountSummary` adds the spot balances to `portfolioValue`, and the first
-summary waits for both the spot state and the clearinghouse state. Unified and
-portfolio-margin summaries also wait for venue-reported buying power. A
-provider without an SDK client cannot read the account mode, so its
-`accountSummary` reports the perps equity only.
+summary waits for both the spot state and the clearinghouse state. For unified
+and portfolio-margin accounts, `availableMargin` adds each spot margin token's
+total minus its hold. A provider without an SDK client cannot read the account
+mode, so its `accountSummary` reports the perps equity only.
 
 The [`09-account-stream.ts`](https://github.com/lifinance/perps-sdk/tree/main/examples/hyperliquid/09-account-stream.ts)
 example subscribes to the `accountSummary` and the other account channels.

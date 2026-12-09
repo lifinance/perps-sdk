@@ -68,7 +68,6 @@ import type {
   HlFrontendOpenOrders,
   HlOrderDetail,
   HlOrderStatusResponse,
-  HlSpotClearinghouseState,
   HlUserFill,
   HlWsActiveAssetCtxData,
   HlWsActiveSpotAssetCtxData,
@@ -92,6 +91,7 @@ import type {
   HlWsUserTwapSliceFillsData,
 } from '../types/index.js'
 import { isUnifiedAbstraction } from '../utils/abstractionMode.js'
+import { safeCalculateSpotAvailableMargin } from '../utils/calculateSpotAvailableMargin.js'
 import {
   assetIsOutcome,
   decodeCompressedJson,
@@ -119,15 +119,6 @@ const HL_L2_BOOK_MAX_LEVELS_PER_SIDE = 20
 
 const normalizeHlAddress = (address: string): string =>
   isAddress(address, { strict: false }) ? address.toLowerCase() : address
-
-/** Venue buying power for the asset the main perps dex settles in. */
-const availableAfterMaintenance = (
-  spotState: { tokenToAvailableAfterMaintenance?: readonly [number, string][] },
-  quoteAssetId: string | undefined
-): string | undefined =>
-  spotState.tokenToAvailableAfterMaintenance?.find(
-    ([token]) => String(token) === quoteAssetId
-  )?.[1]
 
 /**
  * `WsProviderFactory` constructor for Hyperliquid — pass to
@@ -193,7 +184,6 @@ export class HyperliquidWsProvider extends WsProviderBase<object> {
       releaseSpot: Promise<() => void>
       spot?: { collateralBalances: Balance[]; balances: Balance[] }
       availableMargin?: string
-      availableMarginPending?: boolean
     }
   >()
   // Kept outside the pipeline entry: the first clearinghouse frame lands
@@ -1662,7 +1652,6 @@ export class HyperliquidWsProvider extends WsProviderBase<object> {
   private handleSpotState(data: HlWsSpotStateData) {
     const user = data.user.toLowerCase()
     this.latestSpotByUser.set(user, data)
-    const markets = this.registry?.activeMarkets ?? []
     const pipeline = this.spotSummaryByUser.get(user)
     const entry = this.abstractionByUser.get(user)
     if (
@@ -1670,18 +1659,13 @@ export class HyperliquidWsProvider extends WsProviderBase<object> {
       typeof entry === 'object' &&
       isUnifiedAbstraction(entry.mode)
     ) {
-      const settlementAssetId = markets.find(
-        (m) => m.categoryId === this.providerKey
-      )?.quoteAsset.id
-      const available = availableAfterMaintenance(
-        data.spotState,
-        settlementAssetId
+      const quoteAssetIds = new Set(
+        this.registry?.markets.map((market) => market.quoteAsset.id)
       )
-      if (available === undefined) {
-        this.fetchAvailableAfterMaintenance(user, data.user, settlementAssetId)
-      } else {
-        pipeline.availableMargin = available
-      }
+      pipeline.availableMargin = safeCalculateSpotAvailableMargin(
+        data.spotState.balances,
+        quoteAssetIds
+      )
     }
     this.emitSpotBalances(user)
   }
@@ -1739,46 +1723,6 @@ export class HyperliquidWsProvider extends WsProviderBase<object> {
       )
       this.emitSummary(user)
     }
-  }
-
-  /** Read the venue buying power over REST when the spot frame omits it. */
-  private fetchAvailableAfterMaintenance(
-    key: string,
-    user: string,
-    quoteAssetId: string | undefined
-  ) {
-    const client = this.client
-    const pipeline = this.spotSummaryByUser.get(key)
-    if (
-      client === undefined ||
-      pipeline === undefined ||
-      pipeline.availableMarginPending
-    ) {
-      return
-    }
-    pipeline.availableMarginPending = true
-    infoRequest<HlSpotClearinghouseState>(
-      DEFAULT_HYPERLIQUID_API_URL,
-      { type: 'spotClearinghouseState', user },
-      hlInfoOptions(client)
-    ).then(
-      (state) => {
-        const current = this.spotSummaryByUser.get(key)
-        if (current === undefined) {
-          return
-        }
-        current.availableMarginPending = false
-        current.availableMargin = availableAfterMaintenance(state, quoteAssetId)
-        this.emitSummary(key)
-      },
-      (error) => {
-        const current = this.spotSummaryByUser.get(key)
-        if (current !== undefined) {
-          current.availableMarginPending = false
-        }
-        wsLog.handlerFailure(this.providerKey, error)
-      }
-    )
   }
 }
 

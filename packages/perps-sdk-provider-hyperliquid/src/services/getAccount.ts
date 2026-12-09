@@ -31,6 +31,7 @@ import type {
   HlUserFees,
 } from '../types/index.js'
 import { isUnifiedAbstraction } from '../utils/abstractionMode.js'
+import { calculateSpotAvailableMargin } from '../utils/calculateSpotAvailableMargin.js'
 import {
   assetIsOutcome,
   partitionSpotBalances,
@@ -55,7 +56,7 @@ const getAvailableAfterMaintenance = (
   spotState: HlSpotClearinghouseState,
   quoteAssetId: string | undefined
 ): string | undefined =>
-  spotState.tokenToAvailableAfterMaintenance.find(
+  spotState.tokenToAvailableAfterMaintenance?.find(
     ([token]) => String(token) === quoteAssetId
   )?.[1]
 
@@ -270,6 +271,10 @@ export const getAccount = async (
           availableAfterMaintenance: getAvailableAfterMaintenance(
             spotState,
             quoteAssetByCategory.get(PROVIDER_KEY)?.id
+          ),
+          spotAvailableMargin: calculateSpotAvailableMargin(
+            spotState.balances,
+            quoteAssetIds
           ),
         }
       : {}),

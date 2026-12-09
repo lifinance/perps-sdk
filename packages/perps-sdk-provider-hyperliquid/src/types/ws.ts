@@ -219,7 +219,7 @@ export type HlWsSpotStateData = {
   user: string
   spotState: {
     balances: HlSpotBalance[]
-    /** Absent on some frames; the REST `spotClearinghouseState` read covers it. */
+    /** The venue can omit this field from a spot frame. */
     tokenToAvailableAfterMaintenance?: [number, string][]
   }
 }

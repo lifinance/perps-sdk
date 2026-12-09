@@ -18,8 +18,6 @@ import { getAccount } from './getAccount.js'
 import { getPositions } from './getPositions.js'
 
 const ADDRESS = '0x1234567890123456789012345678901234567890' as const
-/** Venue buying power of the portfolio-margin spot state below. */
-const PM_AVAILABLE = '7160'
 const client = createPerpsClient({
   integrator: 'test',
   apiKey: 'k',
@@ -488,6 +486,57 @@ describe('getAccount', () => {
   })
 
   it.each([
+    ['USDC with a resting-order hold', [], '33.91'],
+    [
+      'USDC and USDT',
+      [{ coin: 'USDT0', token: 268, total: '7.50', hold: '0', entryNtl: '0' }],
+      '41.41',
+    ],
+    [
+      'USDC and USDT with a hold greater than its total',
+      [{ coin: 'USDT0', token: 268, total: '0', hold: '1.50', entryNtl: '0' }],
+      '32.41',
+    ],
+  ] as const)('reports free margin for %s on a unified account', async (_case, otherBalances, expected) => {
+    const usdtMarket = {
+      ...XYZ_MARKET,
+      quoteAsset: { ...USDC_ASSET, id: '268', displaySymbol: 'USDT0' },
+    }
+    ;({ restore } = installInfoFetchMock(
+      {
+        ...defaultResponses(HlAbstractionMode.UNIFIED_ACCOUNT),
+        spotClearinghouseState: {
+          balances: [
+            {
+              coin: 'USDC',
+              token: 0,
+              total: '36.30',
+              hold: '2.39',
+              entryNtl: '0',
+            },
+            { coin: 'PURR', token: 1, total: '100', hold: '0', entryNtl: '0' },
+            ...otherBalances,
+          ],
+          tokenToAvailableAfterMaintenance: [[0, '35.13']],
+        },
+      },
+      [...HL_MARKETS, usdtMarket],
+      [],
+      [
+        USDC_ASSET,
+        usdtMarket.quoteAsset,
+        { ...USDC_ASSET, id: '1', displaySymbol: 'PURR' },
+      ]
+    ))
+
+    const result = await getAccount(ctx, { address: ADDRESS })
+
+    expect(getAccountSummary(result, result.positions).availableMargin).toBe(
+      expected
+    )
+  })
+
+  it.each([
     { mode: null, responses: defaultResponses(), pooled: false },
     {
       mode: HlAbstractionMode.DEFAULT,
@@ -894,7 +943,7 @@ describe('getAccount', () => {
     )
   })
 
-  it('carries PORTFOLIO_MARGIN spot collateral at full value and reads the venue buying power', async () => {
+  it('values portfolio-margin holdings and counts only the free quote asset as available margin', async () => {
     const spotMarket = (
       id: string,
       baseId: string,
@@ -939,7 +988,7 @@ describe('getAccount', () => {
               entryNtl: '0',
             },
           ],
-          tokenToAvailableAfterMaintenance: [[0, PM_AVAILABLE]],
+          tokenToAvailableAfterMaintenance: [[0, '7160']],
         },
       },
       [
@@ -965,8 +1014,7 @@ describe('getAccount', () => {
 
     const result = await getAccount(ctx, { address: ADDRESS })
 
-    // Only the category quote asset is collateral. Borrow capacity against the
-    // other spot tokens comes from the venue, not from an SDK weight.
+    // Non-quote holdings count toward portfolio value, not available margin.
     expect(result.collateralBalances).toEqual([
       {
         categoryId: 'spot',
@@ -1013,7 +1061,7 @@ describe('getAccount', () => {
     ])
 
     const summary = getAccountSummary(result, result.positions)
-    expect(summary.availableMargin).toBe(PM_AVAILABLE)
+    expect(summary.availableMargin).toBe('1000')
     expect(summary.marginUsed).toBe(
       HL_CLEARINGHOUSE_STATE.marginSummary.totalMarginUsed
     )

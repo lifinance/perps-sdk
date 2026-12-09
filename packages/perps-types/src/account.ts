@@ -727,6 +727,8 @@ export interface HyperliquidAccountConfig {
    * accounts only; other modes derive buying power from `marginSummary`.
    */
   availableAfterMaintenance?: DecimalString
+  /** Total minus hold across spot margin tokens in a unified or portfolio-margin account. */
+  spotAvailableMargin?: DecimalString
   /** `true` when the account holds spot and perps collateral in one balance. */
   pooledCollateral: boolean
 }
