@@ -1,7 +1,15 @@
 import type { DecimalString } from './decimal.js'
 
+/** All portfolio history ranges, from shortest to longest. @public */
+export const PORTFOLIO_HISTORY_RANGES = Object.freeze([
+  '24h',
+  '7d',
+  '30d',
+  'all',
+] as const)
+
 /** Lookback window of a portfolio history read. @public */
-export type PortfolioHistoryRange = '24h' | '7d' | '30d' | 'all'
+export type PortfolioHistoryRange = (typeof PORTFOLIO_HISTORY_RANGES)[number]
 
 /**
  * Inclusive bounds of a bounded portfolio history read, in Unix milliseconds.

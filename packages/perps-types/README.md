@@ -55,8 +55,8 @@ Fees embedded in trades, transfers, and withdrawals keep their existing fields.
 backend reports on `/providers`. The value is `null` only for a provider with
 `active: false`.
 
-Each key of `ProviderRuleSet` is required. A `null` value means that the venue
-has no such rule. The rule set has these groups:
+All groups except `portfolio` are required. A `null` value means that the
+venue has no such rule. The rule set has these groups:
 
 - `orders`: the orders that the market minimum order value applies to, the
   reduce-only limit behavior, the trigger order rules, and the TWAP
@@ -67,6 +67,10 @@ has no such rule. The rule set has these groups:
 - `transfers`: the deposit and withdrawal minimums and fees in USD, and the
   assets that a user can withdraw.
 - `funding`: the `ProviderFunding` rate period and payout cadence.
+- `portfolio.historyRanges`: the ranges for which the venue gives correct PnL
+  and equity history, from shortest to longest. An empty list means no range
+  meets this rule. If the backend omits `portfolio`, SDK `getProviders` uses
+  `PORTFOLIO_HISTORY_RANGES`: `24h`, `7d`, `30d`, and `all`.
 
 The minimum order values are market rules. `Market.minOrderValueUsd` and
 `Market.minReduceOrderValueUsd` hold them, and
