@@ -93,7 +93,7 @@ pnpm workspace — Node `>=26.13.0` (the `engines` field of `package.json`), pnp
 | `pnpm check:write:unsafe` | Biome auto-fix, including unsafe fixes |
 | `pnpm check:types` | TypeScript type checking across packages and `examples/` |
 | `pnpm check:types:spec` | TypeScript type checking for `*.spec.ts` files (excluded from `check:types`) |
-| `pnpm check:circular-deps` | Check production packages for import cycles with Fallow |
+| `pnpm check:circular-deps` | Check production packages for import cycles with Fallow. Fallow does not report a cycle of only `import type` edges, because TypeScript erases those imports |
 | `pnpm fallow:deps` | Check for new unused files, dependency issues, and unresolved imports |
 | `pnpm exec fallow fix --dry-run` | Preview optional fixes, including changes to exports |
 | `pnpm clean` | Delete the build output of every package |

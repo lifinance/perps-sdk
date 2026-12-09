@@ -4,15 +4,6 @@
   "supportEntry": ["examples/*/*.ts", "packages/*/scripts/verify-consumer-bundlers.mjs"],
   "ignorePatterns": ["packages/*/test/consumer/**"],
   "ignoreDependencies": ["vite"],
-  "overrides": [
-    {
-      "files": [
-        "packages/perps-sdk-provider-hyperliquid/src/signers/index.ts",
-        "packages/perps-sdk-provider-hyperliquid/src/websocket/index.ts"
-      ],
-      "rules": { "unused-files": "off" }
-    }
-  ],
   "workspaces": {
     "settings": {
       "packages/perps-sdk-provider-lighter": { "ignoreDependencies": ["partysocket"] }
