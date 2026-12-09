@@ -4,7 +4,7 @@ import { isAddress } from 'viem'
 import type { ExtendedApiClient } from '../utils/apiClient.js'
 
 /** The highest Rhino.fi bridge fee, in USDC, that the SDK commits to. */
-export const MAX_BRIDGE_FEE_USDC = 2
+const MAX_BRIDGE_FEE_USDC = 2
 
 /**
  * Get a Rhino.fi bridge quote from Extended and commit it, and give its id.

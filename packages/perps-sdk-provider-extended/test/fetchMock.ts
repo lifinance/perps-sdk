@@ -1,6 +1,6 @@
 import { vi } from 'vitest'
 
-export interface RecordedRequest {
+interface RecordedRequest {
   url: string
   method: string
   /** Header names in lower case. */

@@ -6,7 +6,7 @@ import type { OndoTwapOrder } from '../types/wire.js'
  * `active` reads `/v1/perps/orders?activeOnly=true`; `all` reads the same
  * route with no status filter, because the server rejects a `status` query.
  */
-export const ORDER_SOURCES = ['active', 'all', 'twaps', 'history'] as const
+const ORDER_SOURCES = ['active', 'all', 'twaps', 'history'] as const
 export type OrderSource = (typeof ORDER_SOURCES)[number]
 export interface OrderPageCursor {
   cursor?: string

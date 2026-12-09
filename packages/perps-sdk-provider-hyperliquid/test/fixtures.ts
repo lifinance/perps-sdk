@@ -10,10 +10,8 @@ import type {
   HlClearinghouseState,
   HlExtraAgents,
   HlFrontendOpenOrders,
-  HlMetaAndAssetCtxs,
   HlOrderDetail,
   HlOrderStatusResponse,
-  HlPerpDexs,
   HlSpotClearinghouseState,
   HlTwapHistoryEntry,
   HlTwapSliceFill,
@@ -22,72 +20,6 @@ import type {
   HlUserFunding,
   HlUserNonFundingLedgerUpdates,
 } from '../src/types/index.js'
-
-export const HL_PERP_DEXS_MAIN_ONLY: HlPerpDexs = [null]
-
-export const HL_PERP_DEXS_WITH_XYZ: HlPerpDexs = [null, { name: 'xyz' }]
-
-export const HL_META_AND_CTXS_MAIN: HlMetaAndAssetCtxs = [
-  {
-    universe: [
-      { name: 'BTC', szDecimals: 5, maxLeverage: 50, onlyIsolated: false },
-      { name: 'ETH', szDecimals: 4, maxLeverage: 50, onlyIsolated: false },
-      {
-        name: 'DELISTED',
-        szDecimals: 0,
-        maxLeverage: 10,
-        onlyIsolated: false,
-        isDelisted: true,
-      },
-    ],
-  },
-  [
-    {
-      funding: '0.0001',
-      openInterest: '1000',
-      dayNtlVlm: '50000',
-      prevDayPx: '94000',
-      markPx: '95000',
-    },
-    {
-      funding: '0.00005',
-      openInterest: '500',
-      dayNtlVlm: '20000',
-      prevDayPx: '3300',
-      markPx: '3400',
-    },
-    {
-      funding: '0',
-      openInterest: '0',
-      dayNtlVlm: '0',
-      prevDayPx: '0',
-      markPx: '0',
-    },
-  ],
-]
-
-export const HL_META_AND_CTXS_XYZ: HlMetaAndAssetCtxs = [
-  {
-    universe: [
-      { name: 'PURR', szDecimals: 0, maxLeverage: 5, onlyIsolated: true },
-    ],
-  },
-  [
-    {
-      funding: '0.0002',
-      openInterest: '10',
-      dayNtlVlm: '100',
-      prevDayPx: '0.5',
-      markPx: '0.6',
-    },
-  ],
-]
-
-export const HL_META_AND_CTXS_MAIN_WITH_COLLATERAL: unknown = [
-  // For getProviderMarkets the first element is treated as { collateralToken }
-  { collateralToken: 0, universe: [] },
-  [],
-]
 
 // Quote/collateral asset. HL spot `Asset.id` is the token index (USDC = 0).
 export const USDC_ASSET = {
@@ -568,41 +500,5 @@ export const HL_USER_NON_FUNDING_LEDGER: HlUserNonFundingLedgerUpdates = [
     time: 1704067200000,
     hash: '0xdep1',
     delta: { type: 'deposit', usdc: '5000' },
-  },
-]
-
-export const HL_ALL_MIDS = { BTC: '95000', ETH: '3400' }
-
-export const HL_L2_BOOK = {
-  coin: 'BTC',
-  time: 1704067200000,
-  levels: [
-    [
-      { px: '94999', sz: '1.5', n: 3 },
-      { px: '94998', sz: '2', n: 4 },
-    ],
-    [
-      { px: '95001', sz: '1', n: 2 },
-      { px: '95002', sz: '1.5', n: 3 },
-    ],
-  ],
-}
-
-export const HL_CANDLE_SNAPSHOT = [
-  {
-    t: 1704067200000,
-    o: '94000',
-    h: '95000',
-    l: '93500',
-    c: '94800',
-    v: '100',
-  },
-  {
-    t: 1704070800000,
-    o: '94800',
-    h: '95500',
-    l: '94500',
-    c: '95000',
-    v: '120',
   },
 ]
