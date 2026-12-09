@@ -63,7 +63,7 @@ Extended's own WebAssembly signer (`@x10xchange/stark-crypto-wrapper-wasm`) calc
 
 ## Activity
 
-`getActivity` reads deposits and withdrawals, funding payments, and liquidation and deleverage trades. It merges them newest first under one cursor. A liquidation or deleverage trade is a `LIQUIDATION` activity.
+`getActivity` reads deposits and withdrawals, funding payments, and liquidation and deleverage trades. It merges them newest first under one cursor. The taker side of a liquidation or deleverage trade is a `LIQUIDATION` activity, and its fill carries `Fill.liquidation`. The maker side is the counterparty (the Extended Vault, or the deleveraged trader).
 
 ## WebSocket
 
