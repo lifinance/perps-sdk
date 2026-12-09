@@ -1,7 +1,12 @@
 import {
+  type FeeTier,
+  PerpsErrorCode,
   PORTFOLIO_HISTORY_RANGES,
+  type Provider,
   type ProvidersResponse,
+  type TradeType,
 } from '@lifi/perps-types'
+import { PerpsError } from '../errors/PerpsError.js'
 import { request } from '../transport/request.js'
 import type { SDKRequestOptions } from '../types/config.js'
 import type { PerpsSDKClient } from '../types/provider.js'
@@ -38,4 +43,35 @@ export async function getProviders(
     }
   }
   return response
+}
+
+/** Reads the public base tier from the backend's venue fee schedule. @public */
+export async function getBaseFeeTier(
+  client: PerpsSDKClient,
+  provider: string,
+  type: TradeType,
+  options?: SDKRequestOptions
+): Promise<FeeTier> {
+  const { providers } = await getProviders(client, options)
+  return resolveBaseFeeTier(providers, provider, type)
+}
+
+/** Selects the base tier from provider metadata without another request. @public */
+export function resolveBaseFeeTier(
+  providers: readonly Provider[],
+  provider: string,
+  type: TradeType
+): FeeTier {
+  const entry = providers.find(({ key }) => key === provider)
+  const schedule = entry?.rules?.fees.schedule
+  const taker = schedule?.tiers[0]?.taker[type]
+  if (schedule === undefined || taker == null) {
+    const error = new PerpsError(
+      PerpsErrorCode.SDKError,
+      `No public base fee tier for ${provider} ${type} markets.`
+    )
+    error.tool = provider
+    throw error
+  }
+  return { maker: schedule.baseMaker, taker }
 }

@@ -14,6 +14,7 @@ import type {
 } from '../types/provider.js'
 import type { WsProvider } from '../websocket/types.js'
 import { wsLog } from '../websocket/wsLog.js'
+import { getBaseFeeTier } from './getProviders.js'
 import { resolveQuoteMarket, resolveQuotePrice } from './resolveQuote.js'
 
 /**
@@ -30,12 +31,9 @@ export const QUOTE_THROTTLE_MS = 100
  * `params.symbol` to a market on `provider` (via {@link resolveQuoteMarket}),
  * subscribe to that market's orderbook and marketContext channels on `ws`,
  * and on each book update rebuild the {@link Quote} against the latest
- * {@link MarketContext} with the provider's public base `feeTier` — the same
- * transform the one-shot `resolveQuote` applies to a REST snapshot. Emissions
- * are throttled to {@link QUOTE_THROTTLE_MS}: the first book update emits
- * immediately, then at most one (trailing, latest-book) emission per
- * interval. Both venue WS plugins delegate here; each only supplies its own
- * base tier.
+ * {@link MarketContext}. If `feeTier` is absent, use the public base tier from
+ * `/providers`. The first book update emits immediately. Subsequent updates
+ * emit the latest book at intervals of at least {@link QUOTE_THROTTLE_MS}.
  *
  * The returned unsubscribe is idempotent — it releases both underlying
  * listeners once and cancels any pending trailing emission, so the wire
@@ -54,7 +52,7 @@ export async function resolveSubscribeQuote(
   provider: string,
   ws: Pick<WsProvider, 'subscribe'>,
   params: ProviderGetQuoteParams,
-  feeTier: FeeTier,
+  feeTier: FeeTier | undefined,
   onQuote: QuoteListener
 ): Promise<() => void> {
   if (!isDecimalString(params.size)) {
@@ -66,11 +64,11 @@ export async function resolveSubscribeQuote(
   const market = await resolveQuoteMarket(client, provider, params)
   // REST snapshot seeds the context; the marketContext subscription below
   // keeps it live so streamed impact/funding track the moving market.
-  let latestContext: MarketContext = await resolveQuotePrice(
-    client,
-    provider,
-    market.id
-  )
+  const [context, baseFeeTier] = await Promise.all([
+    resolveQuotePrice(client, provider, market.id),
+    feeTier ?? getBaseFeeTier(client, provider, params.type),
+  ])
+  let latestContext = context
 
   let latestBook: OrderbookResponse | undefined
   let lastEmitAt = Number.NEGATIVE_INFINITY
@@ -93,7 +91,7 @@ export async function resolveSubscribeQuote(
           price: latestContext,
           bids: latestBook.bids,
           asks: latestBook.asks,
-          feeTier,
+          feeTier: baseFeeTier,
           timestamp: Date.now(),
         })
       )

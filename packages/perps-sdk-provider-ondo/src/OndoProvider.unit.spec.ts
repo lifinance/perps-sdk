@@ -38,6 +38,7 @@ import {
   PositionMarginAdjustment,
   PositionSide,
   SigningMethod,
+  SPOT_CATEGORY_ID,
   TriggerCondition,
   UserActionStatus,
 } from '@lifi/perps-types'
@@ -473,6 +474,18 @@ const respond = (body: unknown, status = 200): Response =>
 
 const envelope = <T>(result: T) => ({ success: true, result })
 
+const ACCOUNT_FEE_TIER = {
+  enabled: true,
+  tierIndex: 1,
+  perpsFeesByMarket: {
+    'AAPL-USD.P': { makerFee: '0.00015', takerFee: '0.00045', override: false },
+    'TSLA-USD.P': { makerFee: '-0.00003', takerFee: '0.0004', override: true },
+  },
+  spotFeesByMarket: {
+    'SPY-USDC': { makerFee: '0.00015', takerFee: '0.000525', override: false },
+  },
+}
+
 beforeEach(() => {
   recorded = []
   referralResult = { code: 'K04HBJ', rebate: 0.1 }
@@ -492,6 +505,22 @@ beforeEach(() => {
   statusAnswer = { offsetMs: 0, status: 200 }
   fetchMock = vi.fn(async (url: string | URL, init?: RequestInit) => {
     const u = String(url)
+    if (u.includes('backend.test/v1/perps/marketsContext')) {
+      return respond({
+        prices: [
+          { provider: 'ondo', marketId: 'AAPL-USD.P', markPrice: '200' },
+        ],
+      })
+    }
+    if (u.includes('backend.test/v1/perps/orderbook')) {
+      return respond({
+        provider: 'ondo',
+        marketId: 'AAPL-USD.P',
+        bids: [],
+        asks: [{ price: '200', size: '10' }],
+        timestamp: 1704067200000,
+      })
+    }
     if (u.includes('backend.test/v1/perps/markets')) {
       return respond(MARKETS_RESPONSE)
     }
@@ -594,6 +623,9 @@ beforeEach(() => {
     }
     if (u.includes('/v1/account/referral')) {
       return respond(envelope(referralResult))
+    }
+    if (u.endsWith('/v1/perps/fee_tier')) {
+      return respond(envelope(ACCOUNT_FEE_TIER))
     }
     if (u.includes('/v1/account')) {
       return respond(envelope(accountInfoResult))
@@ -797,6 +829,116 @@ const sessionRejectedError = (read: string) => ({
   message: `Ondo ${read} failed: the venue rejected the session; sign in again.`,
   tool: ONDO_PROVIDER_KEY,
   cause: expect.any(OndoSessionExpiredError),
+})
+
+describe('Ondo market fee tiers', () => {
+  it.each([
+    ['AAPL-USD.P', 'ondo', { maker: '0.000135', taker: '0.000405' }],
+    ['TSLA-USD.P', 'ondo', { maker: '-0.00003', taker: '0.00036' }],
+    ['SPY-USDC', SPOT_CATEGORY_ID, { maker: '0.00015', taker: '0.000525' }],
+  ])('returns the effective rates for %s', async (marketId, categoryId, expected) => {
+    referralResult = { code: 'K04HBJ', rebate: '0.1' }
+    const { provider } = await loggedInProvider()
+    await expect(
+      provider.getFeeTierForMarket?.({
+        address: ADDRESS,
+        market: { marketId, categoryId },
+      })
+    ).resolves.toEqual(expected)
+    expect(
+      recorded
+        .filter(({ url }) => url.endsWith('/v1/perps/fee_tier'))
+        .map(authHeaderOf)
+    ).toEqual([`Bearer ${AUTH_TOKEN.token}`])
+  })
+
+  it('preserves the rates for an authenticated account without a referral', async () => {
+    referralResult = null
+    const { provider } = await loggedInProvider()
+    await expect(
+      provider.getFeeTierForMarket?.({
+        address: ADDRESS,
+        market: { marketId: 'AAPL-USD.P', categoryId: 'ondo' },
+      })
+    ).resolves.toEqual({ maker: '0.00015', taker: '0.00045' })
+  })
+
+  it('rejects a market that has no entry in the venue response', async () => {
+    const { provider } = await loggedInProvider()
+    await expect(
+      provider.getFeeTierForMarket?.({
+        address: ADDRESS,
+        market: { marketId: 'SPY-USDC', categoryId: 'ondo' },
+      })
+    ).rejects.toMatchObject({ code: PerpsErrorCode.ValidationError })
+  })
+
+  it('returns the backend base tier without an Ondo session', async () => {
+    providersResult = [
+      {
+        ...ACCOUNT_PROVIDER_METADATA,
+        rules: {
+          ...ONDO_RULES,
+          fees: {
+            ...ONDO_RULES.fees,
+            schedule: {
+              ...ONDO_RULES.fees.schedule,
+              baseMaker: '0.0003',
+              tiers: [
+                {
+                  ...ONDO_RULES.fees.schedule.tiers[0],
+                  taker: { perps: '0.0007', spot: '0.0008' },
+                },
+                ...ONDO_RULES.fees.schedule.tiers,
+              ],
+            },
+          },
+        },
+      },
+    ]
+    const provider = loggedOutProvider()
+    await expect(
+      provider.getFeeTierForMarket?.({
+        address: ADDRESS,
+        market: { marketId: 'SPY-USDC', categoryId: SPOT_CATEGORY_ID },
+      })
+    ).resolves.toEqual({ maker: '0.0003', taker: '0.0008' })
+    expect(recorded).toEqual([])
+  })
+
+  it('uses the base tier and removes the session when Ondo rejects it', async () => {
+    const fetch = fetchMock.getMockImplementation()
+    if (fetch === undefined) {
+      throw new Error('Expected the venue fetch mock.')
+    }
+    fetchMock.mockImplementation(
+      async (url: string | URL, init?: RequestInit) =>
+        String(url).endsWith('/v1/perps/fee_tier')
+          ? respond({ success: false, error: 'token expired' }, 401)
+          : fetch(url, init)
+    )
+    const { provider, store } = await loggedInProvider()
+    await expect(
+      provider.getFeeTierForMarket?.({
+        address: ADDRESS,
+        market: { marketId: 'AAPL-USD.P', categoryId: 'ondo' },
+      })
+    ).resolves.toEqual({ maker: '0.0002', taker: '0.0005' })
+    await expect(store.get(ADDRESS)).resolves.toBeNull()
+  })
+})
+
+it('uses the public base taker rate for a quote even with an active session', async () => {
+  const { provider } = await loggedInProvider()
+  await expect(
+    provider.getQuote({
+      type: 'perps',
+      symbol: 'AAPL',
+      side: 'buy',
+      size: '1000',
+    })
+  ).resolves.toMatchObject({ feeUsd: '0.5' })
+  expect(recorded).toEqual([])
 })
 
 describe('OndoProvider — reads without a session', () => {

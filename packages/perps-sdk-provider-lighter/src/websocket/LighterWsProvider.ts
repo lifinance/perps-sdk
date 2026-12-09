@@ -38,7 +38,6 @@ import { lighterPortfolioValue } from '../accountSummary.js'
 import {
   DEFAULT_LIGHTER_REST_URL,
   DEFAULT_LIGHTER_WS_URL,
-  LIGHTER_BASE_FEE_TIER,
   LIGHTER_COLLATERAL_ASSETS,
   LIGHTER_INVALID_AUTH_CODE,
   LIGHTER_PROVIDER_KEY,
@@ -338,7 +337,7 @@ export class LighterWsProvider extends WsProviderBase<SubState> {
       this.providerKey,
       this,
       params,
-      LIGHTER_BASE_FEE_TIER,
+      undefined,
       onQuote
     )
   }

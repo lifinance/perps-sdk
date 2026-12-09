@@ -18,7 +18,6 @@ export * from './auth/index.js'
 export {
   DEFAULT_ONDO_API_URL,
   DEFAULT_ONDO_WS_URL,
-  ONDO_BASE_FEE_TIER,
   ONDO_PROVIDER_KEY,
   ONDO_SANDBOX_API_URL,
 } from './constants.js'

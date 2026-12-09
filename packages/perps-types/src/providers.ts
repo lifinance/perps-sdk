@@ -5,6 +5,7 @@ import type {
   ActionRelay,
   ActionType,
   MarginMode,
+  OrderSide,
   PerpsSigner,
   SigningMethod,
 } from './enums.js'
@@ -234,6 +235,8 @@ export interface ProviderRuleSet {
   fees: {
     /** LI.FI builder fee as a decimal fraction, for each trade type. */
     builderFeeRate: Record<TradeType, DecimalString | null>
+    /** Builder fee applies only to these sides. If absent, the applicable sides are unknown. */
+    builderFeeSides?: Record<TradeType, OrderSide[]>
     schedule: VenueFeeSchedule
   }
   transfers: {

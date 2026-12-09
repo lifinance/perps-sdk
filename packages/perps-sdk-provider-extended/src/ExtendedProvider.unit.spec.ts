@@ -78,6 +78,26 @@ function stubFetch(venue: Record<string, Route>) {
   const fetchMock = vi.fn(
     async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input)
+      if (url.startsWith(`${BACKEND}/marketsContext`)) {
+        return new Response(
+          JSON.stringify({
+            prices: [
+              { provider: 'extended', marketId: 'BTC-USD', markPrice: '64000' },
+            ],
+          })
+        )
+      }
+      if (url.startsWith(`${BACKEND}/orderbook`)) {
+        return new Response(
+          JSON.stringify({
+            provider: 'extended',
+            marketId: 'BTC-USD',
+            bids: [],
+            asks: [{ price: '64000', size: '1' }],
+            timestamp: 1704067200000,
+          })
+        )
+      }
       if (url.startsWith(`${BACKEND}/markets`)) {
         return new Response(JSON.stringify(MARKETS_RESPONSE))
       }
@@ -159,6 +179,46 @@ describe('extendedProvider', () => {
     )
   })
 
+  describe('getFeeTierForMarket', () => {
+    it('returns the public base tier without venue credentials', async () => {
+      const calls = stubFetch({})
+      const { provider } = await setup(null)
+
+      await expect(
+        provider.getFeeTierForMarket?.({
+          address: ADDRESS,
+          market: { marketId: 'BTC-USD', categoryId: 'extended' },
+        })
+      ).resolves.toEqual({ maker: '0', taker: '0.00035' })
+      expect(calls).toEqual([])
+    })
+
+    it('rejects a product without a published base taker rate', async () => {
+      stubFetch({})
+      const { provider } = await setup(null)
+
+      await expect(
+        provider.getFeeTierForMarket?.({
+          address: ADDRESS,
+          market: { marketId: 'BTC-USDC', categoryId: 'spot' },
+        })
+      ).rejects.toMatchObject({ code: PerpsErrorCode.SDKError })
+    })
+  })
+
+  it('uses the public base taker rate to quote a buy', async () => {
+    stubFetch({})
+    const { provider } = await setup(null)
+    await expect(
+      provider.getQuote({
+        type: 'perps',
+        symbol: 'BTC',
+        side: 'buy',
+        size: '1000',
+      })
+    ).resolves.toMatchObject({ feeUsd: '0.35' })
+  })
+
   describe('getAccount', () => {
     it('maps the recorded balance and an open position, with the API key on every call', async () => {
       const calls = stubFetch({
@@ -170,6 +230,7 @@ describe('extendedProvider', () => {
       const account = await provider.getAccount({ address: ADDRESS })
 
       expect(calls.every((call) => call.apiKey === 'test-api-key')).toBe(true)
+      expect(account.feeTier).toEqual({ maker: '0', taker: '0.00035' })
       expect(account.collateralBalances).toEqual([
         expect.objectContaining({
           categoryId: 'extended',

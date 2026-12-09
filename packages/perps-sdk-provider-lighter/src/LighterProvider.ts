@@ -27,6 +27,7 @@ import {
   type ProviderGetAvailableToTradeParams,
   type ProviderGetDepositFlowParams,
   type ProviderGetDepositStatusParams,
+  type ProviderGetFeeTierForMarketParams,
   type ProviderGetFillsParams,
   type ProviderGetMarginHealthParams,
   type ProviderGetMarketSettingsParams,
@@ -68,6 +69,7 @@ import type {
   AvailableToTrade,
   Balance,
   DepositStatus,
+  FeeTier,
   Fill,
   FillsResponse,
   LighterAccountConfig,
@@ -103,7 +105,6 @@ import { lighterAvailableToTrade } from './availableToTrade.js'
 import {
   DEFAULT_TRADES_LIMIT,
   LIGHTER_ALL_MARKETS_WILDCARD,
-  LIGHTER_BASE_FEE_TIER,
   LIGHTER_CLIENT_ORDER_INDEX_ID_PREFIX,
   LIGHTER_FEE_TICK_SCALE,
   LIGHTER_HISTORY_PAGE_SIZE,
@@ -1414,6 +1415,13 @@ export const createLighterProvider = (
       }
     },
 
+    async getFeeTierForMarket(
+      { address }: ProviderGetFeeTierForMarketParams,
+      opts?: SDKRequestOptions
+    ): Promise<FeeTier> {
+      return (await plugin.getAccount({ address }, opts)).feeTier
+    },
+
     async accountExists(
       params: ProviderAccountExistsParams,
       opts?: SDKRequestOptions
@@ -2153,13 +2161,7 @@ export const createLighterProvider = (
       params: ProviderGetQuoteParams,
       opts?: SDKRequestOptions
     ): Promise<Quote> {
-      return resolveQuote(
-        requireClient(),
-        providerKey,
-        params,
-        LIGHTER_BASE_FEE_TIER,
-        opts
-      )
+      return resolveQuote(requireClient(), providerKey, params, undefined, opts)
     },
 
     getAccountSummary(

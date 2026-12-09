@@ -5,7 +5,10 @@ import {
   getMarketRegistry,
   getMarketsContext,
   isDecimalStringGreaterThan,
+  isSpotCategory,
+  multiplyDecimalString,
   type ProviderGetAccountParams,
+  type ProviderGetFeeTierForMarketParams,
   type SDKRequestOptions,
   safeAddDecimalStrings,
   subtractDecimalString,
@@ -17,6 +20,7 @@ import type {
   Asset,
   Balance,
   DecimalString,
+  FeeTier,
   HyperliquidAccountConfig,
   HyperliquidDexAccountState,
   Position,
@@ -40,9 +44,44 @@ import {
   spotBalance,
   spotPriceById,
 } from '../utils/index.js'
-import { hlInfoOptions, infoRequest } from '../utils/infoClient.js'
+import {
+  hlInfoOptions,
+  type InfoRequestOptions,
+  infoRequest,
+} from '../utils/infoClient.js'
 import { isOpenAssetPosition, mapPosition } from '../utils/mapPosition.js'
 import { requireAccountExists } from './getAccountExists.js'
+
+const getUserFees = (
+  apiUrl: string,
+  address: GetAccountParams['address'],
+  options: InfoRequestOptions
+) =>
+  infoRequest<HlUserFees>(apiUrl, { type: 'userFees', user: address }, options)
+
+export async function getFeeTierForMarket(
+  { client, apiUrl }: HyperliquidContext,
+  { address, market }: ProviderGetFeeTierForMarketParams,
+  options?: SDKRequestOptions
+): Promise<FeeTier> {
+  const fees = await getUserFees(
+    apiUrl,
+    address,
+    hlInfoOptions(client, options)
+  )
+  const multiplier = subtractDecimalString('1', fees.activeReferralDiscount)
+  const spot = isSpotCategory(market.categoryId)
+  return {
+    maker: multiplyDecimalString(
+      spot ? fees.userSpotAddRate : fees.userAddRate,
+      multiplier
+    ),
+    taker: multiplyDecimalString(
+      spot ? fees.userSpotCrossRate : fees.userCrossRate,
+      multiplier
+    ),
+  }
+}
 
 /**
  * Parameters for {@link getAccount}.
@@ -186,11 +225,7 @@ export const getAccount = async (
     stateResults,
     { prices },
   ] = await Promise.all([
-    infoRequest<HlUserFees>(
-      apiUrl,
-      { type: 'userFees', user: params.address },
-      infoOpts
-    ),
+    getUserFees(apiUrl, params.address, infoOpts),
     // "Never set abstraction" is a successful 200 `null` body, not an error —
     // so a fetch failure must propagate, never be coerced to `null` (which
     // would silently route margin/balance down the wrong, non-unified branch).
