@@ -14,13 +14,21 @@ import {
   PerpsSigner,
   PositionSide,
   SigningMethod,
+  type StarkActionStep,
   TimeInForce,
   TriggerCondition,
   UserActionStatus,
 } from '@lifi/perps-types'
+import { createWalletClient, http } from 'viem'
+import { privateKeyToAccount } from 'viem/accounts'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { signingKey } from '../test/fixtures/starkFixtures.js'
 import {
+  registrationCases,
+  signingKey,
+  starkFixtures,
+} from '../test/fixtures/starkFixtures.js'
+import {
+  bigId,
   MARKETS_RESPONSE,
   OPEN_ORDERS,
   OPEN_POSITION,
@@ -44,6 +52,21 @@ const CREDENTIALS: ExtendedCredentials = {
   accountId: '330870',
   positionId: '430876',
   apiKey: 'test-api-key',
+}
+
+const RENEWED: ExtendedCredentials = { ...CREDENTIALS, apiKey: 'new-api-key' }
+const LIFI_401_BODY =
+  '{"code":2013,"message":"Invalid or unauthorized API key"}'
+const UPDATE_LEVERAGE_STEP: StarkActionStep = {
+  action: ActionType.UPDATE_LEVERAGE,
+  stark: {
+    request: {
+      method: 'PATCH',
+      path: '/api/v1/user/leverage',
+      body: { market: 'BTC-USD', leverage: '10' },
+    },
+    messages: [],
+  },
 }
 
 type Route = { status?: number; body: string }
@@ -267,6 +290,22 @@ describe('extendedProvider', () => {
       expect(account.config).toMatchObject({ apiKeyRegistered: false })
       expect(await store.get(ADDRESS)).toBeNull()
     })
+
+    it('keeps the credentials when the LI.FI API refuses the request', async () => {
+      stubFetch({
+        '/api/v1/user/balance': { status: 401, body: LIFI_401_BODY },
+        '/api/v1/user/positions': { status: 401, body: LIFI_401_BODY },
+      })
+      const { provider, store } = await setup()
+
+      await expect(
+        provider.getAccount({ address: ADDRESS })
+      ).rejects.toMatchObject({
+        code: PerpsErrorCode.ThirdPartyError,
+        message: expect.stringContaining('The LI.FI API refused'),
+      })
+      expect(await store.get(ADDRESS)).toEqual(CREDENTIALS)
+    })
   })
 
   describe('data reads', () => {
@@ -286,6 +325,57 @@ describe('extendedProvider', () => {
       await expect(
         provider.getPositions({ address: ADDRESS })
       ).rejects.toMatchObject({ code: PerpsErrorCode.Unauthorized })
+    })
+
+    it('keeps a newer API key stored while Extended refused the earlier one, and reads with it', async () => {
+      const venueCalls = stubFetch({
+        '/api/v1/user/positions': POSITIONS_ROUTE,
+      })
+      const { provider, store } = await setup()
+      const venueFetch = globalThis.fetch
+      vi.stubGlobal(
+        'fetch',
+        async (input: RequestInfo | URL, init?: RequestInit) => {
+          if (
+            new Headers(init?.headers).get('x-api-key') === CREDENTIALS.apiKey
+          ) {
+            await store.set(ADDRESS, RENEWED)
+            return new Response('', { status: 401 })
+          }
+          return venueFetch(input, init)
+        }
+      )
+
+      const positions = await provider.getPositions({ address: ADDRESS })
+
+      expect(positions.positions).toHaveLength(1)
+      expect(venueCalls.map(({ apiKey }) => apiKey)).toEqual([RENEWED.apiKey])
+      expect(await store.get(ADDRESS)).toEqual(RENEWED)
+    })
+
+    it('removes the credentials on a 401 straight from Extended', async () => {
+      const fetchMock = vi.fn(async (input: RequestInfo | URL) =>
+        String(input).startsWith(`${BACKEND}/markets`)
+          ? new Response(JSON.stringify(MARKETS_RESPONSE))
+          : new Response(LIFI_401_BODY, { status: 401 })
+      )
+      vi.stubGlobal('fetch', fetchMock)
+      const storage = createMemoryStorage()
+      const store = new ExtendedCredentialStore(
+        storage,
+        DEFAULT_EXTENDED_API_URL
+      )
+      await store.set(ADDRESS, CREDENTIALS)
+      const provider = extendedProvider({
+        storage,
+        apiUrl: DEFAULT_EXTENDED_API_URL,
+      })
+      provider.bind(STUB_CLIENT)
+
+      await expect(
+        provider.getPositions({ address: ADDRESS })
+      ).rejects.toMatchObject({ code: PerpsErrorCode.Unauthorized })
+      expect(await store.get(ADDRESS)).toBeNull()
     })
   })
 
@@ -348,6 +438,151 @@ describe('extendedProvider', () => {
 
       expect(calls.map((call) => call.path)).toEqual(['/api/v1/user/orders'])
       expect(orders).toHaveLength(3)
+    })
+  })
+
+  describe('filledQty', () => {
+    const row = (id: string, status: string) => ({
+      ...OPEN_ORDERS[1],
+      id: bigId(id),
+      type: 'LIMIT',
+      status,
+    })
+
+    it('reads an absent filledQty as zero only on an unfilled status', async () => {
+      stubFetch({
+        '/api/v1/user/orders': {
+          body: venueBody([
+            row('2123010000000000021', 'NEW'),
+            row('2123010000000000022', 'UNTRIGGERED'),
+          ]),
+        },
+        '/api/v1/user/orders/history': {
+          body: venueBody([
+            row('2123010000000000023', 'FILLED'),
+            row('2123010000000000024', 'CANCELLED'),
+            row('2123010000000000025', 'PARTIALLY_FILLED'),
+            row('2123010000000000026', 'EXPIRED'),
+            row('2123010000000000027', 'REJECTED'),
+          ]),
+        },
+      })
+      const { provider } = await setup()
+
+      const { orders } = await provider.getOrders({ address: ADDRESS })
+
+      expect(orders.map((order) => [order.orderId, order.filledSize])).toEqual([
+        ['2123010000000000021', '0'],
+        ['2123010000000000022', '0'],
+      ])
+    })
+
+    it('getOrder fails a filled row without filledQty', async () => {
+      stubFetch({
+        '/api/v1/user/orders/2123010000000000023': {
+          body: venueBody(row('2123010000000000023', 'FILLED')),
+        },
+      })
+      const { provider } = await setup()
+
+      await expect(
+        provider.getOrder({ address: ADDRESS, id: '2123010000000000023' })
+      ).rejects.toMatchObject({
+        message: 'Extended FILLED order 2123010000000000023 has no filledQty.',
+      })
+    })
+  })
+
+  describe('TWAP', () => {
+    const twapRow = (id: string, status: string, filledQty: string) => ({
+      id: bigId(id),
+      accountId: 330870,
+      market: 'BTC-USD',
+      type: 'TWAP',
+      side: 'BUY',
+      status,
+      qty: '0.01',
+      filledQty,
+      averagePrice: '64000',
+      twap: { durationSeconds: 1800, frequencySeconds: 30, randomise: false },
+      reduceOnly: false,
+      postOnly: false,
+      timeInForce: 'GTT',
+      createdTime: 1794990000000,
+      updatedTime: 1794990600000,
+      expireTime: 1797582000000,
+    })
+
+    it('maps open and history TWAP rows', async () => {
+      stubFetch({
+        '/api/v1/user/orders': {
+          body: venueBody([
+            twapRow('2123010000000000031', 'PARTIALLY_FILLED', '0.004'),
+          ]),
+        },
+        '/api/v1/user/orders/history': {
+          body: venueBody([twapRow('2123010000000000032', 'FILLED', '0.01')]),
+        },
+      })
+      const { provider } = await setup()
+
+      const { orders } = await provider.getOrders({ address: ADDRESS })
+
+      expect(orders).toMatchObject([
+        {
+          orderId: '2123010000000000031',
+          type: OrderType.TWAP,
+          status: OrderStatus.PARTIALLY_FILLED,
+          originalSize: '0.01',
+          filledSize: '0.004',
+          remainingSize: '0.006',
+          averagePrice: '64000',
+          durationSeconds: 1800,
+          startedAt: new Date(1794990000000).toISOString(),
+        },
+        {
+          orderId: '2123010000000000032',
+          type: OrderType.TWAP,
+          status: OrderStatus.FILLED,
+          remainingSize: '0',
+          durationSeconds: 1800,
+        },
+      ])
+      expect(orders[0]).not.toHaveProperty('timeInForce')
+    })
+
+    it('getOrder fails a TWAP row without twap', async () => {
+      const { twap: _twap, ...row } = twapRow('2123010000000000033', 'NEW', '0')
+      stubFetch({
+        '/api/v1/user/orders/2123010000000000033': { body: venueBody(row) },
+      })
+      const { provider } = await setup()
+
+      await expect(
+        provider.getOrder({ address: ADDRESS, id: '2123010000000000033' })
+      ).rejects.toMatchObject({ code: PerpsErrorCode.SDKError })
+    })
+  })
+
+  it('maps a TOB row to POST_ONLY', async () => {
+    stubFetch({
+      '/api/v1/user/orders/2123010000000000041': {
+        body: venueBody({
+          ...OPEN_ORDERS[1],
+          id: bigId('2123010000000000041'),
+          type: 'LIMIT',
+          status: 'NEW',
+          timeInForce: 'TOB',
+        }),
+      },
+    })
+    const { provider } = await setup()
+
+    await expect(
+      provider.getOrder({ address: ADDRESS, id: '2123010000000000041' })
+    ).resolves.toMatchObject({
+      type: OrderType.LIMIT,
+      timeInForce: TimeInForce.POST_ONLY,
     })
   })
 
@@ -1126,18 +1361,137 @@ describe('extendedProvider', () => {
     })
   })
 
-  it('removes the credentials after Extended refuses the API key on an action', async () => {
-    stubFetch({})
-    const { provider, store } = await setup()
+  describe('a refused API key on an action', () => {
+    const refusedLeverageUpdate = async () => {
+      stubFetch({ '/api/v1/user/leverage': { status: 401, body: '' } })
+      const { provider, store } = await setup()
+      const { executed } = await provider.signActions!(
+        SigningMethod.STARK,
+        [UPDATE_LEVERAGE_STEP],
+        ADDRESS
+      )
+      return { provider, store, executed }
+    }
 
-    await provider.onExecuteResults?.(ADDRESS, [
-      {
-        action: ActionType.PLACE_ORDER,
-        status: UserActionStatus.Failed,
-        errorCode: PerpsErrorCode.Unauthorized,
-      },
-    ])
+    it('removes the credentials', async () => {
+      const { provider, store, executed } = await refusedLeverageUpdate()
 
-    expect(await store.get(ADDRESS)).toBeNull()
+      await provider.onExecuteResults?.(ADDRESS, executed)
+
+      expect(executed).toMatchObject([
+        { errorCode: PerpsErrorCode.Unauthorized },
+      ])
+      expect(await store.get(ADDRESS)).toBeNull()
+    })
+
+    it('keeps a newer API key stored after the refusal', async () => {
+      const { provider, store, executed } = await refusedLeverageUpdate()
+      await store.set(ADDRESS, RENEWED)
+
+      await provider.onExecuteResults?.(ADDRESS, executed)
+
+      expect(await store.get(ADDRESS)).toEqual(RENEWED)
+    })
+
+    it('keeps the credentials when the LI.FI API refuses the action', async () => {
+      stubFetch({
+        '/api/v1/user/leverage': { status: 401, body: LIFI_401_BODY },
+      })
+      const { provider, store } = await setup()
+      const { executed } = await provider.signActions!(
+        SigningMethod.STARK,
+        [UPDATE_LEVERAGE_STEP],
+        ADDRESS
+      )
+
+      await provider.onExecuteResults?.(ADDRESS, executed)
+
+      expect(executed).toMatchObject([
+        {
+          status: UserActionStatus.Failed,
+          errorCode: PerpsErrorCode.ThirdPartyError,
+        },
+      ])
+      expect(await store.get(ADDRESS)).toEqual(CREDENTIALS)
+    })
+
+    it('keeps a new API key that the referral request swallowed a 401 for', async () => {
+      const { ethAddress, ethPrivateKey } = starkFixtures.meta
+      const userWallet = createWalletClient({
+        account: privateKeyToAccount(`0x${ethPrivateKey}`),
+        transport: http('http://127.0.0.1:1'),
+      })
+      stubFetch({
+        '/api/v1/user/account/api-key': {
+          body: venueBody({ key: 'new-api-key' }),
+        },
+        '/api/v1/user/account/info': {
+          body: venueBody({
+            accountId: 330870,
+            l2Key: signingKey.starkPublicKey,
+            l2Vault: '430876',
+          }),
+        },
+        '/api/v1/referrals/use': { status: 401, body: '' },
+      })
+      const { provider, store } = await setup(null)
+      vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+      const [registration] = registrationCases
+      await provider.signActions!(
+        SigningMethod.STARK,
+        [
+          {
+            action: ActionType.CREATE_ACCOUNT,
+            stark: {
+              request: {
+                method: 'POST',
+                path: '/auth/onboard',
+                body: {
+                  accountCreation: {
+                    ...registration.payload.accountCreation,
+                    accountIndex: 0,
+                  },
+                  referralCode: 'LIFI',
+                },
+              },
+              messages: [],
+            },
+          },
+        ],
+        ethAddress,
+        { userWallet }
+      )
+      await provider.signActions!(
+        SigningMethod.SESSION,
+        [{ action: ActionType.REGISTER_API_KEY, session: {} }],
+        ethAddress,
+        { userWallet }
+      )
+
+      await provider.onExecuteResults?.(ethAddress, [
+        {
+          action: ActionType.PLACE_ORDER,
+          status: UserActionStatus.Failed,
+          errorCode: PerpsErrorCode.Unauthorized,
+        },
+      ])
+
+      expect(await store.get(ethAddress)).toEqual(RENEWED)
+    })
+
+    it('keeps the credentials on an Unauthorized result that Extended did not give', async () => {
+      stubFetch({})
+      const { provider, store } = await setup()
+
+      await provider.onExecuteResults?.(ADDRESS, [
+        {
+          action: ActionType.PLACE_ORDER,
+          status: UserActionStatus.Failed,
+          errorCode: PerpsErrorCode.Unauthorized,
+        },
+      ])
+
+      expect(await store.get(ADDRESS)).toEqual(CREDENTIALS)
+    })
   })
 })

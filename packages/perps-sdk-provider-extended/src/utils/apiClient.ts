@@ -5,7 +5,7 @@ import {
   PerpsError,
   type ResolvedRetryPolicy,
 } from '@lifi/perps-sdk'
-import { PerpsErrorCode } from '@lifi/perps-types'
+import { type PerpsErrorBody, PerpsErrorCode } from '@lifi/perps-types'
 import {
   EXTENDED_DEFAULT_PAGE_LIMIT,
   EXTENDED_MAX_PAGE_REQUESTS,
@@ -41,6 +41,18 @@ export class ExtendedApiError extends PerpsError {
   }
 }
 
+/**
+ * The LI.FI API refused a proxied request before it reached Extended, so
+ * Extended did not act on it. `code` is `ThirdPartyError`.
+ *
+ * @internal
+ */
+export class LifiApiRefusalError extends PerpsError {
+  constructor(message: string) {
+    super(PerpsErrorCode.ThirdPartyError, message)
+  }
+}
+
 /** @internal */
 export const EXTENDED_RETRY_DEFAULTS: ResolvedRetryPolicy = {
   enabled: true,
@@ -66,6 +78,8 @@ export interface ExtendedApiClientOptions {
   fetchImpl?: typeof fetch
   /** `baseUrl` is a proxy, so headers with an underscore get a proxy-safe name. */
   proxied?: boolean
+  /** Called with the `X-Api-Key` of a request that Extended answered with 401. */
+  onRefusedApiKey?: (apiKey: string) => void
 }
 
 // Proxies such as nginx drop header names with an underscore by default. The
@@ -126,8 +140,10 @@ const parseBody = (text: string): ExtendedEnvelope | undefined => {
 /**
  * HTTP boundary against Extended's REST API, directly or through a proxy that
  * forwards the request as it is. The client unwraps `data` from an `OK` envelope and throws
- * {@link ExtendedApiError} for every answer that is not a success. Only GET
- * requests are retried, because Extended writes are not idempotent.
+ * {@link ExtendedApiError} for every answer that is not a success. A proxied
+ * 401 with a body comes from the LI.FI API, not Extended, and throws a
+ * `ThirdPartyError` instead. Only GET requests are retried, because Extended
+ * writes are not idempotent.
  *
  * @public
  */
@@ -137,6 +153,7 @@ export class ExtendedApiClient {
   private readonly policy: ResolvedRetryPolicy
   private readonly fetchImpl: typeof fetch | undefined
   private readonly proxied: boolean
+  private readonly onRefusedApiKey: ((apiKey: string) => void) | undefined
 
   constructor(baseUrl: string, options?: ExtendedApiClientOptions) {
     this.baseUrl = baseUrl.replace(/\/$/, '')
@@ -144,6 +161,7 @@ export class ExtendedApiClient {
     this.policy = options?.policy ?? EXTENDED_RETRY_DEFAULTS
     this.fetchImpl = options?.fetchImpl
     this.proxied = options?.proxied ?? false
+    this.onRefusedApiKey = options?.onRefusedApiKey
   }
 
   async send<T>(
@@ -262,11 +280,22 @@ export class ExtendedApiClient {
       signal: this.signal,
     })
     const text = await response.text()
+    const secret = options?.secretResponse === true
+    if (response.status === 401) {
+      // Extended answers a refused key with an empty body; every 401 of the
+      // LI.FI API itself has a JSON body.
+      if (this.proxied && text.trim() !== '') {
+        throw lifiApiRefusal(path, text, secret)
+      }
+      if (options?.apiKey !== undefined) {
+        this.onRefusedApiKey?.(options.apiKey)
+      }
+    }
     return unwrap(
       path,
       response.status,
       parseBody(text),
-      options?.secretResponse === true ? undefined : text
+      secret ? undefined : text
     )
   }
 
@@ -287,6 +316,35 @@ export class ExtendedApiClient {
       )
     }
     return url
+  }
+}
+
+function lifiApiRefusal(
+  path: string,
+  text: string,
+  secret: boolean
+): LifiApiRefusalError {
+  const body = parseLifiErrorBody(text)
+  const detail =
+    body !== undefined
+      ? `(${body.code}): ${body.message}`
+      : `(401): ${secret ? 'body withheld' : bodyPreview(text)}`
+  return new LifiApiRefusalError(
+    `The LI.FI API refused the Extended ${path} request ${detail}`
+  )
+}
+
+const parseLifiErrorBody = (text: string): PerpsErrorBody | undefined => {
+  try {
+    const body: unknown = JSON.parse(text)
+    return typeof body === 'object' &&
+      body !== null &&
+      typeof (body as PerpsErrorBody).code === 'number' &&
+      typeof (body as PerpsErrorBody).message === 'string'
+      ? (body as PerpsErrorBody)
+      : undefined
+  } catch {
+    return undefined
   }
 }
 

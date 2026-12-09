@@ -62,6 +62,7 @@ import {
 import { fetchFillLeverages } from '../services/fillLeverages.js'
 import { requireAccountExists } from '../services/getAccountExists.js'
 import type {
+  HlAbstractionMode,
   HlActiveAssetData,
   HlAssetPosition,
   HlFrontendOpenOrders,
@@ -90,7 +91,7 @@ import type {
   HlWsUserFillsData,
   HlWsUserTwapSliceFillsData,
 } from '../types/index.js'
-import { HlAbstractionMode } from '../types/index.js'
+import { isUnifiedAbstraction } from '../utils/abstractionMode.js'
 import {
   assetIsOutcome,
   decodeCompressedJson,
@@ -182,10 +183,11 @@ export class HyperliquidWsProvider extends WsProviderBase<object> {
       this.emitSpotBalances(user)
     }
   }
-  // Unified/portfolio summary pipeline: collateral lives in spot, margin and
-  // uPnL on the positions — the summary recomputes from the latest of both
-  // envelopes with the same gross calculator the REST getAccountSummary uses.
-  private readonly unifiedSummaryByUser = new Map<
+  // Summary pipeline: spot balances count toward the portfolio value in every
+  // mode, so the summary recomputes from the latest spot and clearinghouse
+  // envelopes, as the REST getAccountSummary does. Unified/portfolio modes
+  // hold all collateral in spot; the other modes add the perps equity.
+  private readonly spotSummaryByUser = new Map<
     string,
     {
       releaseSpot: Promise<() => void>
@@ -198,16 +200,7 @@ export class HyperliquidWsProvider extends WsProviderBase<object> {
   // while the mode read is still pending, before the pipeline exists.
   private readonly latestPerpsByUser = new Map<
     string,
-    { positions: Position[]; marginUsed: string }
-  >()
-  private readonly heldSummaryByUser = new Map<
-    string,
-    {
-      portfolioValue: string
-      availableMargin: string
-      marginUsed: string
-      unrealizedPnl: string
-    }
+    { positions: Position[]; accountValue: string; marginUsed: string }
   >()
   private perpCtxBySubDex = new Map<string, Record<string, HlWsPerpAssetCtx>>()
   private spotCtxByMarketId: Record<string, HlWsSpotAssetCtx> = {}
@@ -390,7 +383,7 @@ export class HyperliquidWsProvider extends WsProviderBase<object> {
     }
 
     // The spot wire is shared between the public spotBalances channel and
-    // the unified-summary pipeline; refcounted like the clearinghouse sub.
+    // the summary pipeline; refcounted like the clearinghouse sub.
     if (sub.channel === 'spotBalances') {
       return this.acquireSpotWire(sub.address)
     }
@@ -416,8 +409,7 @@ export class HyperliquidWsProvider extends WsProviderBase<object> {
           this.summaryUsers.delete(user)
           this.abstractionReadsByUser.delete(user)
           this.abstractionByUser.delete(user)
-          this.heldSummaryByUser.delete(user)
-          this.syncUnifiedPipeline(user, user, null)
+          this.syncSpotPipeline(user, user, false)
         }
         const remaining = (this.clearinghouseRefs.get(user) ?? 1) - 1
         if (remaining <= 0) {
@@ -611,9 +603,8 @@ export class HyperliquidWsProvider extends WsProviderBase<object> {
     this.summaryUsers.clear()
     this.abstractionReadsByUser.clear()
     this.abstractionByUser.clear()
-    this.heldSummaryByUser.clear()
     this.latestPerpsByUser.clear()
-    this.unifiedSummaryByUser.clear()
+    this.spotSummaryByUser.clear()
     this.marketsContextByMarketId = {}
     this.orderbookKeysByMarketId.clear()
     this.latestOrderbookByMarketId.clear()
@@ -1415,28 +1406,10 @@ export class HyperliquidWsProvider extends WsProviderBase<object> {
     )
 
     const key = data.user.toLowerCase()
-    this.latestPerpsByUser.set(key, { positions, marginUsed })
-    this.emitUnifiedSummary(key)
-
     // Equity semantics, matching the REST summary: `accountValue` already
-    // carries locked margin and unrealized PnL. Spot balances stream apart,
-    // so this portfolio value covers perps equity only — which is why the
-    // frame is gated on the abstraction mode below.
-    this.emitSummaryIfModeAllows(data.user, {
-      portfolioValue: accountValue,
-      availableMargin: subtractDecimalString(accountValue, marginUsed),
-      marginUsed,
-      unrealizedPnl: sumUnrealizedPnl(positions),
-    })
-  }
-
-  /** Whether the mode's collateral lives per-dex, making the perps-only
-   * summary frame honest. Unified/portfolio hold collateral in spot. */
-  private static summaryComputableFor(mode: HlAbstractionMode | null): boolean {
-    return (
-      mode !== HlAbstractionMode.UNIFIED_ACCOUNT &&
-      mode !== HlAbstractionMode.PORTFOLIO_MARGIN
-    )
+    // carries locked margin and unrealized PnL.
+    this.latestPerpsByUser.set(key, { positions, accountValue, marginUsed })
+    this.emitSummaryIfModeAllows(data.user)
   }
 
   private async acquireSpotWire(address: string): Promise<() => void> {
@@ -1486,19 +1459,14 @@ export class HyperliquidWsProvider extends WsProviderBase<object> {
     }
   }
 
-  /** Start or stop the spot-fed unified pipeline to match the resolved mode. */
-  private syncUnifiedPipeline(
-    key: string,
-    address: string,
-    mode: HlAbstractionMode | null
-  ) {
-    const unified = !HyperliquidWsProvider.summaryComputableFor(mode)
-    const existing = this.unifiedSummaryByUser.get(key)
-    if (unified && existing === undefined) {
+  /** Start or stop the spot-fed summary pipeline. */
+  private syncSpotPipeline(key: string, address: string, active: boolean) {
+    const existing = this.spotSummaryByUser.get(key)
+    if (active && existing === undefined) {
       const epoch = this.spotWireEpoch
       const releaseSpot = this.acquireSpotWire(address).catch((error) => {
-        if (this.unifiedSummaryByUser.get(key)?.releaseSpot === releaseSpot) {
-          this.unifiedSummaryByUser.delete(key)
+        if (this.spotSummaryByUser.get(key)?.releaseSpot === releaseSpot) {
+          this.spotSummaryByUser.delete(key)
         }
         wsLog.handlerFailure(this.providerKey, error)
         return () => {}
@@ -1506,30 +1474,40 @@ export class HyperliquidWsProvider extends WsProviderBase<object> {
       if (epoch !== this.spotWireEpoch) {
         return
       }
-      this.unifiedSummaryByUser.set(key, { releaseSpot })
+      this.spotSummaryByUser.set(key, { releaseSpot })
       const spot = this.latestSpotByUser.get(key)
       if (spot !== undefined) {
         this.handleSpotState(spot)
       }
-    } else if (!unified && existing !== undefined) {
-      this.unifiedSummaryByUser.delete(key)
+    } else if (!active && existing !== undefined) {
+      this.spotSummaryByUser.delete(key)
       void existing.releaseSpot.then((release) => release())
     }
   }
 
-  private emitUnifiedSummary(key: string) {
-    const pipeline = this.unifiedSummaryByUser.get(key)
+  private emitSummary(key: string) {
+    const entry = this.abstractionByUser.get(key)
+    const pipeline = this.spotSummaryByUser.get(key)
     const perps = this.latestPerpsByUser.get(key)
     // Both envelopes must have arrived: a spot-only summary would report
-    // zero margin used against real positions.
+    // zero margin used against real positions, and a perps-only summary
+    // would drop the spot balances.
     if (
+      typeof entry !== 'object' ||
       pipeline?.spot === undefined ||
-      pipeline.availableMargin === undefined ||
       perps === undefined
     ) {
       return
     }
-    const portfolioValue = [
+    const unified = isUnifiedAbstraction(entry.mode)
+    // Non-unified modes cannot use spot balances as perps margin.
+    const availableMargin = unified
+      ? pipeline.availableMargin
+      : subtractDecimalString(perps.accountValue, perps.marginUsed)
+    if (availableMargin === undefined) {
+      return
+    }
+    const spotValue = [
       ...pipeline.spot.collateralBalances,
       ...pipeline.spot.balances,
     ].reduce(
@@ -1547,8 +1525,10 @@ export class HyperliquidWsProvider extends WsProviderBase<object> {
     this.emit(`accountSummary:${key}`, {
       channel: 'accountSummary',
       data: {
-        portfolioValue,
-        availableMargin: pipeline.availableMargin,
+        portfolioValue: unified
+          ? spotValue
+          : addDecimalString(perps.accountValue, spotValue),
+        availableMargin,
         marginUsed: perps.marginUsed,
         unrealizedPnl: sumUnrealizedPnl(perps.positions),
       },
@@ -1564,17 +1544,10 @@ export class HyperliquidWsProvider extends WsProviderBase<object> {
    * read serves them all. */
   private static readonly REFRESH_COALESCE_MS = 200
 
-  private emitSummaryIfModeAllows(
-    user: string,
-    summary: {
-      portfolioValue: string
-      availableMargin: string
-      marginUsed: string
-      unrealizedPnl: string
-    }
-  ) {
+  private emitSummaryIfModeAllows(user: string) {
     const key = user.toLowerCase()
-    if (!this.summaryUsers.has(key)) {
+    const perps = this.latestPerpsByUser.get(key)
+    if (!this.summaryUsers.has(key) || perps === undefined) {
       return
     }
     // Without a client there is no way to read the mode; keep the historic
@@ -1582,13 +1555,20 @@ export class HyperliquidWsProvider extends WsProviderBase<object> {
     if (this.client === undefined) {
       this.emit(`accountSummary:${key}`, {
         channel: 'accountSummary',
-        data: summary,
+        data: {
+          portfolioValue: perps.accountValue,
+          availableMargin: subtractDecimalString(
+            perps.accountValue,
+            perps.marginUsed
+          ),
+          marginUsed: perps.marginUsed,
+          unrealizedPnl: sumUnrealizedPnl(perps.positions),
+        },
       })
       return
     }
     const entry = this.abstractionByUser.get(key)
     if (entry === undefined || entry === 'pending') {
-      this.heldSummaryByUser.set(key, summary)
       if (entry === undefined) {
         this.fetchAbstractionMode(user, key)
       }
@@ -1599,13 +1579,7 @@ export class HyperliquidWsProvider extends WsProviderBase<object> {
       // so frames neither stall nor mis-emit while the read is in flight.
       this.fetchAbstractionMode(user, key, entry)
     }
-    if (!HyperliquidWsProvider.summaryComputableFor(entry.mode)) {
-      return
-    }
-    this.emit(`accountSummary:${key}`, {
-      channel: 'accountSummary',
-      data: summary,
-    })
+    this.emitSummary(key)
   }
 
   private fetchAbstractionMode(
@@ -1639,14 +1613,16 @@ export class HyperliquidWsProvider extends WsProviderBase<object> {
         }
         this.abstractionReadsByUser.delete(key)
         this.abstractionByUser.set(key, { mode, readAt: Date.now() })
-        this.syncUnifiedPipeline(key, user, mode)
-        const held = this.heldSummaryByUser.get(key)
-        this.heldSummaryByUser.delete(key)
-        if (held && HyperliquidWsProvider.summaryComputableFor(mode)) {
-          this.emit(`accountSummary:${key}`, {
-            channel: 'accountSummary',
-            data: held,
-          })
+        this.syncSpotPipeline(key, user, true)
+        // A mode switch changes the summary formula; recompute it from the
+        // latest spot frame instead of waiting for the next one.
+        const spot = this.latestSpotByUser.get(key)
+        if (
+          refreshing !== undefined &&
+          spot !== undefined &&
+          isUnifiedAbstraction(mode) !== isUnifiedAbstraction(refreshing.mode)
+        ) {
+          this.handleSpotState(spot)
         }
       },
       (error) => {
@@ -1687,8 +1663,13 @@ export class HyperliquidWsProvider extends WsProviderBase<object> {
     const user = data.user.toLowerCase()
     this.latestSpotByUser.set(user, data)
     const markets = this.registry?.activeMarkets ?? []
-    const pipeline = this.unifiedSummaryByUser.get(user)
-    if (pipeline !== undefined) {
+    const pipeline = this.spotSummaryByUser.get(user)
+    const entry = this.abstractionByUser.get(user)
+    if (
+      pipeline !== undefined &&
+      typeof entry === 'object' &&
+      isUnifiedAbstraction(entry.mode)
+    ) {
       const settlementAssetId = markets.find(
         (m) => m.categoryId === this.providerKey
       )?.quoteAsset.id
@@ -1718,7 +1699,7 @@ export class HyperliquidWsProvider extends WsProviderBase<object> {
         (balance) => safeIsDecimalStringGreaterThan(balance.total, '0') === true
       )
       .map((balance) => ({ balance, total: balance.total }))
-    const pipeline = this.unifiedSummaryByUser.get(user)
+    const pipeline = this.spotSummaryByUser.get(user)
     // Known spot markets await a price; unlisted tokens keep their unpriced balance.
     if (
       balances.some(({ balance }) => {
@@ -1756,7 +1737,7 @@ export class HyperliquidWsProvider extends WsProviderBase<object> {
         rows,
         new Set(markets.map((market) => market.quoteAsset.id))
       )
-      this.emitUnifiedSummary(user)
+      this.emitSummary(user)
     }
   }
 
@@ -1767,7 +1748,7 @@ export class HyperliquidWsProvider extends WsProviderBase<object> {
     quoteAssetId: string | undefined
   ) {
     const client = this.client
-    const pipeline = this.unifiedSummaryByUser.get(key)
+    const pipeline = this.spotSummaryByUser.get(key)
     if (
       client === undefined ||
       pipeline === undefined ||
@@ -1782,16 +1763,16 @@ export class HyperliquidWsProvider extends WsProviderBase<object> {
       hlInfoOptions(client)
     ).then(
       (state) => {
-        const current = this.unifiedSummaryByUser.get(key)
+        const current = this.spotSummaryByUser.get(key)
         if (current === undefined) {
           return
         }
         current.availableMarginPending = false
         current.availableMargin = availableAfterMaintenance(state, quoteAssetId)
-        this.emitUnifiedSummary(key)
+        this.emitSummary(key)
       },
       (error) => {
-        const current = this.unifiedSummaryByUser.get(key)
+        const current = this.spotSummaryByUser.get(key)
         if (current !== undefined) {
           current.availableMarginPending = false
         }

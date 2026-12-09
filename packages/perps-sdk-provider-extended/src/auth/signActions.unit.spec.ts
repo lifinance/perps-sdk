@@ -218,6 +218,37 @@ describe('extendedSignActions STARK', () => {
     })
   })
 
+  it('reports a LI.FI API refusal as Failed, because nothing reached Extended', async () => {
+    const { fetchImpl } = createFetchMock([
+      {
+        status: 401,
+        body: '{"code":2013,"message":"Invalid or unauthorized API key"}',
+      },
+    ])
+    const { deps } = await setup([])
+
+    const result = await extendedSignActions(
+      {
+        ...deps,
+        client: new ExtendedApiClient(DEFAULT_EXTENDED_API_URL, {
+          fetchImpl,
+          proxied: true,
+        }),
+      },
+      SigningMethod.STARK,
+      [buildOrderStep('limit buy GTT nonce=1')],
+      address
+    )
+
+    expect(result.executed).toEqual([
+      expect.objectContaining({
+        status: UserActionStatus.Failed,
+        errorCode: PerpsErrorCode.ThirdPartyError,
+        error: expect.stringContaining('The LI.FI API refused'),
+      }),
+    ])
+  })
+
   it.each([
     ['a network failure', new TypeError('fetch failed')],
     ['a 5xx answer', { status: 500, body: 'internal error' }],

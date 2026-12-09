@@ -69,6 +69,8 @@ Extended's own WebAssembly signer (`@x10xchange/stark-crypto-wrapper-wasm`) calc
 
 `extendedWsProvider()` uses Extended's v2 stream: one connection for all subscriptions. It streams the market context, the order book, trades, candles, and the account channels (`orderUpdates`, `fills`, `positions`, `accountSummary`). The account subscription carries the API key in the subscribe message, so a browser can open it.
 
+If Extended refuses a subscription for a reason other than the API key, the SDK rejects the channel with an `ExchangeRejected` error. The error carries Extended's message and code. The SDK does not send that subscription again on a reconnect.
+
 ## Not supported
 
 - Spot markets.
