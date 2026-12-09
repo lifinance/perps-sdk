@@ -491,10 +491,26 @@ export class ExtendedWsProvider extends WsProviderBase<SubState> {
     if (state.address === undefined) {
       return
     }
+    const removed = await this.credentialStore.remove(state.address, apiKey)
+    const stored = removed
+      ? null
+      : await this.credentialStore.get(state.address)
+    if (this.wireSubs.get(key) !== state) {
+      return
+    }
+    // A newer API key was stored after this subscribe: subscribe with it.
+    if (stored !== null) {
+      this.sendRequest(
+        'subscribe',
+        { ...state.params, apiKey: stored.apiKey },
+        key,
+        stored.apiKey
+      )
+      return
+    }
     this.unregisterSub(key)
     this.accountWireRefs.delete(key)
     this.accounts.delete(key)
-    await this.credentialStore.remove(state.address, apiKey)
     const error = new PerpsError(
       PerpsErrorCode.Unauthorized,
       `Extended refused the stored API key for ${state.address}. Run the Extended setup again.`

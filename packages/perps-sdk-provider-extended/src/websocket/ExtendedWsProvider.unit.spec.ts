@@ -539,8 +539,8 @@ describe('ExtendedWsProvider', () => {
       expect(await store.get(ADDRESS)).toBeNull()
     })
 
-    it('keep a newer API key when Extended refuses the earlier one late', async () => {
-      const { provider, feed, store } = await setup()
+    it('keeps a newer API key when Extended refuses the earlier one late, and subscribes with it', async () => {
+      const { provider, feed, store, sent } = await setup()
       const onError = vi.fn()
       await provider.subscribe(
         { dex: 'extended', channel: 'positions', address: ADDRESS },
@@ -554,9 +554,31 @@ describe('ExtendedWsProvider', () => {
       feed(
         '{"id":"1","error":{"code":-32602,"message":"Invalid auth token"},"jsonrpc":"2.0"}'
       )
-      await vi.waitFor(() => expect(onError).toHaveBeenCalledTimes(1))
+      await vi.waitFor(() => expect(sent).toHaveLength(2))
 
+      expect(sent[1]).toMatchObject({
+        id: '2',
+        method: 'subscribe',
+        params: { scope: 'account', apiKey: 'new-api-key' },
+      })
+      expect(onError).not.toHaveBeenCalled()
       expect(await store.get(ADDRESS)).toEqual(renewed)
+    })
+
+    it('keeps the credentials when Extended refuses a market subscription', async () => {
+      const { provider, feed, store } = await setup()
+      vi.spyOn(console, 'error').mockImplementation(() => undefined)
+      await provider.subscribe(
+        { dex: 'extended', channel: 'orderbook', marketId: 'ETH-USD' },
+        () => {}
+      )
+
+      feed(
+        '{"id":"1","error":{"code":-32602,"message":"Invalid params"},"jsonrpc":"2.0"}'
+      )
+      await Promise.resolve()
+
+      expect(await store.get(ADDRESS)).toEqual(CREDENTIALS)
     })
   })
 })

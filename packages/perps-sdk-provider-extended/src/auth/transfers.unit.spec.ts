@@ -51,6 +51,11 @@ const ok = (data: unknown) =>
 const refused = (status: number) => () =>
   new Response('{"status":"ERROR"}', { status })
 
+const lifiRefused = () =>
+  new Response('{"code":2013,"message":"Invalid or unauthorized API key"}', {
+    status: 401,
+  })
+
 /**
  * Extended answers by path; `calls` records each method, path and body. A
  * route that is a function gives its own response.
@@ -74,14 +79,17 @@ function venue(routes: Record<string, unknown>) {
   return { fetchImpl, calls }
 }
 
-async function deps(fetchImpl: typeof fetch) {
+async function deps(fetchImpl: typeof fetch, proxied = false) {
   const credentialStore = new ExtendedCredentialStore(
     createMemoryStorage(),
     DEFAULT_EXTENDED_API_URL
   )
   await credentialStore.set(ADDRESS, CREDENTIALS)
   return {
-    client: new ExtendedApiClient(DEFAULT_EXTENDED_API_URL, { fetchImpl }),
+    client: new ExtendedApiClient(DEFAULT_EXTENDED_API_URL, {
+      fetchImpl,
+      proxied,
+    }),
     credentialStore,
     baseUrl: DEFAULT_EXTENDED_API_URL,
     signingDomain: EXTENDED_SIGNING_DOMAIN,
@@ -240,6 +248,29 @@ describe('Extended withdrawal', () => {
         }),
       ],
     })
+    expect(calls).toHaveLength(1)
+  })
+
+  it('reports a LI.FI API refusal as Failed, sending no withdrawal', async () => {
+    const { fetchImpl, calls } = venue({
+      ...withdrawalRoutes,
+      'GET /api/v1/user/account/info': lifiRefused,
+    })
+
+    const result = await extendedSignActions(
+      await deps(fetchImpl, true),
+      SigningMethod.STARK,
+      [withdrawalStep()],
+      ADDRESS
+    )
+
+    expect(result.executed).toEqual([
+      expect.objectContaining({
+        status: UserActionStatus.Failed,
+        errorCode: PerpsErrorCode.ThirdPartyError,
+        error: expect.stringContaining('The LI.FI API refused'),
+      }),
+    ])
     expect(calls).toHaveLength(1)
   })
 
@@ -640,6 +671,59 @@ describe('Extended deposit', () => {
       ],
     })
     expect(sent).toEqual([])
+  })
+
+  it('reports a LI.FI API refusal on the bridge config as Failed', async () => {
+    const { fetchImpl } = venue({
+      ...bridgeRoutes,
+      'GET /api/v1/user/bridge/config': lifiRefused,
+    })
+    const { client, sent } = wallet()
+
+    const result = await extendedSignActions(
+      await deps(fetchImpl, true),
+      SigningMethod.EVM_TX,
+      legs(),
+      ADDRESS,
+      { userWallet: client }
+    )
+
+    expect(result).toEqual({
+      signed: [],
+      executed: [
+        expect.objectContaining({
+          action: ActionType.DEPOSIT,
+          status: UserActionStatus.Failed,
+          errorCode: PerpsErrorCode.ThirdPartyError,
+        }),
+      ],
+    })
+    expect(sent).toEqual([])
+  })
+
+  it('reports a LI.FI API refusal on the quote after the approval as Failed, sending no deposit', async () => {
+    const { fetchImpl } = venue({
+      ...bridgeRoutes,
+      'GET /api/v1/user/bridge/quote': lifiRefused,
+    })
+    const { client, sent } = wallet()
+
+    const result = await extendedSignActions(
+      await deps(fetchImpl, true),
+      SigningMethod.EVM_TX,
+      legs(),
+      ADDRESS,
+      { userWallet: client }
+    )
+
+    expect(result.executed).toEqual([
+      expect.objectContaining({ status: UserActionStatus.Accepted }),
+      expect.objectContaining({
+        status: UserActionStatus.Failed,
+        errorCode: PerpsErrorCode.ThirdPartyError,
+      }),
+    ])
+    expect(sent).toHaveLength(1)
   })
 
   it('reports a refused quote after the approval as Failed, sending no deposit', async () => {

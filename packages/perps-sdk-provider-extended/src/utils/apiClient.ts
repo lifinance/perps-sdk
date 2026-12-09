@@ -40,6 +40,18 @@ export class ExtendedApiError extends PerpsError {
   }
 }
 
+/**
+ * The LI.FI API refused a proxied request before it reached Extended, so
+ * Extended did not act on it. `code` is `ThirdPartyError`.
+ *
+ * @internal
+ */
+export class LifiApiRefusalError extends PerpsError {
+  constructor(message: string) {
+    super(PerpsErrorCode.ThirdPartyError, message)
+  }
+}
+
 /** @internal */
 export const EXTENDED_RETRY_DEFAULTS: ResolvedRetryPolicy = {
   enabled: true,
@@ -253,14 +265,13 @@ function lifiApiRefusal(
   path: string,
   text: string,
   secret: boolean
-): PerpsError {
+): LifiApiRefusalError {
   const body = parseLifiErrorBody(text)
   const detail =
     body !== undefined
       ? `(${body.code}): ${body.message}`
       : `(401): ${secret ? 'body withheld' : bodyPreview(text)}`
-  return new PerpsError(
-    PerpsErrorCode.ThirdPartyError,
+  return new LifiApiRefusalError(
     `The LI.FI API refused the Extended ${path} request ${detail}`
   )
 }

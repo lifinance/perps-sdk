@@ -61,7 +61,7 @@ import {
   type PositionsResponse,
   type Quote,
   type SetupAction,
-  type SigningMethod,
+  SigningMethod,
   UserActionStatus,
 } from '@lifi/perps-types'
 import { getAddress } from 'viem'
@@ -246,14 +246,16 @@ export const extendedProvider = (
 
   // Runs a read with the stored credentials. `missing` answers when this
   // device holds none; `rejected` answers after Extended refuses the API key,
-  // which is removed first so the setup step stages again.
+  // which is removed first so the setup step stages again. When a newer key
+  // was stored meanwhile, the read runs once more with it.
   const withCredentials = async <T>(
     address: Address,
     fallback: {
       missing: () => T | Promise<T>
       rejected: () => T | Promise<T>
     },
-    fn: (credentials: ExtendedCredentials) => Promise<T>
+    fn: (credentials: ExtendedCredentials) => Promise<T>,
+    retried = false
   ): Promise<T> => {
     const credentials = await credentialStore.get(address)
     if (credentials === null) {
@@ -262,11 +264,18 @@ export const extendedProvider = (
     try {
       return await fn(credentials)
     } catch (error) {
-      if (isUnauthorized(error)) {
-        await credentialStore.remove(address, credentials.apiKey)
-        return fallback.rejected()
+      if (!isUnauthorized(error)) {
+        throw error
       }
-      throw error
+      const removed = await credentialStore.remove(address, credentials.apiKey)
+      if (
+        !removed &&
+        !retried &&
+        (await credentialStore.get(address)) !== null
+      ) {
+        return withCredentials(address, fallback, fn, true)
+      }
+      return fallback.rejected()
     }
   }
 
@@ -892,11 +901,16 @@ export const extendedProvider = (
       address: Address,
       ctx?: SignActionsContext
     ): Promise<SignActionsResult> {
+      refusedApiKeys.delete(address.toLowerCase())
+      // A session step reports no refusal, so it records none.
+      const onRefusedApiKey =
+        method === SigningMethod.SESSION
+          ? undefined
+          : (apiKey: string) =>
+              refusedApiKeys.set(address.toLowerCase(), apiKey)
       return extendedSignActions(
         {
-          client: apiClient(undefined, (apiKey) =>
-            refusedApiKeys.set(address.toLowerCase(), apiKey)
-          ),
+          client: apiClient(undefined, onRefusedApiKey),
           credentialStore,
           baseUrl: apiUrl,
           signingDomain: EXTENDED_SIGNING_DOMAIN,
@@ -930,8 +944,8 @@ export const extendedProvider = (
           result.errorCode === PerpsErrorCode.Unauthorized
       )
       const refusedApiKey = refusedApiKeys.get(address.toLowerCase())
+      refusedApiKeys.delete(address.toLowerCase())
       if (unauthorized && refusedApiKey !== undefined) {
-        refusedApiKeys.delete(address.toLowerCase())
         await credentialStore.remove(address, refusedApiKey)
       }
       return undefined

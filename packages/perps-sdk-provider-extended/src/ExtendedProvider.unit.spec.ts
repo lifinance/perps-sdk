@@ -15,8 +15,14 @@ import {
   TriggerCondition,
   UserActionStatus,
 } from '@lifi/perps-types'
+import { createWalletClient, http } from 'viem'
+import { privateKeyToAccount } from 'viem/accounts'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { signingKey } from '../test/fixtures/starkFixtures.js'
+import {
+  registrationCases,
+  signingKey,
+  starkFixtures,
+} from '../test/fixtures/starkFixtures.js'
 import {
   MARKETS_RESPONSE,
   OPEN_ORDERS,
@@ -306,27 +312,33 @@ describe('extendedProvider', () => {
       ).rejects.toMatchObject({ code: PerpsErrorCode.Unauthorized })
     })
 
-    it('keep a newer API key stored while Extended refused the earlier one', async () => {
-      stubFetch({ '/api/v1/user/positions': { status: 401, body: '' } })
+    it('keeps a newer API key stored while Extended refused the earlier one, and reads with it', async () => {
+      const venueCalls = stubFetch({
+        '/api/v1/user/positions': POSITIONS_ROUTE,
+      })
       const { provider, store } = await setup()
       const venueFetch = globalThis.fetch
       vi.stubGlobal(
         'fetch',
         async (input: RequestInfo | URL, init?: RequestInit) => {
-          if (String(input).includes('/api/v1/user/positions')) {
+          if (
+            new Headers(init?.headers).get('x-api-key') === CREDENTIALS.apiKey
+          ) {
             await store.set(ADDRESS, RENEWED)
+            return new Response('', { status: 401 })
           }
           return venueFetch(input, init)
         }
       )
 
-      await expect(
-        provider.getPositions({ address: ADDRESS })
-      ).rejects.toMatchObject({ code: PerpsErrorCode.Unauthorized })
+      const positions = await provider.getPositions({ address: ADDRESS })
+
+      expect(positions.positions).toHaveLength(1)
+      expect(venueCalls.map(({ apiKey }) => apiKey)).toEqual([RENEWED.apiKey])
       expect(await store.get(ADDRESS)).toEqual(RENEWED)
     })
 
-    it('remove the credentials on a 401 straight from Extended', async () => {
+    it('removes the credentials on a 401 straight from Extended', async () => {
       const fetchMock = vi.fn(async (input: RequestInfo | URL) =>
         String(input).startsWith(`${BACKEND}/markets`)
           ? new Response(JSON.stringify(MARKETS_RESPONSE))
@@ -747,9 +759,76 @@ describe('extendedProvider', () => {
       await provider.onExecuteResults?.(ADDRESS, executed)
 
       expect(executed).toMatchObject([
-        { status: UserActionStatus.Indeterminate },
+        {
+          status: UserActionStatus.Failed,
+          errorCode: PerpsErrorCode.ThirdPartyError,
+        },
       ])
       expect(await store.get(ADDRESS)).toEqual(CREDENTIALS)
+    })
+
+    it('keeps a new API key that the referral request swallowed a 401 for', async () => {
+      const { ethAddress, ethPrivateKey } = starkFixtures.meta
+      const userWallet = createWalletClient({
+        account: privateKeyToAccount(`0x${ethPrivateKey}`),
+        transport: http('http://127.0.0.1:1'),
+      })
+      stubFetch({
+        '/api/v1/user/account/api-key': {
+          body: venueBody({ key: 'new-api-key' }),
+        },
+        '/api/v1/user/account/info': {
+          body: venueBody({
+            accountId: 330870,
+            l2Key: signingKey.starkPublicKey,
+            l2Vault: '430876',
+          }),
+        },
+        '/api/v1/referrals/use': { status: 401, body: '' },
+      })
+      const { provider, store } = await setup(null)
+      vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+      const [registration] = registrationCases
+      await provider.signActions!(
+        SigningMethod.STARK,
+        [
+          {
+            action: ActionType.CREATE_ACCOUNT,
+            stark: {
+              request: {
+                method: 'POST',
+                path: '/auth/onboard',
+                body: {
+                  accountCreation: {
+                    ...registration.payload.accountCreation,
+                    accountIndex: 0,
+                  },
+                  referralCode: 'LIFI',
+                },
+              },
+              messages: [],
+            },
+          },
+        ],
+        ethAddress,
+        { userWallet }
+      )
+      await provider.signActions!(
+        SigningMethod.SESSION,
+        [{ action: ActionType.REGISTER_API_KEY, session: {} }],
+        ethAddress,
+        { userWallet }
+      )
+
+      await provider.onExecuteResults?.(ethAddress, [
+        {
+          action: ActionType.PLACE_ORDER,
+          status: UserActionStatus.Failed,
+          errorCode: PerpsErrorCode.Unauthorized,
+        },
+      ])
+
+      expect(await store.get(ethAddress)).toEqual(RENEWED)
     })
 
     it('keeps the credentials on an Unauthorized result that Extended did not give', async () => {
