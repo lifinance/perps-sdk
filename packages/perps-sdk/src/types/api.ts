@@ -8,7 +8,6 @@ import type {
   ActionStep,
   ActionType,
   DecimalString,
-  MarginMode,
   MarketRef,
   MetaActionType,
   ModifyOrderInput,
@@ -180,15 +179,6 @@ export interface PlaceOrderParams {
    * price. Ondo ignores it and sends no price to the venue.
    */
   price: DecimalString
-  /** Optional leverage multiplier; provider defaults apply when omitted. */
-  leverage?: number
-  /**
-   * Margin mode of the prepended leverage update. No venue order carries one.
-   * Hyperliquid requires `leverage` and sends an omitted mode as isolated.
-   * Lighter applies it only with `leverage` or `initialMarginFractionBps`,
-   * and sends an omitted mode as cross. Ondo rejects isolated.
-   */
-  marginMode?: MarginMode
   /** Whether the order may only reduce an existing position. */
   reduceOnly?: boolean
   /** Time-in-force policy; provider defaults apply when omitted. */

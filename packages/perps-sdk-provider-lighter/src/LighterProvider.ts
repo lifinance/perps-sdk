@@ -171,7 +171,6 @@ import { parseDepositStatus } from './utils/depositStatus.js'
 import { fundingPercentToFraction } from './utils/fundingRate.js'
 import {
   fetchDetailedAccount,
-  LIGHTER_MARKET_SLIPPAGE_PERCENT,
   type LighterFastWithdrawal,
   lighterAsset,
   lighterFastWithdrawal,
@@ -2199,12 +2198,6 @@ export const createLighterProvider = (
       )
     },
 
-    // A Lighter modify keeps the order type: ModifyOrderTxReq has no Type.
-    triggerOrders: {
-      modifyCanChangeType: false,
-      marketSlippage: LIGHTER_MARKET_SLIPPAGE_PERCENT,
-    },
-
     estimateLiquidationPrice: estimateLiquidationPriceAtMarketRate,
 
     positionRemovableMargin,
@@ -2245,7 +2238,7 @@ export const createLighterProvider = (
     /**
      * Attach the integer IMF that a leverage action stores, so the backend
      * signs the caller's exact native source and never a lossy conversion of
-     * the leverage multiple. A placeOrder without leverage fields gets none.
+     * the leverage multiple.
      */
     async resolveActionRequest(
       action: ActionType,
@@ -2254,8 +2247,7 @@ export const createLighterProvider = (
       params?: ActionParamsMap[ActionType]
     ): Promise<ActionSignerContribution> {
       if (
-        (action !== ActionType.UPDATE_LEVERAGE &&
-          action !== ActionType.PLACE_ORDER) ||
+        action !== ActionType.UPDATE_LEVERAGE ||
         params === undefined ||
         !('leverage' in params || 'initialMarginFractionBps' in params)
       ) {

@@ -56,19 +56,38 @@ describe('mapPortfolioHistory', () => {
         {
           timestamp: Date.parse('2025-03-04T00:00:00Z'),
           accountValue: '4800.00',
-          pnl: '180.00',
+          pnl: '0',
           netTransfers: '0',
         },
         {
           timestamp: Date.parse('2025-03-05T00:00:00Z'),
           accountValue: '4950.00',
-          pnl: '232.00',
+          pnl: '52',
           netTransfers: '0',
         },
       ],
       volume: '15000.00',
-      totalPnl: '232.00',
+      totalPnl: '52',
     })
+  })
+
+  it('maps pnl as the change from the first point, so the series starts at 0', () => {
+    const result = mapPortfolioHistory(
+      '7d',
+      [
+        point({ totalPnL: '-1.82274' }),
+        point({ time: '2025-03-05T00:00:00Z', totalPnL: '-1.85' }),
+        point({ time: '2025-03-06T00:00:00Z', totalPnL: '-1.892537' }),
+      ],
+      SUMMARY
+    )
+
+    expect(result.points.map((p) => p.pnl)).toEqual([
+      '0',
+      '-0.02726',
+      '-0.069797',
+    ])
+    expect(result.totalPnl).toBe('-0.069797')
   })
 
   it('reports no totalPnl without graph points', () => {
@@ -92,7 +111,7 @@ describe('mapPortfolioHistory', () => {
       {
         timestamp: Date.parse('2025-03-05T00:00:00Z'),
         accountValue: '4950.00',
-        pnl: '232.00',
+        pnl: '0',
         netTransfers: '0',
       },
     ])
@@ -100,34 +119,116 @@ describe('mapPortfolioHistory', () => {
     warn.mockRestore()
   })
 
-  it.each<[string, Partial<OndoPortfolioGraphPoint>, string, string]>([
-    ['marginBalance', { marginBalance: 'n/a' }, 'n/a', '180.00'],
-    ['totalPnL', { totalPnL: '' }, '4800.00', ''],
-  ])('keeps a point with an invalid %s as the raw venue string', (_field, overrides, accountValue, pnl) => {
+  it('keeps a point with an invalid marginBalance as the raw venue string', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
     const history = mapPortfolioHistory(
       '7d',
-      [point(overrides), GRAPH[1]],
+      [point({ marginBalance: 'n/a' }), GRAPH[1]],
       SUMMARY
     )
 
     expect(history.points).toEqual([
       {
         timestamp: Date.parse('2025-03-04T00:00:00Z'),
-        accountValue,
-        pnl,
+        accountValue: 'n/a',
+        pnl: '0',
         netTransfers: '0',
       },
       {
         timestamp: Date.parse('2025-03-05T00:00:00Z'),
         accountValue: '4950.00',
-        pnl: '232.00',
+        pnl: '52',
         netTransfers: '0',
       },
     ])
     expect(warn).not.toHaveBeenCalled()
     warn.mockRestore()
   })
+
+  it.each([
+    '',
+    'n/a',
+    '1e3',
+  ])('skips a point with an invalid totalPnL: %j', (invalid) => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const history = mapPortfolioHistory(
+      '7d',
+      [
+        point({}),
+        point({ time: '2025-03-05T00:00:00Z', totalPnL: invalid }),
+        point({ time: '2025-03-06T00:00:00Z', totalPnL: '200.00' }),
+      ],
+      SUMMARY
+    )
+
+    expect(history.points.map((p) => [p.timestamp, p.pnl])).toEqual([
+      [Date.parse('2025-03-04T00:00:00Z'), '0'],
+      [Date.parse('2025-03-06T00:00:00Z'), '20'],
+    ])
+    expect(history.totalPnl).toBe('20')
+    warn.mockRestore()
+  })
+
+  it('rebases on the first point with a valid totalPnL', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const history = mapPortfolioHistory(
+      '7d',
+      [point({ totalPnL: '' }), GRAPH[1]],
+      SUMMARY
+    )
+
+    expect(history.points.map((p) => p.pnl)).toEqual(['0'])
+    expect(history.totalPnl).toBe('0')
+    warn.mockRestore()
+  })
+
+  it('reports no points or totalPnl when every totalPnL is invalid', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const history = mapPortfolioHistory(
+      '7d',
+      [point({ totalPnL: '' }), point({ time: '2025-03-05', totalPnL: '-' })],
+      SUMMARY
+    )
+
+    expect(history.points).toEqual([])
+    expect(history.totalPnl).toBeUndefined()
+    warn.mockRestore()
+  })
+
+  it('keeps the sign when pnl crosses below the first point', () => {
+    const history = mapPortfolioHistory(
+      '7d',
+      [
+        point({}),
+        point({ time: '2025-03-05T00:00:00Z', totalPnL: '232.00' }),
+        point({ time: '2025-03-06T00:00:00Z', totalPnL: '100.00' }),
+      ],
+      SUMMARY
+    )
+
+    expect(history.points.map((p) => p.pnl)).toEqual(['0', '52', '-80'])
+    expect(history.totalPnl).toBe('-80')
+  })
+
+  it('orders points by time and rebases on the earliest one', () => {
+    const history = mapPortfolioHistory(
+      '7d',
+      [
+        point({ time: '2025-03-06T00:00:00Z', totalPnL: '100.00' }),
+        point({ time: '2025-03-05T00:00:00Z', totalPnL: '232.00' }),
+        point({}),
+      ],
+      SUMMARY
+    )
+
+    expect(history.points.map((p) => [p.timestamp, p.pnl])).toEqual([
+      [Date.parse('2025-03-04T00:00:00Z'), '0'],
+      [Date.parse('2025-03-05T00:00:00Z'), '52'],
+      [Date.parse('2025-03-06T00:00:00Z'), '-80'],
+    ])
+    expect(history.totalPnl).toBe('-80')
+  })
+
   it('calculates exact inflow and outflow relative to the first retained point', () => {
     const result = mapPortfolioHistory(
       'all',
@@ -175,7 +276,7 @@ describe('mapPortfolioHistory', () => {
     expect(result.points[1]).toEqual({
       timestamp: Date.parse('2025-03-05'),
       accountValue: '4800.00',
-      pnl: '180.00',
+      pnl: '0',
     })
   })
 
@@ -190,7 +291,7 @@ describe('mapPortfolioHistory', () => {
       SUMMARY
     )
     expect(result.points.every((p) => !('netTransfers' in p))).toBe(true)
-    expect(result.totalPnl).toBe('232.00')
+    expect(result.totalPnl).toBe('52')
   })
 
   describe('with bounds', () => {
@@ -235,6 +336,17 @@ describe('mapPortfolioHistory', () => {
           volume: '15000.00',
           totalPnl: '52',
         }
+      )
+    })
+
+    it('gives the same window when the first point has a nonzero totalPnL', () => {
+      const shifted = BOUNDED_GRAPH.map((p) => ({
+        ...p,
+        totalPnL: (Number(p.totalPnL) - 1.82274).toFixed(5),
+      }))
+
+      expect(mapPortfolioHistory('7d', shifted, SUMMARY, BOUNDS)).toEqual(
+        mapPortfolioHistory('7d', BOUNDED_GRAPH, SUMMARY, BOUNDS)
       )
     })
 

@@ -1,6 +1,6 @@
 {
   "name": "@lifi/perps-sdk-provider-extended",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "description": "Extended provider plugin for @lifi/perps-sdk",
   "homepage": "https://github.com/lifinance/perps-sdk",
   "bugs": {

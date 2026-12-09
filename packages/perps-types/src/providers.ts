@@ -262,9 +262,8 @@ export interface Provider {
   shortName?: string
   logoURI: string
   /**
-   * Public attribution code that `lifi-perps-backend` advertises on
-   * `/providers` for a venue with a `SET_REFERRAL` setup gate. `getProviders`
-   * passes it to SDK callers.
+   * The current `GET /providers` response omits this field, so `getProviders`
+   * does not return it. This field remains for type compatibility.
    */
   referralCode?: string
   signingMethod: SigningMethod

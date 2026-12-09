@@ -1,5 +1,5 @@
 import { ActionType, PerpsErrorCode } from '@lifi/perps-types'
-import type { Route, Token } from '@lifi/sdk'
+import type { LiFiStep, Route, Token } from '@lifi/sdk'
 import { HttpResponse, http } from 'msw'
 import { type Address, type Hex, zeroAddress } from 'viem'
 import { describe, expect, it, type Mock, vi } from 'vitest'
@@ -112,6 +112,43 @@ const route = (
   steps: [],
   ...overrides,
 })
+
+/** A LI.FI step on `tool` whose one included step uses `includedTool`. */
+const lifiStep = (tool: string, includedTool: string): LiFiStep => {
+  const action = {
+    fromChainId: sources.arbitrumUsdc.chainId,
+    fromAmount: sources.arbitrumUsdc.amount,
+    fromToken: token(42161, ARBITRUM_USDC),
+    toChainId: HYPERLIQUID_USDC.chainId,
+    toToken: token(HYPERLIQUID_USDC.chainId, HYPERLIQUID_USDC.address),
+  }
+  const estimate = (estimateTool: string) => ({
+    tool: estimateTool,
+    fromAmount: sources.arbitrumUsdc.amount,
+    toAmount: '99500000',
+    toAmountMin: '99000000',
+    approvalAddress: zeroAddress,
+    executionDuration: 60,
+  })
+  return {
+    id: 'step-1',
+    type: 'lifi',
+    tool,
+    toolDetails: { key: tool, name: tool, logoURI: '' },
+    action,
+    estimate: estimate(tool),
+    includedSteps: [
+      {
+        id: 'step-1-cross',
+        type: 'cross',
+        tool: includedTool,
+        toolDetails: { key: includedTool, name: includedTool, logoURI: '' },
+        action,
+        estimate: estimate(includedTool),
+      },
+    ],
+  }
+}
 
 interface GasFixture {
   /** The LI.FI suggestion, or `undefined` for a chain LI.FI cannot source gas on. */
@@ -317,7 +354,10 @@ describe('PerpsClient.planDeposit', () => {
           toChainId: HYPERLIQUID_USDC.chainId,
           toTokenAddress: HYPERLIQUID_USDC.address,
           toAddress: address,
-          options: { integrator: 'test-app' },
+          options: {
+            integrator: 'test-app',
+            bridges: { deny: ['polymerStandard'] },
+          },
         },
       ])
     })
@@ -382,6 +422,109 @@ describe('PerpsClient.planDeposit', () => {
       ).rejects.toMatchObject({ code: PerpsErrorCode.ValidationError })
     })
 
+    it.each([
+      ['step', lifiStep('polymerStandard', 'stargate')],
+      ['included step', lifiStep('lifi', 'polymerStandard')],
+      [
+        'step without included steps',
+        {
+          ...lifiStep('polymerStandard', 'stargate'),
+          includedSteps: undefined,
+        } as unknown as LiFiStep,
+      ],
+      [
+        'step toolDetails key',
+        {
+          ...lifiStep('lifi', 'stargate'),
+          toolDetails: { key: 'polymerStandard', name: 'Polymer', logoURI: '' },
+        },
+      ],
+    ])('rejects a caller route whose %s uses a denied bridge', async (_, step) => {
+      mockLifi()
+      const { client } = clientWith(flows.hyperliquid)
+      await expect(
+        plan(client, sources.arbitrumUsdc, {
+          route: route(sources.arbitrumUsdc, HYPERLIQUID_USDC, {
+            id: 'caller-route',
+            steps: [step],
+          }),
+        })
+      ).rejects.toMatchObject({
+        code: PerpsErrorCode.ValidationError,
+        message:
+          "Route 'caller-route' uses the denied bridge 'polymerStandard'.",
+      })
+    })
+
+    it('rejects a caller route whose step names a denied bridge in another case', async () => {
+      mockLifi()
+      const { client } = clientWith(flows.hyperliquid)
+      await expect(
+        plan(client, sources.arbitrumUsdc, {
+          route: route(sources.arbitrumUsdc, HYPERLIQUID_USDC, {
+            id: 'caller-route',
+            steps: [lifiStep('PolymerStandard', 'stargate')],
+          }),
+        })
+      ).rejects.toMatchObject({
+        code: PerpsErrorCode.ValidationError,
+        message:
+          "Route 'caller-route' uses the denied bridge 'PolymerStandard'.",
+      })
+    })
+
+    it('accepts a caller route without included steps that uses no denied bridge', async () => {
+      mockLifi()
+      const passed = route(sources.arbitrumUsdc, HYPERLIQUID_USDC, {
+        steps: [
+          { ...lifiStep('stargate', 'stargate'), includedSteps: undefined },
+        ] as unknown as LiFiStep[],
+      })
+      const { client } = clientWith(flows.hyperliquid)
+      await expect(
+        plan(client, sources.arbitrumUsdc, { route: passed })
+      ).resolves.toMatchObject({ steps: [{ kind: 'lifiSwap', route: passed }] })
+    })
+
+    it('skips a recommended route that uses a denied bridge', async () => {
+      const deniedRoute = route(sources.arbitrumUsdc, HYPERLIQUID_USDC, {
+        id: 'denied-route',
+        steps: [lifiStep('lifi', 'polymerStandard')],
+      })
+      const allowedRoute = route(sources.arbitrumUsdc, HYPERLIQUID_USDC, {
+        id: 'allowed-route',
+        steps: [lifiStep('stargate', 'stargate')],
+      })
+      mockLifi([deniedRoute, allowedRoute])
+      const { client } = clientWith(flows.hyperliquid)
+      await expect(plan(client, sources.arbitrumUsdc)).resolves.toMatchObject({
+        steps: [{ kind: 'lifiSwap', route: allowedRoute }],
+      })
+    })
+
+    it('throws RouteNotFound when every recommended route uses a denied bridge', async () => {
+      mockLifi([
+        route(sources.arbitrumUsdc, HYPERLIQUID_USDC, {
+          steps: [lifiStep('polymerStandard', 'stargate')],
+        }),
+      ])
+      const { client } = clientWith(flows.hyperliquid)
+      await expect(plan(client, sources.arbitrumUsdc)).rejects.toMatchObject({
+        code: PerpsErrorCode.RouteNotFound,
+      })
+    })
+
+    it('accepts a caller route whose steps use no denied bridge', async () => {
+      mockLifi()
+      const passed = route(sources.arbitrumUsdc, HYPERLIQUID_USDC, {
+        steps: [lifiStep('stargate', 'stargate')],
+      })
+      const { client } = clientWith(flows.hyperliquid)
+      await expect(
+        plan(client, sources.arbitrumUsdc, { route: passed })
+      ).resolves.toMatchObject({ steps: [{ kind: 'lifiSwap', route: passed }] })
+    })
+
     it('reads LI.FI with the client API key and the default integrator', async () => {
       let headers: Headers | undefined
       let body: { options?: { integrator?: string } } | undefined
@@ -408,7 +551,10 @@ describe('PerpsClient.planDeposit', () => {
         steps: [{ kind: 'lifiSwap', route: hyperliquidRoute }],
       })
       expect(headers?.get('x-lifi-api-key')).toBe('test-key')
-      expect(body?.options).toEqual({ integrator: 'perps-sdk' })
+      expect(body?.options).toEqual({
+        integrator: 'perps-sdk',
+        bridges: { deny: ['polymerStandard'] },
+      })
     })
 
     it('throws RouteNotFound when LI.FI offers no route', async () => {
@@ -491,7 +637,10 @@ describe('PerpsClient.planDeposit', () => {
           toChainId: 1,
           toTokenAddress: zeroAddress,
           toAddress: address,
-          options: { integrator: 'test-app' },
+          options: {
+            integrator: 'test-app',
+            bridges: { deny: ['polymerStandard'] },
+          },
         },
       ])
     })
@@ -747,6 +896,29 @@ describe('PerpsClient.planDeposit', () => {
       expect(routeRequests).toEqual([])
     })
 
+    it('rejects a caller route for the funding swap that uses a denied bridge', async () => {
+      mockLifi()
+      mockGasChain(1, {
+        suggestion,
+        balance: 2_000_000_000_000_000n,
+        baseFeePerGas: 1_000_000_000n,
+        maxPriorityFeePerGas: 0n,
+      })
+      const { client } = clientWith(flows.lighterPipeline)
+      await expect(
+        plan(client, sources.arbitrumUsdc, {
+          route: route(sources.arbitrumUsdc, ETHEREUM_USDC, {
+            id: 'caller-route',
+            steps: [lifiStep('polymerStandard', 'stargate')],
+          }),
+        })
+      ).rejects.toMatchObject({
+        code: PerpsErrorCode.ValidationError,
+        message:
+          "Route 'caller-route' uses the denied bridge 'polymerStandard'.",
+      })
+    })
+
     it('refuels on the LI.FI suggestion when it covers the declared gas', async () => {
       // 344,195 units × (2 × 1 gwei + 2 gwei floor) = 0.00137678 ETH, below
       // the 0.002 ETH suggestion. The deficit of 0.001 ETH is worth $2 pro
@@ -772,8 +944,16 @@ describe('PerpsClient.planDeposit', () => {
         ],
       })
       expect(routeRequests).toMatchObject([
-        { fromAmount: '2400000', toTokenAddress: zeroAddress },
-        { fromAmount: '100000000', toTokenAddress: ETHEREUM_USDC.address },
+        {
+          fromAmount: '2400000',
+          toTokenAddress: zeroAddress,
+          options: { bridges: { deny: ['polymerStandard'] } },
+        },
+        {
+          fromAmount: '100000000',
+          toTokenAddress: ETHEREUM_USDC.address,
+          options: { bridges: { deny: ['polymerStandard'] } },
+        },
       ])
     })
 

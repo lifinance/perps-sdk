@@ -21,6 +21,7 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { signingKey } from '../test/fixtures/starkFixtures.js'
 import {
+  bigId,
   MARKETS_RESPONSE,
   OPEN_ORDERS,
   OPEN_POSITION,
@@ -348,6 +349,151 @@ describe('extendedProvider', () => {
 
       expect(calls.map((call) => call.path)).toEqual(['/api/v1/user/orders'])
       expect(orders).toHaveLength(3)
+    })
+  })
+
+  describe('filledQty', () => {
+    const row = (id: string, status: string) => ({
+      ...OPEN_ORDERS[1],
+      id: bigId(id),
+      type: 'LIMIT',
+      status,
+    })
+
+    it('reads an absent filledQty as zero only on an unfilled status', async () => {
+      stubFetch({
+        '/api/v1/user/orders': {
+          body: venueBody([
+            row('2123010000000000021', 'NEW'),
+            row('2123010000000000022', 'UNTRIGGERED'),
+          ]),
+        },
+        '/api/v1/user/orders/history': {
+          body: venueBody([
+            row('2123010000000000023', 'FILLED'),
+            row('2123010000000000024', 'CANCELLED'),
+            row('2123010000000000025', 'PARTIALLY_FILLED'),
+            row('2123010000000000026', 'EXPIRED'),
+            row('2123010000000000027', 'REJECTED'),
+          ]),
+        },
+      })
+      const { provider } = await setup()
+
+      const { orders } = await provider.getOrders({ address: ADDRESS })
+
+      expect(orders.map((order) => [order.orderId, order.filledSize])).toEqual([
+        ['2123010000000000021', '0'],
+        ['2123010000000000022', '0'],
+      ])
+    })
+
+    it('getOrder fails a filled row without filledQty', async () => {
+      stubFetch({
+        '/api/v1/user/orders/2123010000000000023': {
+          body: venueBody(row('2123010000000000023', 'FILLED')),
+        },
+      })
+      const { provider } = await setup()
+
+      await expect(
+        provider.getOrder({ address: ADDRESS, id: '2123010000000000023' })
+      ).rejects.toMatchObject({
+        message: 'Extended FILLED order 2123010000000000023 has no filledQty.',
+      })
+    })
+  })
+
+  describe('TWAP', () => {
+    const twapRow = (id: string, status: string, filledQty: string) => ({
+      id: bigId(id),
+      accountId: 330870,
+      market: 'BTC-USD',
+      type: 'TWAP',
+      side: 'BUY',
+      status,
+      qty: '0.01',
+      filledQty,
+      averagePrice: '64000',
+      twap: { durationSeconds: 1800, frequencySeconds: 30, randomise: false },
+      reduceOnly: false,
+      postOnly: false,
+      timeInForce: 'GTT',
+      createdTime: 1794990000000,
+      updatedTime: 1794990600000,
+      expireTime: 1797582000000,
+    })
+
+    it('maps open and history TWAP rows', async () => {
+      stubFetch({
+        '/api/v1/user/orders': {
+          body: venueBody([
+            twapRow('2123010000000000031', 'PARTIALLY_FILLED', '0.004'),
+          ]),
+        },
+        '/api/v1/user/orders/history': {
+          body: venueBody([twapRow('2123010000000000032', 'FILLED', '0.01')]),
+        },
+      })
+      const { provider } = await setup()
+
+      const { orders } = await provider.getOrders({ address: ADDRESS })
+
+      expect(orders).toMatchObject([
+        {
+          orderId: '2123010000000000031',
+          type: OrderType.TWAP,
+          status: OrderStatus.PARTIALLY_FILLED,
+          originalSize: '0.01',
+          filledSize: '0.004',
+          remainingSize: '0.006',
+          averagePrice: '64000',
+          durationSeconds: 1800,
+          startedAt: new Date(1794990000000).toISOString(),
+        },
+        {
+          orderId: '2123010000000000032',
+          type: OrderType.TWAP,
+          status: OrderStatus.FILLED,
+          remainingSize: '0',
+          durationSeconds: 1800,
+        },
+      ])
+      expect(orders[0]).not.toHaveProperty('timeInForce')
+    })
+
+    it('getOrder fails a TWAP row without twap', async () => {
+      const { twap: _twap, ...row } = twapRow('2123010000000000033', 'NEW', '0')
+      stubFetch({
+        '/api/v1/user/orders/2123010000000000033': { body: venueBody(row) },
+      })
+      const { provider } = await setup()
+
+      await expect(
+        provider.getOrder({ address: ADDRESS, id: '2123010000000000033' })
+      ).rejects.toMatchObject({ code: PerpsErrorCode.SDKError })
+    })
+  })
+
+  it('maps a TOB row to POST_ONLY', async () => {
+    stubFetch({
+      '/api/v1/user/orders/2123010000000000041': {
+        body: venueBody({
+          ...OPEN_ORDERS[1],
+          id: bigId('2123010000000000041'),
+          type: 'LIMIT',
+          status: 'NEW',
+          timeInForce: 'TOB',
+        }),
+      },
+    })
+    const { provider } = await setup()
+
+    await expect(
+      provider.getOrder({ address: ADDRESS, id: '2123010000000000041' })
+    ).resolves.toMatchObject({
+      type: OrderType.LIMIT,
+      timeInForce: TimeInForce.POST_ONLY,
     })
   })
 

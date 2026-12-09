@@ -425,6 +425,8 @@ let maxOrderSizeResponse: { body: unknown; status: number }
 let leverageResponse: { body: unknown; status: number }
 /** `GET /v1/perps/fills` result rows. */
 let fillsResult: OndoFill[]
+/** `GET /v1/perps/fills` `pageInfo.nextCursor`; Ondo sends `''` on the last page. */
+let fillsNextCursor: string
 /** `GET /v1/perps/mark_prices` response body and HTTP status. */
 let markPricesResponse: { body: unknown; status: number }
 /** `GET /status` answer: `serverTime` is the client clock moved by `offsetMs`. */
@@ -485,6 +487,7 @@ beforeEach(() => {
   maxOrderSizeResponse = { body: envelope(MAX_ORDER_SIZES_RESULT), status: 200 }
   leverageResponse = { body: envelope(LEVERAGE_RESULT), status: 200 }
   fillsResult = [FILL_RESULT]
+  fillsNextCursor = 'fills-cur-2'
   markPricesResponse = { body: envelope(MARK_PRICES_RESULT), status: 200 }
   statusAnswer = { offsetMs: 0, status: 200 }
   fetchMock = vi.fn(async (url: string | URL, init?: RequestInit) => {
@@ -544,7 +547,7 @@ beforeEach(() => {
       return respond({
         success: true,
         result: fillsResult,
-        pageInfo: { nextCursor: 'fills-cur-2' },
+        pageInfo: { nextCursor: fillsNextCursor },
       })
     }
     if (u.includes('/v1/perps/funding_fees')) {
@@ -648,12 +651,6 @@ describe('OndoProvider — order snapping and liquidation surface', () => {
     const provider = ondoProvider()
     expect(provider.snapOrderPrice(market, '201.555')).toBe('201.56')
     expect(provider.snapOrderSize(market, '0.129')).toBe('0.12')
-  })
-
-  it('keeps the trigger type on a modify and takes no market slippage', () => {
-    expect(ondoProvider().triggerOrders).toEqual({
-      modifyCanChangeType: false,
-    })
   })
 
   it('snaps an off-grid price through safeSnapOrderPrice', () => {
@@ -2039,19 +2036,16 @@ describe('OndoProvider — resolveActionRequest', () => {
     ).resolves.toEqual({})
   })
 
-  it.each([
-    ActionType.UPDATE_LEVERAGE,
-    ActionType.PLACE_ORDER,
-  ])('contributes no IMF to the leverage params of %s', async (action) => {
+  it('contributes no IMF to the leverage params of UPDATE_LEVERAGE', async () => {
     const { provider } = await loggedInProvider()
 
     await expect(
-      provider.resolveActionRequest!(action, ADDRESS, PerpsSigner.USER, {
-        market: { marketId: 'BTC', categoryId: 'ondo' },
-        leverage: 15,
-        side: OrderSide.BUY,
-        size: '1',
-      })
+      provider.resolveActionRequest!(
+        ActionType.UPDATE_LEVERAGE,
+        ADDRESS,
+        PerpsSigner.USER,
+        { market: { marketId: 'BTC', categoryId: 'ondo' }, leverage: 15 }
+      )
     ).resolves.toEqual({})
   })
 
@@ -2301,6 +2295,15 @@ describe('OndoProvider — getFills', () => {
     expect(fills.items[0]).not.toHaveProperty('returnOnEquity')
     warn.mockRestore()
   })
+
+  it('ends the fills pages when Ondo sends an empty nextCursor', async () => {
+    fillsNextCursor = ''
+    const { provider } = await loggedInProvider()
+    const fills = await provider.getFills({ address: ADDRESS, limit: 20 })
+
+    expect(fills.items).toHaveLength(1)
+    expect(fills.pagination).toEqual({ limit: 20, hasMore: false })
+  })
 })
 
 describe('OndoProvider — getPortfolioHistory', () => {
@@ -2308,13 +2311,13 @@ describe('OndoProvider — getPortfolioHistory', () => {
     {
       timestamp: Date.parse('2025-03-04T00:00:00Z'),
       accountValue: '4800.00',
-      pnl: '180.00',
+      pnl: '0',
       netTransfers: '0',
     },
     {
       timestamp: Date.parse('2025-03-05T00:00:00Z'),
       accountValue: '4950.00',
-      pnl: '232.00',
+      pnl: '52',
       netTransfers: '0',
     },
   ]
@@ -2335,7 +2338,7 @@ describe('OndoProvider — getPortfolioHistory', () => {
       range,
       points: EXPECTED_POINTS,
       volume,
-      totalPnl: '232.00',
+      totalPnl: '52',
     })
 
     const graphCall = recorded.find((r) =>

@@ -68,6 +68,7 @@ const twapStatus = (status: string): OrderStatus => {
   switch (status) {
     case 'running':
       return OrderStatus.OPEN
+    case 'finished':
     case 'completed':
       return OrderStatus.FILLED
     case 'cancelled':

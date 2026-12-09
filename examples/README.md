@@ -18,7 +18,7 @@ The agent, API key, and session examples use `LocalJSONFileAdapter` from `@lifi/
 | [Deposit](./hyperliquid/04-deposit.ts) | Use the destination from `getDepositFlow` to deposit Arbitrum USDC through LI.FI. The wallet needs ETH for gas. |
 | [Account data](./hyperliquid/05-account-data.ts) | Read account state, positions, orders, fills, activity, portfolio history, and market settings. |
 | [Limit order](./hyperliquid/06-limit-order.ts) | Place a post-only order, then read, modify, and cancel it. Use a buy price below the best ask. |
-| [Position lifecycle](./hyperliquid/07-position-lifecycle.ts) | Open a position with leverage, take-profit, and stop-loss. Close it with a reduce-only order. Start with no position in that market. |
+| [Position lifecycle](./hyperliquid/07-position-lifecycle.ts) | Set the leverage with `UPDATE_LEVERAGE`. Open a position with take-profit and stop-loss. Close it with a reduce-only order. Start with no position in that market. |
 | [TWAP order](./hyperliquid/08-twap-order.ts) | Place and cancel a TWAP order. The venue can fill a slice before the cancel. |
 | [Account stream](./hyperliquid/09-account-stream.ts) | Subscribe to orders, fills, positions, the account summary, and the amount available to trade. |
 | [Withdrawal](./hyperliquid/10-withdraw.ts) | Read withdrawable balances and withdraw USDC to the wallet on Arbitrum. |
@@ -53,7 +53,7 @@ The account, trading, withdrawal, and transfer examples use the API key that the
 | [Deposit](./lighter/04-deposit.ts) | Use the destination from `getDepositFlow` to deposit Arbitrum USDC through LI.FI to an existing account. The wallet needs ETH for gas. |
 | [Account data](./lighter/05-account-data.ts) | Read account state, positions, orders, fills, activity, portfolio history, and market settings. |
 | [Limit order](./lighter/06-limit-order.ts) | Place a post-only order and read it by its placement reference. Modify and cancel it with its market ID. Use a buy price below the best ask. |
-| [Position lifecycle](./lighter/07-position-lifecycle.ts) | Open an isolated position with leverage, take-profit, and stop-loss. Each market TP/SL leg gives a slippage-adjusted `limitPrice`. Close the position with a reduce-only order. Start with no position in that market. |
+| [Position lifecycle](./lighter/07-position-lifecycle.ts) | Set an isolated leverage with `UPDATE_LEVERAGE`. Open a position with take-profit and stop-loss. Each market TP/SL leg gives a slippage-adjusted `limitPrice`. Close the position with a reduce-only order. Start with no position in that market. |
 | [TWAP order](./lighter/08-twap-order.ts) | Place and cancel a TWAP order. The venue can fill a slice before the cancel. |
 | [Account stream](./lighter/09-account-stream.ts) | Subscribe to orders, fills, positions, and the account summary. Lighter does not stream `availableToTrade` or `spotBalances`. |
 | [Withdrawal](./lighter/10-withdraw.ts) | Read the withdrawal types and withdraw USDC to the wallet on Ethereum. Select `STANDARD` or `FAST` in `settings`. Lighter must offer the selected type. |
@@ -92,7 +92,7 @@ The account examples use the API key from Lighter RH onboarding. This folder has
 | [Deposit](./lighter-rh/04-deposit.ts) | Use `getDepositFlow` and `perps.execute` to deposit USDG on Robinhood Chain. |
 | [Account data](./lighter-rh/05-account-data.ts) | Read account state, positions, orders, fills, activity, portfolio history, and market settings. |
 | [Limit order](./lighter-rh/06-limit-order.ts) | Place a post-only order, read it by its placement reference, then modify and cancel it with its market ID. |
-| [Position lifecycle](./lighter-rh/07-position-lifecycle.ts) | Open an isolated position with leverage and take-profit and stop-loss orders. Close it with a reduce-only order. |
+| [Position lifecycle](./lighter-rh/07-position-lifecycle.ts) | Set an isolated leverage with `UPDATE_LEVERAGE`. Open a position with take-profit and stop-loss orders. Close it with a reduce-only order. |
 | [TWAP order](./lighter-rh/08-twap-order.ts) | Place and cancel a TWAP order. The venue can fill a slice before the cancel. |
 | [Account stream](./lighter-rh/09-account-stream.ts) | Subscribe to orders, fills, positions, and the account summary. |
 | [Withdrawal](./lighter-rh/10-withdraw.ts) | Read the available withdrawal types and withdraw USDG. Select a type the venue offers. |
@@ -114,7 +114,7 @@ The Ondo provider keeps no session in memory. Each Ondo example that reads the a
 | [Deposit](./ondo/04-deposit.ts) | Use the destination from `getDepositFlow` to deposit Arbitrum USDC to an existing account through LI.FI. The wallet needs ETH for gas. |
 | [Account data](./ondo/05-account-data.ts) | Read account state, positions, orders, fills, activity, portfolio history, and market settings. The reads need the session from onboarding. |
 | [Limit order](./ondo/06-limit-order.ts) | Place a post-only order, then read and cancel it. Ondo has no order modification. Use a buy price below the best ask. |
-| [Position lifecycle](./ondo/07-position-lifecycle.ts) | Open a cross-margin position with leverage and `MARKET` take-profit and stop-loss orders. Close it with a reduce-only order. Start with no position in that market. |
+| [Position lifecycle](./ondo/07-position-lifecycle.ts) | Set a cross-margin leverage with `UPDATE_LEVERAGE`. Open a position with `MARKET` take-profit and stop-loss orders. Close it with a reduce-only order. Start with no position in that market. |
 | [TWAP order](./ondo/08-twap-order.ts) | Place and cancel a TWAP order. The duration must be from 300 to 86400 seconds. The venue can fill a slice before the cancel. |
 | [Account stream](./ondo/09-account-stream.ts) | Subscribe to orders, fills, positions, and the account summary. |
 | [Withdrawal](./ondo/10-withdraw.ts) | Add the wallet to the Ondo withdrawal address book when `getWithdrawFlow` requires it. Then withdraw USDC to the wallet on Ethereum. |

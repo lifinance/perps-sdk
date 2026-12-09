@@ -122,7 +122,7 @@ negative when the rebate exceeds the fee.
 | `fullyfilled` | `FILLED` |
 | `canceled` | `CANCELLED`; `statusReason` gives a short display text for the venue `cancelReason` |
 | TWAP `running` | `OPEN`, or `PARTIALLY_FILLED` when the filled size is positive |
-| TWAP `completed` | `FILLED` |
+| TWAP `finished`, `completed` | `FILLED` |
 | TWAP `cancelled` | `CANCELLED`; `statusReason` gives a short display text for the venue `twapCancelReason` |
 | `pending` | `PENDING` |
 | An unknown status | The mapper throws `PerpsError` |
