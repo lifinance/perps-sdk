@@ -1,5 +1,22 @@
 # @lifi/perps-sdk
 
+## 39.2.0
+
+### Minor Changes
+
+- [#857](https://github.com/lifinance/perps-sdk/pull/857) [`b8b6c7e`](https://github.com/lifinance/perps-sdk/commit/b8b6c7e77683186634fd15b6686907fe48db842f) Thanks [@aaronmboyd](https://github.com/aaronmboyd)! - Expose `userRejected: true` on the deposit run and its failed step, even when the SDK keeps the run for a resume.
+
+- [#858](https://github.com/lifinance/perps-sdk/pull/858) [`540d272`](https://github.com/lifinance/perps-sdk/commit/540d272c3a40197aa5d6259140cda57c74353888) Thanks [@aaronmboyd](https://github.com/aaronmboyd)! - Add an optional `portfolio.historyRanges` rule and use the full SDK range list when the backend omits it.
+
+### Patch Changes
+
+- [#853](https://github.com/lifinance/perps-sdk/pull/853) [`7c805ea`](https://github.com/lifinance/perps-sdk/commit/7c805eafc5b86fd68019dae842971ff459b7a007) Thanks [@philippzentner](https://github.com/philippzentner)! - Use TypeScript 7 through TSRS to build the CommonJS, ESM, and declaration files. The package entry points stay the same.
+
+- [#851](https://github.com/lifinance/perps-sdk/pull/851) [`baea5f4`](https://github.com/lifinance/perps-sdk/commit/baea5f4ab9bdfe826566d635b47041317101bc5a) Thanks [@aaronmboyd](https://github.com/aaronmboyd)! - The `format*` functions now write all digits and the minus and plus signs of the `locale` option. Before, they wrote the fraction digits and the signs as ASCII text. For example, `formatNumber('-1234.5', { locale: 'sv-SE' })` gives `−1 234,50` with U+2212 MINUS SIGN.
+
+- Updated dependencies [[`7c805ea`](https://github.com/lifinance/perps-sdk/commit/7c805eafc5b86fd68019dae842971ff459b7a007), [`540d272`](https://github.com/lifinance/perps-sdk/commit/540d272c3a40197aa5d6259140cda57c74353888), [`1414282`](https://github.com/lifinance/perps-sdk/commit/141428228e944b0d73f1acd01fd1a48cce31f23c)]:
+  - @lifi/perps-types@33.1.0
+
 ## 39.1.0
 
 ### Minor Changes
