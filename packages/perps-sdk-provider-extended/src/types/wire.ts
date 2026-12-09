@@ -122,3 +122,12 @@ export interface ExtendedLeverage {
   market: string
   leverage: string
 }
+
+/** `error` of a v2 WebSocket JSON-RPC reply. @public */
+export interface ExtendedRpcError {
+  code?: number
+  message?: string
+}
+
+/** JSON-RPC error code that Extended returns for a refused account API key. */
+export const INVALID_AUTH_TOKEN_CODE = -32602

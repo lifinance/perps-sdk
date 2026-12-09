@@ -1,4 +1,8 @@
-import { createMemoryStorage, createPerpsClient } from '@lifi/perps-sdk'
+import {
+  createMemoryStorage,
+  createPerpsClient,
+  WS_CHANNEL_TEARDOWN_LINGER_MS,
+} from '@lifi/perps-sdk'
 import {
   type OrderbookResponse,
   OrderStatus,
@@ -515,18 +519,23 @@ describe('ExtendedWsProvider', () => {
       const refuse = (
         sent: Record<string, unknown>[],
         scope: string,
-        code: number
+        code?: number
       ) => {
         const request = sent.find(
           (frame) =>
             frame.method === 'subscribe' &&
             (frame.params as { scope: string }).scope === scope
         )
-        return `{"id":"${request?.id}","error":{"code":${code},"message":"Refused"},"jsonrpc":"2.0"}`
+        return JSON.stringify({
+          id: request?.id,
+          error: { code, message: 'Refused' },
+          jsonrpc: '2.0',
+        })
       }
 
       it('rejects the public channel with the Extended code and drops its wire', async () => {
         const { provider, feed, sent } = await setup()
+        const log = vi.spyOn(console, 'error').mockImplementation(() => {})
         const onError = vi.fn()
         await provider.subscribe(
           { dex: 'extended', channel: 'orderbook', marketId: 'ETH-USD' },
@@ -545,6 +554,80 @@ describe('ExtendedWsProvider', () => {
         })
         expect(Reflect.get(provider, 'wireSubs').size).toBe(0)
         expect(sent.map(({ method }) => method)).toEqual(['subscribe'])
+        expect(log).not.toHaveBeenCalled()
+      })
+
+      it('leaves the code out of the message when the reply has no code', async () => {
+        const { provider, feed, sent } = await setup()
+        const onError = vi.fn()
+        await provider.subscribe(
+          { dex: 'extended', channel: 'orderbook', marketId: 'ETH-USD' },
+          () => {},
+          undefined,
+          onError
+        )
+
+        feed(refuse(sent, 'orderbooks'))
+
+        expect(onError.mock.calls[0][0].message).toBe(
+          'Extended refused the orderbooks.ETH-USD subscription: Refused.'
+        )
+      })
+
+      it('rejects a two-wire channel once and drops both wires', async () => {
+        const { provider, feed, sent } = await setup()
+        const onError = vi.fn()
+        await provider.subscribe(
+          { dex: 'extended', channel: 'marketsContext' },
+          () => {},
+          undefined,
+          onError
+        )
+
+        feed(refuse(sent, 'funding-rates', 1001))
+
+        expect(onError).toHaveBeenCalledTimes(1)
+        expect(onError.mock.calls[0][0].code).toBe(
+          PerpsErrorCode.ExchangeRejected
+        )
+        expect(sent.at(-1)).toMatchObject({
+          method: 'unsubscribe',
+          params: { subscription: 'prices.mark.all' },
+        })
+        expect(Reflect.get(provider, 'wireSubs').size).toBe(0)
+      })
+
+      it('ignores a late refusal of an earlier request when the channel opened again', async () => {
+        const { provider, feed, sent } = await setup()
+        const log = vi.spyOn(console, 'error').mockImplementation(() => {})
+        const unsubscribe = await provider.subscribe(
+          { dex: 'extended', channel: 'orderbook', marketId: 'ETH-USD' },
+          () => {},
+          undefined,
+          () => {}
+        )
+        vi.useFakeTimers()
+        unsubscribe()
+        await vi.advanceTimersByTimeAsync(WS_CHANNEL_TEARDOWN_LINGER_MS)
+        vi.useRealTimers()
+        const onError = vi.fn()
+        await provider.subscribe(
+          { dex: 'extended', channel: 'orderbook', marketId: 'ETH-USD' },
+          () => {},
+          undefined,
+          onError
+        )
+        expect(sent.map(({ method }) => method)).toEqual([
+          'subscribe',
+          'unsubscribe',
+          'subscribe',
+        ])
+
+        feed(refuse(sent, 'orderbooks', 1001))
+
+        expect(onError).not.toHaveBeenCalled()
+        expect(Reflect.get(provider, 'wireSubs').size).toBe(1)
+        expect(log).toHaveBeenCalledTimes(1)
       })
 
       it('does not replay the refused wire on reconnect', async () => {
