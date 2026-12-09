@@ -469,11 +469,16 @@ kept at any age, so that `executeDeposit()` never replaces it with a second
 broadcast.
 
 An aborted `signal` stops the polling and keeps the saved state. The call
-rejects with the abort reason. An error after a step broadcast a transaction
-also keeps the saved state and rejects, so the consumer can resume. An error
-before any broadcast of the current step, for example a rejected signature,
-resolves with a `failed` state and removes the record. A failed storage write
-logs a warning and does not stop the run.
+rejects with the abort reason. If an error leaves a completed or in-flight
+transaction, the run stays saved for a resume and the call rejects. If no
+transaction remains, a step error resolves with a `failed` state and removes
+the record. A failed storage write logs a warning and does not stop the run.
+
+If a wallet rejection causes a step to fail, the run and its failed step
+have `userRejected: true`. Both keep the error text. Other failures omit
+`userRejected`. When a run stays saved after a wallet rejection, `onUpdate`
+and `getPendingDeposit()` expose the marker. `resumeDeposit()` clears the
+marker and its error text when it retries the failed step.
 
 Each step checks that the user wallet holds `plan.address` before it
 broadcasts. One `PerpsClient` runs one deposit per provider and address at a

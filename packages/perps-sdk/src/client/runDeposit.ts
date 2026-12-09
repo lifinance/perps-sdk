@@ -9,10 +9,12 @@ import {
 import {
   type ExecutionOptions,
   executeRoute,
+  LiFiErrorCode,
   type Route,
   type RouteExtended,
   resumeRoute,
   type SDKClient,
+  SDKError,
   stopRouteExecution,
 } from '@lifi/sdk'
 import {
@@ -21,6 +23,7 @@ import {
   type Hex,
   isAddressEqual,
   TransactionReceiptNotFoundError,
+  UserRejectedRequestError,
 } from 'viem'
 import { getChainId, getTransactionReceipt, writeContract } from 'viem/actions'
 import { PerpsError } from '../errors/PerpsError.js'
@@ -80,6 +83,26 @@ export interface DepositRunContext {
   /** @throws {PerpsError} `SDKError` when no user wallet is configured. */
   userWallet: () => PerpsClientSigner
   switchChain: SwitchChainHook | undefined
+}
+
+function isWalletRejection(error: unknown): boolean {
+  let seen: Set<object> | undefined
+  while (typeof error === 'object' && error !== null) {
+    if (
+      ('code' in error && error.code === UserRejectedRequestError.code) ||
+      (error instanceof SDKError &&
+        error.code === LiFiErrorCode.SignatureRejected)
+    ) {
+      return true
+    }
+    if (!('cause' in error) || seen?.has(error)) {
+      return false
+    }
+    seen ??= new Set()
+    seen.add(error)
+    error = error.cause
+  }
+  return false
 }
 
 /** The source-chain transaction of the route's last swap or bridge action. */
@@ -167,6 +190,27 @@ class DepositRun {
     try {
       this.options.signal?.throwIfAborted()
       if (this.state.phase === 'sending') {
+        if (this.state.userRejected) {
+          const {
+            error: _error,
+            userRejected: _userRejected,
+            ...state
+          } = this.state
+          this.update({
+            ...state,
+            steps: state.steps.map((step) => {
+              if (!step.userRejected) {
+                return step
+              }
+              const {
+                error: _error,
+                userRejected: _userRejected,
+                ...retry
+              } = step
+              return { ...retry, status: 'sending' }
+            }),
+          })
+        }
         for (let index = 0; index < this.state.plan.steps.length; index++) {
           if (this.state.steps[index].status === 'sent') {
             continue
@@ -175,22 +219,25 @@ class DepositRun {
             return this.state
           }
         }
-        this.update({ phase: 'sent' })
+        this.update({ ...this.state, phase: 'sent' })
       }
       await this.awaitCredit()
     } catch (error) {
-      // A run with a landed or in-flight transaction stays saved for a resume.
       if (
         isAbortRejection(error, this.options.signal) ||
-        this.state.phase === 'sent' ||
-        isRunInFlight(this.state)
+        this.state.phase === 'sent'
       ) {
         throw error
       }
+      const keepPending = isRunInFlight(this.state)
       this.failStep(
         this.state.steps.findIndex((step) => step.status !== 'sent'),
-        error instanceof Error ? error.message : String(error)
+        error,
+        keepPending
       )
+      if (keepPending) {
+        throw error
+      }
     } finally {
       await this.writes
     }
@@ -201,9 +248,8 @@ class DepositRun {
    * A failed storage write is logged and does not stop the run: the run
    * continues in memory, and the next write tries again.
    */
-  private update(patch: Partial<DepositRunState>): void {
-    this.state = { ...this.state, ...patch }
-    const { state } = this
+  private update(state: DepositRunState): void {
+    this.state = state
     const terminal = state.phase === 'credited' || state.phase === 'failed'
     this.writes = this.writes.then(() =>
       (terminal
@@ -218,19 +264,31 @@ class DepositRun {
 
   private updateStep(index: number, patch: Partial<DepositStepState>): void {
     this.update({
+      ...this.state,
       steps: this.state.steps.map((step, i) =>
         i === index ? { ...step, ...patch } : step
       ),
     })
   }
 
-  private failStep(index: number, message: string): void {
+  private failStep(index: number, error: unknown, keepPending = false): void {
+    const userRejected = isWalletRejection(error)
+    if (keepPending && !userRejected) {
+      return
+    }
+    const failure: Pick<DepositRunState, 'error' | 'userRejected'> = {
+      error: error instanceof Error ? error.message : String(error),
+    }
+    if (userRejected) {
+      failure.userRejected = true
+    }
     this.update({
+      ...this.state,
       steps: this.state.steps.map((step, i) =>
-        i === index ? { ...step, status: 'failed', error: message } : step
+        i === index ? { ...step, status: 'failed', ...failure } : step
       ),
-      phase: 'failed',
-      error: message,
+      phase: keepPending ? 'sending' : 'failed',
+      ...failure,
     })
   }
 
@@ -442,6 +500,7 @@ class DepositRun {
         const status = await client.getDepositStatus(statusParams, { signal })
         if (status === DepositStatus.FAILED) {
           this.update({
+            ...this.state,
             phase: 'failed',
             error: 'The venue reports that the deposit failed.',
           })
@@ -454,11 +513,11 @@ class DepositRun {
           signal,
         })
         if (accountCreated) {
-          this.update({ accountCreated: true })
+          this.update({ ...this.state, accountCreated: true })
         }
       }
       if (credited && (!plan.createsAccount || accountCreated)) {
-        this.update({ phase: 'credited' })
+        this.update({ ...this.state, phase: 'credited' })
         return
       }
       await sleep(DEPOSIT_POLL_INTERVAL_MS, signal)
@@ -483,9 +542,9 @@ class DepositRun {
 
 /**
  * Run `state` to `credited` or `failed`, saving it in `context.storage`
- * while it is neither. Rejects with the abort reason of `options.signal`,
- * and with an error that leaves a broadcast transaction in flight, keeping
- * the saved state for a resume.
+ * while it is neither. Rejects with the abort reason of `options.signal`.
+ * If an error leaves a completed or in-flight transaction, the run stays
+ * saved for a resume and the call rejects.
  */
 export function runDeposit(
   context: DepositRunContext,

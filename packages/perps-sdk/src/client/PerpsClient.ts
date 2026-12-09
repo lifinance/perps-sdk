@@ -1220,9 +1220,9 @@ export class PerpsClient {
    *   the wallet holds another account than `plan.address`, when a wallet
    *   without a `switchChain` hook is on another chain than a step needs, or
    *   when this client already runs a deposit for the same provider and
-   *   address. An error after a step broadcast a transaction keeps the
-   *   saved state for a resume; before any broadcast of the current step it
-   *   gives a `failed` state instead. Without the optional `@lifi/sdk` and
+   *   address. If an error leaves a completed or in-flight transaction,
+   *   the run stays saved for a resume and the call rejects. Otherwise, a
+   *   step error gives a `failed` state. Without the optional `@lifi/sdk` and
    *   `@lifi/sdk-provider-ethereum` peers, the import of those packages
    *   rejects.
    * @public

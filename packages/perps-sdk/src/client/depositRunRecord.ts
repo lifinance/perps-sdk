@@ -49,7 +49,8 @@ export function isDepositRunState(value: unknown): value is DepositRunState {
   if (typeof value !== 'object' || value === null) {
     return false
   }
-  const { plan, steps, phase, startedAt } = value as Partial<DepositRunState>
+  const { plan, steps, phase, startedAt, userRejected } =
+    value as Partial<DepositRunState>
   return (
     typeof plan === 'object' &&
     plan !== null &&
@@ -70,10 +71,12 @@ export function isDepositRunState(value: unknown): value is DepositRunState {
       (step) =>
         typeof step === 'object' &&
         step !== null &&
-        STEP_STATUSES.has(step.status)
+        STEP_STATUSES.has(step.status) &&
+        (step.userRejected === undefined || step.userRejected === true)
     ) &&
     typeof phase === 'string' &&
     PHASES.has(phase) &&
+    (userRejected === undefined || userRejected === true) &&
     typeof startedAt === 'number'
   )
 }
