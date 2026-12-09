@@ -2,10 +2,14 @@ import { DECIMAL_PATTERN, PerpsErrorCode } from '@lifi/perps-types'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { PerpsError } from '../errors/PerpsError.js'
 import {
+  bpsToFraction,
   decimalStringToScaledInteger,
+  fractionToBps,
   numberToDecimalString,
   roundDecimalString,
+  safeBpsToFraction,
   safeDecimalStringToScaledInteger,
+  safeFractionToBps,
   safeNumberToDecimalString,
   safeRoundDecimalString,
   safeScaledIntegerToDecimalString,
@@ -268,5 +272,74 @@ describe('safe convert functions', () => {
     expect(safeScaledIntegerToDecimalString('1.5', 6)).toBeUndefined()
     expect(safeNumberToDecimalString(Number.NaN)).toBeUndefined()
     expect(warn).toHaveBeenCalledTimes(4)
+  })
+})
+
+describe('bpsToFraction', () => {
+  it.each([
+    ['5', '0.0005'],
+    ['2.5', '0.00025'],
+    ['0', '0'],
+    ['-0', '0'],
+    ['0.000000015', '0.0000000000015'],
+    ['-3', '-0.0003'],
+    ['10000', '1'],
+    ['12.3400', '0.001234'],
+  ])('gives %s bps as the fraction %s', (bps, expected) => {
+    expect(bpsToFraction(bps)).toBe(expected)
+  })
+
+  it('keeps every digit past the default Big precision', () => {
+    expect(bpsToFraction('1.123456789012345678901234567')).toBe(
+      '0.0001123456789012345678901234567'
+    )
+  })
+
+  it.each(['', 'n/a', '1e3'])('throws ValidationError for %j', (bps) => {
+    expectValidationError(
+      () => bpsToFraction(bps),
+      /does not match the decimal pattern/
+    )
+  })
+
+  it('gives undefined in the safe form for invalid input', () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    expect(safeBpsToFraction('n/a')).toBeUndefined()
+    expect(safeBpsToFraction('5')).toBe('0.0005')
+  })
+})
+
+describe('fractionToBps', () => {
+  it.each([
+    ['0.0005', '5'],
+    ['0.00025', '2.5'],
+    ['0', '0'],
+    ['0.0000000000015', '0.000000015'],
+    ['-0.0003', '-3'],
+    ['1.5', '15000'],
+  ])('gives the fraction %s as %s bps', (fraction, expected) => {
+    expect(fractionToBps(fraction)).toBe(expected)
+  })
+
+  it.each([
+    '5',
+    '2.5',
+    '-0.000000015',
+    '1.123456789012345678901234567',
+  ])('gives %s back after a round trip', (bps) => {
+    expect(fractionToBps(bpsToFraction(bps))).toBe(bps)
+  })
+
+  it.each(['', 'n/a', '1e3'])('throws ValidationError for %j', (fraction) => {
+    expectValidationError(
+      () => fractionToBps(fraction),
+      /does not match the decimal pattern/
+    )
+  })
+
+  it('gives undefined in the safe form for invalid input', () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    expect(safeFractionToBps('1e3')).toBeUndefined()
+    expect(safeFractionToBps('0.0005')).toBe('5')
   })
 })

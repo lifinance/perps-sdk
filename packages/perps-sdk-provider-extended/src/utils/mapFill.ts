@@ -13,6 +13,7 @@ import {
   OrderSide,
 } from '@lifi/perps-types'
 import { type ExtendedTrade, ExtendedTradeType } from '../types/wire.js'
+import { mapSide } from './mapSide.js'
 
 // The liquidated account trades as the taker; the maker of a forced trade is
 // its counterparty (the Extended Vault, or the deleveraged profitable trader).
@@ -43,14 +44,14 @@ const mapFillLiquidation = (
  */
 export const mapFill = (trade: ExtendedTrade, market: MarketDisplay): Fill => {
   const asset = market.quoteAsset.displaySymbol
-  const isBuy = trade.side === 'BUY'
+  const side = mapSide(trade.side)
   const liquidation = mapFillLiquidation(trade)
   return buildFill(
     {
       id: String(trade.id),
       orderId: String(trade.orderId),
       market,
-      side: isBuy ? OrderSide.BUY : OrderSide.SELL,
+      side,
       size: trade.qty,
       price: trade.price,
       liquidity: trade.isTaker ? LiquidityRole.TAKER : LiquidityRole.MAKER,
@@ -59,7 +60,10 @@ export const mapFill = (trade: ExtendedTrade, market: MarketDisplay): Fill => {
       isDecimalStringGreaterThan(trade.builderFee, '0')
         ? { builderFee: { amount: trade.builderFee, asset } }
         : {}),
-      classification: isBuy ? FillClassification.BUY : FillClassification.SELL,
+      classification:
+        side === OrderSide.BUY
+          ? FillClassification.BUY
+          : FillClassification.SELL,
       createdAt: timestampToIsoString(trade.createdTime),
       ...(liquidation === undefined ? {} : { liquidation }),
     },

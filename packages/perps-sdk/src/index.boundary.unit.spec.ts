@@ -505,10 +505,14 @@ describe('compare gives booleans', () => {
 
 /** One sample call per `decimal/convert.ts` function. */
 const CONVERT_SAMPLES: Record<string, readonly unknown[]> = {
+  bpsToFraction: ['0.000000015'],
   decimalStringToScaledInteger: ['0.29', 2, 'truncate'],
+  fractionToBps: ['0.0000000000015'],
   numberToDecimalString: [1e-8],
   roundDecimalString: ['1.001', 2, 'up'],
+  safeBpsToFraction: ['0.000000015'],
   safeDecimalStringToScaledInteger: ['0.29', 2, 'truncate'],
+  safeFractionToBps: ['0.0000000000015'],
   safeNumberToDecimalString: [1e-8],
   safeRoundDecimalString: ['1.001', 2, 'up'],
   safeScaledIntegerToDecimalString: ['1234500000', 6],
@@ -635,7 +639,14 @@ describe('convert and wire give DecimalStrings', () => {
 })
 
 /** `<a>To<B>` converts between representations only, so both operands come from this closed set. */
-const REPRESENTATIONS = ['decimalString', 'number', 'scaledInteger', 'unknown']
+const REPRESENTATIONS = [
+  'bps',
+  'decimalString',
+  'fraction',
+  'number',
+  'scaledInteger',
+  'unknown',
+]
 const capitalise = (token: string): string =>
   token.charAt(0).toUpperCase() + token.slice(1)
 const VOCABULARY = new RegExp(
@@ -650,6 +661,8 @@ const throwingName = (name: string): string =>
 
 describe('the vocabulary pattern', () => {
   it.each([
+    'bpsToFraction',
+    'fractionToBps',
     'decimalStringToNumber',
     'decimalStringToScaledInteger',
     'numberToDecimalString',

@@ -1172,7 +1172,8 @@ export class PerpsClient {
    * The ordered steps that fund `params.address` at `params.provider` from
    * `params.source`: the venue deposit flow, the wallet's native gas on the
    * flow's chain, and the LI.FI route decide them. The plan is plain data
-   * that a runner executes and can save.
+   * that a runner executes and can save. Every LI.FI route request denies
+   * the bridges in `DEPOSIT_DENIED_BRIDGES`.
    *
    * @returns A `setupRequired` plan when the venue flow needs setup first,
    *   else a `ready` plan with `createsAccount` set when the provider reports
@@ -1180,7 +1181,8 @@ export class PerpsClient {
    * @throws {PerpsError} When the provider plugin is not registered or
    *   declares no deposit flow, when a venue read fails, when LI.FI offers no
    *   route (`RouteNotFound`), when `params.route` moves another asset or
-   *   `source.amount` is not a positive base-unit integer (`ValidationError`),
+   *   uses a denied bridge, or when `source.amount` is not a positive
+   *   base-unit integer (`ValidationError`),
    *   or when the wallet cannot pay the deposit gas or a refuel beside
    *   `source.amount` (`InsufficientBalance`). A LI.FI SDK or RPC read failure throws that
    *   library's own error. Without the optional `@lifi/sdk` peer, the import

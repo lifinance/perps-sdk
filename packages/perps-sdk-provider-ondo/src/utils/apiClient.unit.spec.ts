@@ -403,6 +403,20 @@ describe('OndoApiClient', () => {
     expect(page.pageInfo).toBeUndefined()
   })
 
+  it('returns no cursor on getPage for an empty pageInfo cursor', async () => {
+    const { client } = createClient([
+      jsonResponse({
+        success: true,
+        result: [{ orderId: 'ord-1' }],
+        pageInfo: { nextCursor: '', prevCursor: '' },
+      }),
+    ])
+
+    const page = await client.getPage('/v1/perps/orders')
+
+    expect(page.pageInfo).toEqual({})
+  })
+
   it('throws OndoApiError when getPage sees success: false', async () => {
     const { client } = createClient([
       jsonResponse({ success: false, error: 'nope', error_code: 'BAD' }),

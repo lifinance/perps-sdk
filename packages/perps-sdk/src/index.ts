@@ -51,10 +51,14 @@ export {
 } from './decimal/compare.js'
 export type { DecimalRounding } from './decimal/convert.js'
 export {
+  bpsToFraction,
   decimalStringToScaledInteger,
+  fractionToBps,
   numberToDecimalString,
   roundDecimalString,
+  safeBpsToFraction,
   safeDecimalStringToScaledInteger,
+  safeFractionToBps,
   safeNumberToDecimalString,
   safeRoundDecimalString,
   safeScaledIntegerToDecimalString,
@@ -378,6 +382,7 @@ export {
   ROBINHOOD_NATIVE_GAS,
   ROBINHOOD_USDG,
 } from './utils/depositAssets.js'
+export { DEPOSIT_DENIED_BRIDGES } from './utils/depositBridges.js'
 export {
   ExplorerChainId,
   explorerTxUrl,

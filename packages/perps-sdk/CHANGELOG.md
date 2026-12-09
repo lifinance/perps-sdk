@@ -1,5 +1,37 @@
 # @lifi/perps-sdk
 
+## 39.1.0
+
+### Minor Changes
+
+- [#844](https://github.com/lifinance/perps-sdk/pull/844) [`9eae772`](https://github.com/lifinance/perps-sdk/commit/9eae772a983c04f338d140523b9e78d1413bc5f0) Thanks [@aaronmboyd](https://github.com/aaronmboyd)! - `planDeposit` denies the `polymerStandard` bridge in each LI.FI route request: the refuel, the funding swap, and the LI.FI swap. This bridge settles in about 18 minutes, and that time is too long for a perps deposit.
+
+  - The new `DEPOSIT_DENIED_BRIDGES` constant holds the deny list.
+  - `planDeposit` rejects a caller route in `params.route` with `ValidationError` when a step or an included step of the route uses a denied bridge.
+  - `planDeposit` takes the first recommended route that uses no denied bridge. When every recommended route uses one, it throws `RouteNotFound`.
+  - The check reads the `tool` and the `toolDetails.key` of each step, with no case difference. `DEPOSIT_DENIED_BRIDGES` is frozen.
+
+- [#845](https://github.com/lifinance/perps-sdk/pull/845) [`6f7f014`](https://github.com/lifinance/perps-sdk/commit/6f7f014f01836a42a4ce4475eb8de5e72cb39625) Thanks [@aaronmboyd](https://github.com/aaronmboyd)! - Add `bpsToFraction` and `fractionToBps` with their `safe` forms. The two helpers change a `DecimalString` between basis points and a fraction with exact decimal arithmetic.
+
+## 39.0.0
+
+### Major Changes
+
+- [#839](https://github.com/lifinance/perps-sdk/pull/839) [`d247770`](https://github.com/lifinance/perps-sdk/commit/d2477708725dafe3554f178feb5cec77744b97d9) Thanks [@aaronmboyd](https://github.com/aaronmboyd)! - `PerpsProviderPlugin` has no `triggerOrders` member. The Hyperliquid, Lighter, Lighter RH, Ondo, and Extended providers do not declare it. Read the TP/SL rules of a provider from `Provider.rules.orders.trigger`, which `getProviders` gives. `LIGHTER_MARKET_SLIPPAGE_PERCENT` stays exported.
+
+- [#840](https://github.com/lifinance/perps-sdk/pull/840) [`409c8aa`](https://github.com/lifinance/perps-sdk/commit/409c8aa7d28a33be8db66aa3ed5809217c319a40) Thanks [@aaronmboyd](https://github.com/aaronmboyd)! - `PlaceOrderParams` has no `leverage`, `marginMode`, or `initialMarginFractionBps`. An order does not change the leverage settings of a market. `UpdateLeverageParams` keeps the three fields, and `UPDATE_LEVERAGE` works as before.
+
+  - `@lifi/perps-types`: the `PLACE_ORDER` params have no leverage settings.
+  - `@lifi/perps-sdk`: the `placeOrder` params have no `leverage` or `marginMode`.
+  - Lighter and Lighter RH add `initialMarginFractionBps` only to an `UPDATE_LEVERAGE` request.
+
+  Action: send `UPDATE_LEVERAGE` through `execute` before `placeOrder` when the order needs a different leverage or margin mode.
+
+### Patch Changes
+
+- Updated dependencies [[`d247770`](https://github.com/lifinance/perps-sdk/commit/d2477708725dafe3554f178feb5cec77744b97d9), [`056f465`](https://github.com/lifinance/perps-sdk/commit/056f46502c99461229c54fa7d1a944a55a6d82db), [`409c8aa`](https://github.com/lifinance/perps-sdk/commit/409c8aa7d28a33be8db66aa3ed5809217c319a40)]:
+  - @lifi/perps-types@33.0.0
+
 ## 38.0.0
 
 ### Major Changes

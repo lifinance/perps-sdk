@@ -31,6 +31,7 @@ import {
   HL_TWAP_SLICE_FILL_REFERENCE,
   USDC_ASSET,
 } from '../../test/fixtures.js'
+import { getAccountSummary } from '../accountSummary.js'
 import { getOrders } from '../services/getOrders.js'
 import type {
   HlFrontendOpenOrder,
@@ -5602,6 +5603,7 @@ describe('accountSummary channel', () => {
         },
       })
     )
+    getMockRwsInstance().simulateMessage(spotFrame('0xabc', []))
     await flushMicrotasks()
 
     expect(listener).toHaveBeenCalledWith({
@@ -5611,6 +5613,47 @@ describe('accountSummary channel', () => {
         availableMargin: '60',
         marginUsed: '940',
         unrealizedPnl: '100',
+      },
+    })
+  })
+
+  it('emits the perps equity summary without a client', async () => {
+    const provider = createProvider()
+    const listener = vi.fn()
+    await provider.subscribe(
+      { channel: 'accountSummary', dex: 'hyperliquid', address: '0xabc' },
+      listener
+    )
+
+    getMockRwsInstance().simulateMessage(
+      JSON.stringify({
+        channel: 'allDexsClearinghouseState',
+        data: {
+          user: '0xabc',
+          clearinghouseStates: [
+            [
+              '',
+              {
+                assetPositions: [],
+                marginSummary: {
+                  accountValue: '1000',
+                  totalMarginUsed: '940',
+                },
+              },
+            ],
+          ],
+        },
+      })
+    )
+    await flushMicrotasks()
+
+    expect(listener).toHaveBeenCalledWith({
+      channel: 'accountSummary',
+      data: {
+        portfolioValue: '1000',
+        availableMargin: '60',
+        marginUsed: '940',
+        unrealizedPnl: '0',
       },
     })
   })
@@ -5658,6 +5701,91 @@ describe('accountSummary channel', () => {
         },
       },
     })
+
+  it.each([
+    [null],
+    ['disabled'],
+    ['dexAbstraction'],
+  ])('streams the REST portfolio value, spot included, for %s accounts', async (mode) => {
+    abstractionFetchMock.mockResolvedValue(mode)
+    const provider = createEnrichingProvider()
+    try {
+      const listener = vi.fn()
+      await provider.subscribe(
+        { channel: 'accountSummary', dex: 'hyperliquid', address: '0xabc' },
+        listener
+      )
+      await flushMicrotasks()
+      getMockRwsInstance().simulateMessage(summaryFrame('0xabc'))
+      await flushMicrotasks()
+      getMockRwsInstance().simulateMessage(
+        spotFrame('0xabc', [{ coin: 'USDC', token: 0, total: '20', hold: '0' }])
+      )
+      await flushMicrotasks()
+
+      const usdc = {
+        providerId: 'hyperliquid',
+        id: '0',
+        displaySymbol: 'USDC',
+        logoURI: '',
+      }
+      const marginSummary = {
+        accountValue: '1000',
+        totalNtlPos: '0',
+        totalRawUsd: '1000',
+        totalMarginUsed: '940',
+      }
+      const rest = getAccountSummary(
+        {
+          provider: 'hyperliquid',
+          address: '0xabc',
+          balances: [],
+          collateralBalances: [
+            {
+              categoryId: 'hyperliquid',
+              asset: usdc,
+              units: '1000',
+              valueUsd: '1000',
+            },
+            { categoryId: 'spot', asset: usdc, units: '20', valueUsd: '20' },
+          ],
+          positions: [],
+          marginUsed: '940',
+          unrealizedPnl: '100',
+          feeTier: { maker: '0', taker: '0' },
+          config: {
+            provider: 'hyperliquid',
+            abstractionMode: mode,
+            agents: [],
+            dexStates: [
+              {
+                dex: '',
+                marginSummary,
+                crossMarginSummary: marginSummary,
+                crossMaintenanceMarginUsed: '0',
+                withdrawable: '60',
+              },
+            ],
+            pooledCollateral: false,
+          },
+        },
+        []
+      )
+      // Every frame carries the spot balance, so the total never drops.
+      expect(listener.mock.calls.map(([event]) => event.data)).toEqual([
+        {
+          portfolioValue: rest.portfolioValue,
+          availableMargin: '60',
+          marginUsed: '940',
+          unrealizedPnl: '100',
+        },
+      ])
+      expect(rest.portfolioValue).toBe('1020')
+    } finally {
+      provider.close()
+      abstractionFetchMock.mockReset()
+    }
+  })
 
   it.each([
     ['unifiedAccount'],
@@ -6120,6 +6248,10 @@ describe('accountSummary channel', () => {
   })
 
   it('retains early prices after external markets release until the final portfolio consumer leaves', async () => {
+    // Fake timers from the start: the spot revalue rides the throttled
+    // `marketsContext` delivery, so each price wait runs out the throttle gap
+    // instead of racing a real 1 s timer.
+    vi.useFakeTimers()
     abstractionFetchMock.mockResolvedValue('unifiedAccount')
     const provider = createEnrichingProvider([...HL_MARKETS, hypeSpot])
     try {
@@ -6129,7 +6261,7 @@ describe('accountSummary channel', () => {
         contextListener
       )
       await seedSpotPrice('40')
-      await vi.waitFor(() =>
+      await waitForMarketsContext(() =>
         expect(
           contextListener.mock.calls.at(-1)?.[0].data['@200']
         ).toBeDefined()
@@ -6144,10 +6276,9 @@ describe('accountSummary channel', () => {
         { channel: 'spotBalances', dex: 'hyperliquid', address: '0xabc' },
         spotListener
       )
-      await flushMicrotasks()
+      await vi.advanceTimersByTimeAsync(0)
       expect(priceMessages('subscribe')).toHaveLength(3)
 
-      vi.useFakeTimers()
       releaseMarkets()
       await vi.advanceTimersByTimeAsync(WS_CHANNEL_TEARDOWN_LINGER_MS * 2)
       expect(priceMessages('unsubscribe')).toEqual([])
@@ -6161,15 +6292,13 @@ describe('accountSummary channel', () => {
       releaseSummary()
       await vi.advanceTimersByTimeAsync(WS_CHANNEL_TEARDOWN_LINGER_MS * 2)
       expect(priceMessages('unsubscribe')).toEqual([])
-      vi.useRealTimers()
       await seedFast({ '@200': { midPx: '45' } })
-      await vi.waitFor(() =>
+      await waitForMarketsContext(() =>
         expect(spotListener.mock.calls.at(-1)?.[0].data[1].valueUsd).toBe(
           '4500'
         )
       )
 
-      vi.useFakeTimers()
       releaseSpot()
       await vi.advanceTimersByTimeAsync(WS_CHANNEL_TEARDOWN_LINGER_MS * 2)
       expect(priceMessages('unsubscribe')).toHaveLength(3)
@@ -6399,6 +6528,7 @@ describe('accountSummary channel', () => {
         },
       })
     )
+    getMockRwsInstance().simulateMessage(spotFrame('0xabc', []))
     await flushMicrotasks()
 
     expect(listener).toHaveBeenCalledWith({
@@ -6412,7 +6542,7 @@ describe('accountSummary channel', () => {
     })
   })
 
-  it('tears the spot pipeline down when a refresh resolves back to standard', async () => {
+  it('keeps the spot pipeline when a refresh resolves back to standard', async () => {
     vi.useFakeTimers()
     abstractionFetchMock.mockResolvedValue('unifiedAccount')
     try {
@@ -6442,23 +6572,17 @@ describe('accountSummary channel', () => {
       expect(listener).toHaveBeenCalledTimes(2)
       await vi.advanceTimersByTimeAsync(0)
 
-      // Refresh resolved standard: the pipeline released its spot wire and
-      // the equity summary flows straight from clearinghouse frames again.
-      const spotUnsubs = getMockRwsInstance()
+      // Refresh resolved standard: the spot wire stays open, and the summary
+      // adds the perps equity to the spot value at once.
+      const spotMessages = getMockRwsInstance()
         .sent.map((raw: string) => JSON.parse(raw))
         .filter((msg: any) => msg.subscription?.type === 'spotState')
-      expect(spotUnsubs).toEqual([
-        {
-          method: 'unsubscribe',
-          subscription: { type: 'spotState', user: '0xabc' },
-        },
-      ])
-      getMockRwsInstance().simulateMessage(summaryFrame('0xabc'))
-      await vi.advanceTimersByTimeAsync(0)
+      expect(spotMessages).toEqual([])
+      expect(listener).toHaveBeenCalledTimes(3)
       expect(listener).toHaveBeenLastCalledWith({
         channel: 'accountSummary',
         data: {
-          portfolioValue: '1000',
+          portfolioValue: '2000',
           availableMargin: '60',
           marginUsed: '940',
           unrealizedPnl: '100',
@@ -6536,7 +6660,32 @@ describe('accountSummary channel', () => {
     }
   })
 
-  it('re-reads the mode after the TTL, flipping the gate on an account-mode switch', async () => {
+  const usdcSpotFrame = () =>
+    spotFrame(
+      '0xabc',
+      [{ coin: 'USDC', token: 0, total: '1000', hold: '0' }],
+      '160'
+    )
+  const standardSummary = {
+    channel: 'accountSummary',
+    data: {
+      portfolioValue: '2000',
+      availableMargin: '60',
+      marginUsed: '940',
+      unrealizedPnl: '100',
+    },
+  }
+  const unifiedSummary = {
+    channel: 'accountSummary',
+    data: {
+      portfolioValue: '1000',
+      availableMargin: '160',
+      marginUsed: '940',
+      unrealizedPnl: '100',
+    },
+  }
+
+  it('re-reads the mode after the TTL, flipping the formula on an account-mode switch', async () => {
     vi.useFakeTimers()
     try {
       const provider = createEnrichingProvider()
@@ -6546,10 +6695,12 @@ describe('accountSummary channel', () => {
         listener
       )
 
-      // First read: standard mode → frames emit.
+      // First read: standard mode → perps equity plus spot value.
       getMockRwsInstance().simulateMessage(summaryFrame('0xabc'))
+      getMockRwsInstance().simulateMessage(usdcSpotFrame())
       await vi.advanceTimersByTimeAsync(0)
       expect(listener).toHaveBeenCalledTimes(1)
+      expect(listener).toHaveBeenLastCalledWith(standardSummary)
 
       // The user switches to unified mid-session (no resubscribe).
       abstractionFetchMock.mockResolvedValue('unifiedAccount')
@@ -6559,12 +6710,12 @@ describe('accountSummary channel', () => {
       // emits under the last-known mode rather than stalling.
       getMockRwsInstance().simulateMessage(summaryFrame('0xabc'))
       expect(listener).toHaveBeenCalledTimes(2)
+      expect(listener).toHaveBeenLastCalledWith(standardSummary)
       await vi.advanceTimersByTimeAsync(0)
 
-      // Refresh resolved: unified — frames are withheld from here on.
-      getMockRwsInstance().simulateMessage(summaryFrame('0xabc'))
-      await vi.advanceTimersByTimeAsync(0)
-      expect(listener).toHaveBeenCalledTimes(2)
+      // Refresh resolved: unified — the summary is spot-fed from here on.
+      expect(listener).toHaveBeenCalledTimes(3)
+      expect(listener).toHaveBeenLastCalledWith(unifiedSummary)
     } finally {
       vi.useRealTimers()
       abstractionFetchMock.mockReset()
@@ -6585,8 +6736,10 @@ describe('accountSummary channel', () => {
         vi.fn()
       )
       getMockRwsInstance().simulateMessage(summaryFrame('0xabc'))
+      getMockRwsInstance().simulateMessage(usdcSpotFrame())
       await vi.advanceTimersByTimeAsync(0)
       expect(listener).toHaveBeenCalledTimes(1)
+      expect(listener).toHaveBeenLastCalledWith(standardSummary)
 
       // The consumer observes an account-config change and resubscribes;
       // the gate re-reads immediately instead of waiting out the TTL.
@@ -6601,8 +6754,9 @@ describe('accountSummary channel', () => {
       await vi.advanceTimersByTimeAsync(0)
 
       getMockRwsInstance().simulateMessage(summaryFrame('0xabc'))
+      getMockRwsInstance().simulateMessage(usdcSpotFrame())
       await vi.advanceTimersByTimeAsync(0)
-      expect(relisten).not.toHaveBeenCalled()
+      expect(relisten).toHaveBeenLastCalledWith(unifiedSummary)
     } finally {
       vi.useRealTimers()
       abstractionFetchMock.mockReset()
@@ -6619,9 +6773,11 @@ describe('accountSummary channel', () => {
         listener
       )
       getMockRwsInstance().simulateMessage(summaryFrame('0xabc'))
+      getMockRwsInstance().simulateMessage(usdcSpotFrame())
       await vi.advanceTimersByTimeAsync(0)
       expect(abstractionFetchMock).toHaveBeenCalledTimes(1)
       expect(listener).toHaveBeenCalledTimes(1)
+      expect(listener).toHaveBeenLastCalledWith(standardSummary)
 
       // A config-change resubscribe joins the still-open channel (the first
       // listener never detached, so openChannel does not re-run) — the
@@ -6641,11 +6797,9 @@ describe('accountSummary channel', () => {
       await vi.advanceTimersByTimeAsync(0)
       expect(abstractionFetchMock).toHaveBeenCalledTimes(2)
 
-      // The re-read resolved unified: frames are withheld from here on.
-      getMockRwsInstance().simulateMessage(summaryFrame('0xabc'))
-      await vi.advanceTimersByTimeAsync(0)
-      expect(second).not.toHaveBeenCalled()
-      expect(listener).toHaveBeenCalledTimes(1)
+      // The re-read resolved unified: the summary is spot-fed from here on.
+      expect(second).toHaveBeenLastCalledWith(unifiedSummary)
+      expect(listener).toHaveBeenLastCalledWith(unifiedSummary)
     } finally {
       vi.useRealTimers()
       abstractionFetchMock.mockReset()
@@ -6676,6 +6830,7 @@ describe('accountSummary channel', () => {
       )
 
       getMockRwsInstance().simulateMessage(summaryFrame('0xabc'))
+      getMockRwsInstance().simulateMessage(spotFrame('0xabc', []))
       await flushMicrotasks()
       expect(listener).not.toHaveBeenCalled()
 

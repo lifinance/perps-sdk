@@ -11,7 +11,7 @@
 
 Core of the [LI.FI Perps SDK](https://public-perps-docs.mintlify.app/) — a TypeScript SDK for trading perpetuals across multiple DEXes through one unified interface.
 
-- **Unified API** across perpetual DEXes (Hyperliquid, Lighter, Ondo).
+- **Unified API** across perpetual DEXes (Extended, Hyperliquid, Lighter, Ondo).
 - **Provider plugins** — each DEX ships as a separate package you register on the client.
 - **Agent-based signing** — trades execute without per-order wallet popups (one-time wallet signature during setup).
 - **Two layers** — low-level service functions and the high-level `PerpsClient`.
@@ -42,6 +42,7 @@ route execution state that `executeDeposit()` and `resumeDeposit()` read.
 | Package | Install for |
 | --- | --- |
 | `@lifi/perps-sdk` | every project |
+| [`@lifi/perps-sdk-provider-extended`](https://www.npmjs.com/package/@lifi/perps-sdk-provider-extended) | Extended |
 | [`@lifi/perps-sdk-provider-hyperliquid`](https://www.npmjs.com/package/@lifi/perps-sdk-provider-hyperliquid) | Hyperliquid |
 | [`@lifi/perps-sdk-provider-lighter`](https://www.npmjs.com/package/@lifi/perps-sdk-provider-lighter) | Lighter |
 | [`@lifi/perps-sdk-provider-ondo`](https://www.npmjs.com/package/@lifi/perps-sdk-provider-ondo) | Ondo |
@@ -377,6 +378,11 @@ the token, the base-unit amount, and the recipient. A `venueDeposit` step holds
 the params of the venue `DEPOSIT` action. The planner takes the route in
 `params.route` for the `lifiSwap` or `fundingSwap` step when the caller passes
 one that moves the source to the destination, else the recommended LI.FI route.
+Each LI.FI route request denies the bridges in `DEPOSIT_DENIED_BRIDGES`
+(`polymerStandard`). The planner also checks each route: it takes the first
+recommended route that uses no denied bridge, and it rejects a caller route that
+uses one with `ValidationError`. The check reads the `tool` and the
+`toolDetails.key` of each step and included step, with no case difference.
 
 The flow decides the steps:
 
@@ -711,7 +717,7 @@ Each provider implements this required method without I/O or a default compariso
 Invalid or non-positive comparison inputs throw `ValidationError`.
 Lighter compares the encoded integer IMF with `initialMarginFractionBps`, without a decimal-place limit on the request. It rejects invalid requested leverage, a zero requested IMF, and a missing or invalid reported IMF. Order and display leverage do not affect the comparison.
 
-`MarketSettings.leverage` remains the request-compatible value for orders.
+`MarketSettings.leverage` remains the request-compatible value for `UPDATE_LEVERAGE`.
 Use `displayLeverage ?? leverage` for presentation; Lighter calculates `displayLeverage` directly from its native source at one decimal place.
 The comparison method does not change either value or confirm the margin mode.
 Call the bound provider directly and handle its errors at the operation boundary.
@@ -735,12 +741,13 @@ throws. It writes one warning per market, not one per call.
 A TP/SL leg (`TriggerOrderInput`) has an explicit `type`: `MARKET` or `LIMIT`.
 Its `takeProfit` or `stopLoss` key gives the TP or SL kind. `limitPrice` is
 the resting limit price of a `LIMIT` leg, and the slippage-adjusted limit
-price of a `MARKET` leg on a provider that takes one. A provider gives its
-TP/SL settings in `triggerOrders`. `modifyCanChangeType` tells if a modify can
-change the `type` of a trigger order. `marketSlippage` is present when a
-`MARKET` leg on the provider takes a slippage-adjusted `limitPrice`. It gives
-the `min`, `max`, `step` and `default` of the slippage input as percents
-(`'1'` is 1%). Calculate that price with the same pair as a market order:
+price of a `MARKET` leg on a provider that takes one. `getProviders` gives
+the TP/SL rules of each provider in `Provider.rules.orders.trigger`.
+`modifyChangesType` tells if a modify can change the `type` of a trigger
+order. `marketSlippagePct` is not `null` when a `MARKET` leg on the provider
+takes a slippage-adjusted `limitPrice`. It gives the `min`, `max`, `step` and
+`default` of the slippage input as percents (`'1'` is 1%). Calculate that
+price with the same pair as a market order:
 `snapOrderPrice(sdk, market, calculateSlippagePrice(triggerPrice, slippagePercent, isBuy))`,
 where `isBuy` is `true` for a buy trigger order.
 
@@ -802,6 +809,8 @@ with `'truncate'`, `'round'` (half-up), or `'up'` (away from zero), and keeps
 no trailing zeros.
 `numberToDecimalString(value)` spells a `number` from a venue or browser API as
 a plain decimal string, so `1e-7` becomes `'0.0000001'`.
+`bpsToFraction(bps)` and `fractionToBps(fraction)` change between basis points
+and a fraction with exact arithmetic, so `'5'` bps becomes `'0.0005'`.
 
 A provider plugin implements the same two rules for its own venue:
 `snapOrderPrice(market: Market, price: DecimalString): DecimalString` and
@@ -961,7 +970,7 @@ totals and WebSocket updates. It uses `safeX`, and the row stays.
 | ---------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
 | Arithmetic | `addDecimalString`, `addDecimalStrings`, `subtractDecimalString`, `multiplyDecimalString`, `divideDecimalString` (40 places, half-up), `divideDecimalStringRoundDown` (40 places, truncate) |
 | Compare    | `compareDecimalStrings`, `isDecimalStringEqual`, `isDecimalStringGreaterThan`, `isDecimalStringZero`, `isDecimalStringInteger`                 |
-| Convert    | `roundDecimalString`, `scaledIntegerToDecimalString`, `numberToDecimalString`, `decimalStringToNumber`, `decimalStringToScaledInteger`, `timestampToIsoString` |
+| Convert    | `roundDecimalString`, `scaledIntegerToDecimalString`, `numberToDecimalString`, `decimalStringToNumber`, `decimalStringToScaledInteger`, `bpsToFraction`, `fractionToBps`, `timestampToIsoString` |
 | Formulas   | every `calculate*`, `estimate*`, `annualizeFundingRate`, `buildQuote`, `resolveCloseSize` and `wouldImmediatelyLiquidate` in `math/`         |
 | Wire       | `calculateOrderAmounts`                                                                                                                      |
 
@@ -986,7 +995,7 @@ One verb names one kind of transformation.
 | Verb                        | Input → output                                     | Fallible                          | Example                                                    |
 | --------------------------- | -------------------------------------------------- | --------------------------------- | ---------------------------------------------------------- |
 | `parse<X>`                  | `string` → typed value, or `undefined` on garbage  | yes                               | `parseStoredRecord`                                        |
-| `<a>To<B>`                  | representation A → B, no domain meaning; A and B are each `scaledInteger`, `decimalString`, `number` or `unknown` | throws on invalid; `safe<a>To<B>` gives `undefined` | `scaledIntegerToDecimalString`, `numberToDecimalString`, `unknownToDecimalString` |
+| `<a>To<B>`                  | representation A → B, no domain meaning; A and B are each `scaledInteger`, `decimalString`, `number`, `unknown`, `bps` or `fraction` | throws on invalid; `safe<a>To<B>` gives `undefined` | `scaledIntegerToDecimalString`, `numberToDecimalString`, `unknownToDecimalString` |
 | `format<X>`                 | value → human string (grouped, localised)          | no; renders the value or a placeholder | `formatUsd`, `formatNumber`                                |
 | `snap<X>`                   | `DecimalString` → venue-grid `DecimalString`       | throws on a missing grid          | `snapOrderSize`, `snapOrderPrice`                          |
 | `calculate<X>`              | values → exact result by formula                   | throws; `safe` form               | `calculateNotionalValue`, `calculateOrderAmounts`          |
@@ -1190,16 +1199,16 @@ example stores the agent key with `LocalJSONFileAdapter`.
 ## Examples
 
 The [`examples/`](https://github.com/lifinance/perps-sdk/tree/main/examples)
-folder holds type-checked TypeScript examples. It has one folder for each
-provider:
+folder holds type-checked TypeScript examples in the folders below:
 
 - [`hyperliquid/`](https://github.com/lifinance/perps-sdk/tree/main/examples/hyperliquid): Hyperliquid, with `hyperliquidProvider()`.
 - [`lighter/`](https://github.com/lifinance/perps-sdk/tree/main/examples/lighter): Lighter mainnet, with `lighterProvider()`.
 - [`lighter-rh/`](https://github.com/lifinance/perps-sdk/tree/main/examples/lighter-rh): Lighter on Robinhood Chain, with `lighterRhProvider()`.
 - [`ondo/`](https://github.com/lifinance/perps-sdk/tree/main/examples/ondo): Ondo, with `ondoProvider()`.
 
-Each folder uses the same numbered file set. One number shows the same
-capability in each folder. Each file stands alone.
+The repository does not include an example folder for Extended.
+
+The folders use a common numbering scheme. Each file stands alone.
 
 | File | Shows |
 | --- | --- |
@@ -1224,7 +1233,7 @@ Some folders do not have each number:
 - Ondo has no `11`, `12`, or `13` example. Its `06-limit-order.ts` does not modify the order, because Ondo has no order modification.
 
 The README of the `examples/` folder gives the prerequisites and a table of
-common failures for each provider.
+common failures for the providers in the list above.
 
 ## Documentation
 

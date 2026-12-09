@@ -1,4 +1,5 @@
 import {
+  ActionType,
   absDecimalString,
   getPositions,
   isSubmittedOrAccepted,
@@ -56,14 +57,23 @@ if (existing.some((position) => position.market.id === market.marketId)) {
   throw new Error('Use a market with no open position.')
 }
 
+const updated = await perps.execute({
+  ...request,
+  action: ActionType.UPDATE_LEVERAGE,
+  params: { market, leverage, marginMode: MarginMode.ISOLATED },
+})
+if (updated.results.some((result) => !isSubmittedOrAccepted(result))) {
+  throw new Error('Check the leverage setting before you continue.', {
+    cause: updated.results,
+  })
+}
+
 const order = { ...request, market, type: OrderType.MARKET } as const
 const opened = await perps.placeOrder({
   ...order,
   side: OrderSide.BUY,
   size,
   price: settings.maxEntryPrice,
-  leverage,
-  marginMode: MarginMode.ISOLATED,
   takeProfit,
   stopLoss,
 })

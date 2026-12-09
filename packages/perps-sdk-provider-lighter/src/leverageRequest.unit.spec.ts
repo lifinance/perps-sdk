@@ -155,93 +155,65 @@ describe.each([
     ).toEqual(['1500', '667'])
   })
 
-  it('encodes the leverage of an order that sets a new leverage', async () => {
-    await placeOrder({ leverage: 15 })
-
-    expect(createActionBodies[0]).toMatchObject({
-      action: ActionType.PLACE_ORDER,
-      params: { leverage: 15, initialMarginFractionBps: '667' },
-    })
-  })
-
-  it('forwards the reported IMF of an order at the current leverage', async () => {
-    // 6.67x encodes to 1499, so the body proves forwarding, not re-encoding.
-    await placeOrder({ leverage: 6.67, initialMarginFractionBps: '1500' })
-
-    expect(createActionBodies[0]).toMatchObject({
-      params: { leverage: 6.67, initialMarginFractionBps: '1500' },
-    })
-  })
-
-  it('forwards a native-only order source as the hook contribution', async () => {
-    // The hook itself contributes the IMF, canonicalized, with no leverage.
+  it('sends an order request with no leverage settings', async () => {
+    const order = {
+      market: MARKET,
+      side: OrderSide.BUY,
+      type: OrderType.MARKET,
+      size: '1',
+    }
     await expect(
       factory().resolveActionRequest!(
         ActionType.PLACE_ORDER,
         ADDRESS,
         PerpsSigner.SDK,
-        {
-          market: MARKET,
-          side: OrderSide.BUY,
-          size: '1',
-          initialMarginFractionBps: '700.0',
-        }
-      )
-    ).resolves.toEqual({ params: { initialMarginFractionBps: '700' } })
-
-    await placeOrder({ initialMarginFractionBps: '700.0' })
-
-    expect(createActionBodies[0]).toMatchObject({
-      params: { initialMarginFractionBps: '700' },
-    })
-    expect(createActionBodies[0]).not.toHaveProperty('params.leverage')
-  })
-
-  it('contributes the encoded IMF for an order with a leverage choice', async () => {
-    await expect(
-      factory().resolveActionRequest!(
-        ActionType.PLACE_ORDER,
-        ADDRESS,
-        PerpsSigner.SDK,
-        { market: MARKET, side: OrderSide.BUY, size: '1', leverage: 14.9 }
-      )
-    ).resolves.toEqual({ params: { initialMarginFractionBps: '671' } })
-  })
-
-  it.each([
-    '0',
-    '-1',
-    '6.67',
-    '',
-    'abc',
-  ])('rejects the unusable native-only order IMF %j before any request', async (initialMarginFractionBps) => {
-    await expect(
-      placeOrder({ initialMarginFractionBps })
-    ).rejects.toMatchObject({ code: PerpsErrorCode.ValidationError })
-    expect(createActionBodies).toEqual([])
-  })
-
-  it.each([
-    ['absent', {}],
-    [
-      'explicitly undefined',
-      { leverage: undefined, initialMarginFractionBps: undefined },
-    ],
-  ])('sends no IMF on an order with %s leverage fields', async (_label, fields) => {
-    await expect(
-      factory().resolveActionRequest!(
-        ActionType.PLACE_ORDER,
-        ADDRESS,
-        PerpsSigner.SDK,
-        { market: MARKET, side: OrderSide.BUY, size: '1', ...fields }
+        order
       )
     ).resolves.toEqual({})
 
-    await placeOrder(fields)
+    await placeOrder({})
 
-    expect(createActionBodies[0]).not.toHaveProperty(
-      'params.initialMarginFractionBps'
-    )
+    expect(createActionBodies).toEqual([
+      {
+        provider: key,
+        address: ADDRESS,
+        action: ActionType.PLACE_ORDER,
+        params: order,
+      },
+    ])
+  })
+
+  it('encodes no IMF from stray leverage settings on an order', async () => {
+    const order = {
+      market: MARKET,
+      side: OrderSide.BUY,
+      type: OrderType.MARKET as const,
+      size: '1',
+      leverage: 15,
+    }
+    await expect(
+      factory().resolveActionRequest!(
+        ActionType.PLACE_ORDER,
+        ADDRESS,
+        PerpsSigner.SDK,
+        { ...order, initialMarginFractionBps: '1500' }
+      )
+    ).resolves.toEqual({})
+
+    await client().buildAction(ActionType.PLACE_ORDER, {
+      provider: key,
+      address: ADDRESS,
+      params: order,
+    })
+
+    expect(createActionBodies).toEqual([
+      {
+        provider: key,
+        address: ADDRESS,
+        action: ActionType.PLACE_ORDER,
+        params: order,
+      },
+    ])
   })
 
   it.each([
