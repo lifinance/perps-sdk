@@ -8,6 +8,7 @@ import {
 import { PerpsErrorCode } from '@lifi/perps-types'
 import {
   EXTENDED_DEFAULT_PAGE_LIMIT,
+  EXTENDED_MAX_PAGE_REQUESTS,
   EXTENDED_USER_AGENT,
 } from '../constants.js'
 import { parseVenueJson } from './parseVenueJson.js'
@@ -154,7 +155,7 @@ export class ExtendedApiClient {
     return envelope.data as T
   }
 
-  /** GET a paginated route; a page shorter than `limit` is the last one. */
+  /** GET a paginated route; the data ends at a page without a cursor or an empty page. */
   async getPage<T>(
     path: string,
     apiKey: string,
@@ -172,11 +173,68 @@ export class ExtendedApiClient {
     )
     const data = Array.isArray(envelope.data) ? (envelope.data as T[]) : []
     const cursor = envelope.pagination?.cursor
-    const isLastPage =
-      cursor === undefined ||
-      cursor === null ||
-      (typeof limit === 'number' && data.length < limit)
-    return { data, cursor: isLastPage ? undefined : String(cursor) }
+    // Extended caps some routes below `limit`, so a short page is not the last one.
+    if (cursor === undefined || cursor === null || data.length === 0) {
+      return { data, cursor: undefined }
+    }
+    if (typeof cursor !== 'string' && typeof cursor !== 'number') {
+      throw new PerpsError(
+        PerpsErrorCode.SDKError,
+        `Extended returned an invalid cursor on ${path}.`
+      )
+    }
+    return { data, cursor: String(cursor) }
+  }
+
+  /**
+   * Page through a newest-first route until `limit` items are on the page,
+   * `take` returns `'stop'`, the data ends, or {@link EXTENDED_MAX_PAGE_REQUESTS}
+   * requests ran. `onPage` counts the caller's items already on the page.
+   * Assumes the venue cursor is a row id: `cursor` is the id of the last row
+   * consumed, so a cursor walk takes each row once. `hasMore` without a
+   * `cursor` means the first row did not fit: resume from the start.
+   */
+  async walkPages<T extends { id: string | number }, U>(
+    path: string,
+    apiKey: string,
+    params: Record<string, string | number | undefined>,
+    limit: number,
+    take: (row: T) => U[] | 'stop',
+    onPage = 0
+  ): Promise<{ items: U[]; cursor: string | undefined; hasMore: boolean }> {
+    const items: U[] = []
+    let cursor = params.cursor
+    let lastId = params.cursor === undefined ? undefined : String(params.cursor)
+    const stopped = () => ({ items, cursor: lastId, hasMore: true })
+    const ended = () => ({ items, cursor: undefined, hasMore: false })
+    for (let request = 0; request < EXTENDED_MAX_PAGE_REQUESTS; request++) {
+      const page = await this.getPage<T>(path, apiKey, {
+        ...params,
+        cursor,
+        limit: limit - onPage,
+      })
+      for (const row of page.data) {
+        const taken = take(row)
+        if (taken === 'stop') {
+          return ended()
+        }
+        const count = onPage + items.length
+        if (count > 0 && count + taken.length > limit) {
+          return stopped()
+        }
+        items.push(...taken)
+        lastId = String(row.id)
+        if (onPage + items.length >= limit) {
+          return stopped()
+        }
+      }
+      if (page.cursor === undefined) {
+        return ended()
+      }
+      cursor = page.cursor
+      lastId = page.cursor
+    }
+    return stopped()
   }
 
   private async request(

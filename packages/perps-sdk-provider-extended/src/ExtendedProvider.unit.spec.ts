@@ -61,7 +61,15 @@ function stubFetch(venue: Record<string, Route>) {
         path,
         apiKey: new Headers(init?.headers).get('x-api-key'),
       })
-      const route = venue[path.split('?')[0]]
+      // A cursor request reads `<path>?cursor=<id>`, or an empty last page.
+      const [base, query] = path.split('?')
+      const cursor = new URLSearchParams(query).get('cursor')
+      const route =
+        cursor === null
+          ? venue[base]
+          : (venue[`${base}?cursor=${cursor}`] ?? {
+              body: '{"status":"OK","data":[]}',
+            })
       if (route === undefined) {
         return new Response('{"status":"ERROR","error":{"code":404}}', {
           status: 404,
@@ -515,6 +523,217 @@ describe('extendedProvider', () => {
     expect(pagination.hasMore).toBe(false)
   })
 
+  describe('pagination', () => {
+    const trade = (id: number, createdTime: number) => ({
+      id,
+      accountId: 330870,
+      market: 'BTC-USD',
+      orderId: id,
+      side: 'BUY',
+      price: '63000',
+      qty: '0.01',
+      fee: '0.3',
+      tradeType: 'TRADE',
+      createdTime,
+      isTaker: true,
+    })
+    const historyOrder = (id: number, status: string) => ({
+      ...OPEN_ORDERS[1],
+      id,
+      type: 'LIMIT',
+      status,
+      filledQty: '0',
+    })
+    const page = (data: unknown[], cursor?: unknown) =>
+      JSON.stringify({
+        status: 'OK',
+        data,
+        pagination: cursor === undefined ? {} : { cursor },
+      })
+
+    it('reads on after a page shorter than the limit that has a cursor', async () => {
+      const calls = stubFetch({
+        '/api/v1/user/trades': { body: page([trade(9, 900)], 9) },
+        '/api/v1/user/trades?cursor=9': { body: page([trade(8, 800)], 8) },
+      })
+      const { provider } = await setup()
+
+      const { items, pagination } = await provider.getFills({
+        address: ADDRESS,
+        limit: 5,
+      })
+
+      expect(items.map((fill) => fill.id)).toEqual(['9', '8'])
+      expect(pagination).toEqual({ limit: 5, hasMore: false })
+      expect(calls).toHaveLength(3)
+    })
+
+    it('refuses a cursor that is not a string or a number', async () => {
+      stubFetch({
+        '/api/v1/user/trades': { body: page([trade(9, 900)], { id: 9 }) },
+      })
+      const { provider } = await setup()
+
+      await expect(
+        provider.getFills({ address: ADDRESS, limit: 5 })
+      ).rejects.toMatchObject({ code: PerpsErrorCode.SDKError })
+    })
+
+    it('getFills skips rows after the window and stops at the first row before it', async () => {
+      stubFetch({
+        '/api/v1/user/trades': {
+          body: page([trade(9, 900), trade(8, 800)], 8),
+        },
+        '/api/v1/user/trades?cursor=8': {
+          body: page([trade(7, 700), trade(6, 600)], 6),
+        },
+        '/api/v1/user/trades?cursor=6': {
+          body: page([trade(5, 500), trade(4, 400)], 4),
+        },
+      })
+      const { provider } = await setup()
+
+      const { items, pagination } = await provider.getFills({
+        address: ADDRESS,
+        limit: 10,
+        startTime: 550,
+        endTime: 750,
+      })
+
+      expect(items.map((fill) => fill.id)).toEqual(['7', '6'])
+      expect(pagination).toEqual({ limit: 10, hasMore: false })
+    })
+
+    it('getFills returns the cursor of the last row it took', async () => {
+      stubFetch({
+        '/api/v1/user/trades': {
+          body: page([trade(9, 900), trade(8, 800), trade(7, 700)], 7),
+        },
+      })
+      const { provider } = await setup()
+
+      const { items, pagination } = await provider.getFills({
+        address: ADDRESS,
+        limit: 2,
+      })
+
+      expect(items.map((fill) => fill.id)).toEqual(['9', '8'])
+      expect(pagination).toEqual({ limit: 2, hasMore: true, cursor: '8' })
+    })
+
+    it('getOrders with statuses reads past a page with no match', async () => {
+      stubFetch({
+        '/api/v1/user/orders/history': {
+          body: page([historyOrder(9, 'CANCELLED')], 9),
+        },
+        '/api/v1/user/orders/history?cursor=9': {
+          body: page([historyOrder(8, 'FILLED')], 8),
+        },
+      })
+      const { provider } = await setup()
+
+      const { orders, pagination } = await provider.getOrders({
+        address: ADDRESS,
+        statuses: [OrderStatus.FILLED],
+        limit: 5,
+      })
+
+      expect(orders.map((order) => order.orderId)).toEqual(['8'])
+      expect(pagination).toEqual({ limit: 5, hasMore: false })
+    })
+
+    it('getOrders returns each open and history order once, at most limit per page', async () => {
+      stubFetch({
+        '/api/v1/user/orders': { body: venueBody(OPEN_ORDERS) },
+        '/api/v1/user/orders/history': {
+          body: page(
+            [historyOrder(9, 'CANCELLED'), historyOrder(8, 'FILLED')],
+            8
+          ),
+        },
+        '/api/v1/user/orders/history?cursor=9': {
+          body: page([historyOrder(8, 'FILLED')], 8),
+        },
+      })
+      const { provider } = await setup()
+
+      const pages: string[][] = []
+      let cursor: string | undefined
+      do {
+        const { orders, pagination } = await provider.getOrders({
+          address: ADDRESS,
+          limit: 2,
+          ...(cursor === undefined ? {} : { cursor }),
+        })
+        pages.push(orders.map((order) => `${order.orderId}:${order.type}`))
+        cursor = pagination.cursor
+      } while (cursor !== undefined)
+
+      expect(pages).toEqual([
+        [
+          `2123010000000000002:${OrderType.TAKE_PROFIT_LIMIT}`,
+          `2123010000000000002:${OrderType.STOP_MARKET}`,
+        ],
+        [`2123010000000000003:${OrderType.STOP_LIMIT}`, `9:${OrderType.LIMIT}`],
+        [`8:${OrderType.LIMIT}`],
+      ])
+    })
+
+    it('getOrders ends the page before a history row that does not fit after the open orders', async () => {
+      stubFetch({
+        '/api/v1/user/orders': { body: venueBody([OPEN_ORDERS[1]]) },
+        '/api/v1/user/orders/history': {
+          body: page(
+            [
+              { ...OPEN_ORDERS[0], id: 9, status: 'CANCELLED' },
+              historyOrder(8, 'FILLED'),
+            ],
+            8
+          ),
+        },
+        '/api/v1/user/orders/history?cursor=9': {
+          body: page([historyOrder(8, 'FILLED')], 8),
+        },
+      })
+      const { provider } = await setup()
+
+      const pages: string[][] = []
+      let cursor: string | undefined
+      do {
+        const { orders, pagination } = await provider.getOrders({
+          address: ADDRESS,
+          limit: 2,
+          ...(cursor === undefined ? {} : { cursor }),
+        })
+        pages.push(orders.map((order) => `${order.orderId}:${order.type}`))
+        cursor = pagination.cursor
+      } while (cursor !== undefined)
+
+      expect(pages).toEqual([
+        [`2123010000000000003:${OrderType.STOP_LIMIT}`],
+        [`9:${OrderType.TAKE_PROFIT_LIMIT}`, `9:${OrderType.STOP_MARKET}`],
+        [`8:${OrderType.LIMIT}`],
+      ])
+    })
+
+    it('getFills sends endTime to Extended', async () => {
+      const calls = stubFetch({
+        '/api/v1/user/trades': { body: page([trade(5, 500)], 5) },
+      })
+      const { provider } = await setup()
+
+      const { items, pagination } = await provider.getFills({
+        address: ADDRESS,
+        limit: 5,
+        endTime: 600,
+      })
+
+      expect(calls[0].path).toBe('/api/v1/user/trades?endTime=600&limit=5')
+      expect(items.map((fill) => fill.id)).toEqual(['5'])
+      expect(pagination).toEqual({ limit: 5, hasMore: false })
+    })
+  })
+
   it('getActivity maps the recorded deposit and withdrawal', async () => {
     const calls = stubFetch({
       '/api/v1/user/assetOperations': {
@@ -530,7 +749,8 @@ describe('extendedProvider', () => {
     expect(calls.map((call) => call.path)).toEqual([
       '/api/v1/user/assetOperations?limit=100',
     ])
-    expect(pagination).toEqual({ limit: 2, hasMore: false })
+    // Extended sends a cursor on its last page too; the next, empty page ends the data.
+    expect(pagination).toMatchObject({ hasMore: true, cursor: '2' })
 
     expect(items).toEqual([
       expect.objectContaining({
