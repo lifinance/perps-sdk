@@ -538,6 +538,60 @@ describe('extendedProvider', () => {
         [`8:${OrderType.LIMIT}`],
       ])
     })
+
+    it('getOrders ends the page before a history row that does not fit after the open orders', async () => {
+      stubFetch({
+        '/api/v1/user/orders': { body: venueBody([OPEN_ORDERS[1]]) },
+        '/api/v1/user/orders/history': {
+          body: page(
+            [
+              { ...OPEN_ORDERS[0], id: 9, status: 'CANCELLED' },
+              historyOrder(8, 'FILLED'),
+            ],
+            8
+          ),
+        },
+        '/api/v1/user/orders/history?cursor=9': {
+          body: page([historyOrder(8, 'FILLED')], 8),
+        },
+      })
+      const { provider } = await setup()
+
+      const pages: string[][] = []
+      let cursor: string | undefined
+      do {
+        const { orders, pagination } = await provider.getOrders({
+          address: ADDRESS,
+          limit: 2,
+          ...(cursor === undefined ? {} : { cursor }),
+        })
+        pages.push(orders.map((order) => `${order.orderId}:${order.type}`))
+        cursor = pagination.cursor
+      } while (cursor !== undefined)
+
+      expect(pages).toEqual([
+        [`2123010000000000003:${OrderType.STOP_LIMIT}`],
+        [`9:${OrderType.TAKE_PROFIT_LIMIT}`, `9:${OrderType.STOP_MARKET}`],
+        [`8:${OrderType.LIMIT}`],
+      ])
+    })
+
+    it('getFills sends endTime to Extended', async () => {
+      const calls = stubFetch({
+        '/api/v1/user/trades': { body: page([trade(5, 500)], 5) },
+      })
+      const { provider } = await setup()
+
+      const { items, pagination } = await provider.getFills({
+        address: ADDRESS,
+        limit: 5,
+        endTime: 600,
+      })
+
+      expect(calls[0].path).toBe('/api/v1/user/trades?endTime=600&limit=5')
+      expect(items.map((fill) => fill.id)).toEqual(['5'])
+      expect(pagination).toEqual({ limit: 5, hasMore: false })
+    })
   })
 
   it('getActivity maps the recorded deposit and withdrawal', async () => {

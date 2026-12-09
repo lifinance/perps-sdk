@@ -634,6 +634,7 @@ export const extendedProvider = (
             )
           }
           let orders: Order[] = []
+          let openEnd = 0
           if (openOffset !== undefined && wantsActive) {
             const market =
               params.marketId === undefined
@@ -647,12 +648,16 @@ export const extendedProvider = (
               )
             ).flatMap(keep)
             orders = open.slice(openOffset, openOffset + limit)
-            const next = openOffset + orders.length
+            openEnd = openOffset + orders.length
             if (
-              next < open.length ||
+              openEnd < open.length ||
               (orders.length === limit && wantsClosed)
             ) {
-              return ordersPage(orders, limit, `${OPEN_ORDERS_CURSOR}${next}`)
+              return ordersPage(
+                orders,
+                limit,
+                `${OPEN_ORDERS_CURSOR}${openEnd}`
+              )
             }
           }
           if (!wantsClosed) {
@@ -665,9 +670,14 @@ export const extendedProvider = (
               market: params.marketId,
               cursor: openOffset === undefined ? params.cursor : undefined,
             },
-            limit - orders.length,
-            keep
+            limit,
+            keep,
+            orders.length
           )
+          // The first history row did not fit after the open orders.
+          if (history.hasMore && history.cursor === undefined) {
+            return ordersPage(orders, limit, `${OPEN_ORDERS_CURSOR}${openEnd}`)
+          }
           return ordersPage(
             [...orders, ...history.items],
             limit,
@@ -725,12 +735,12 @@ export const extendedProvider = (
         async ({ apiKey }) => {
           await marketRegistry().sync()
           const limit = params.limit ?? EXTENDED_DEFAULT_PAGE_LIMIT
-          // Extended has no time filter: rows come newest first, so skip the
-          // rows after `endTime` and stop at the first one before `startTime`.
+          // Extended filters on `endTime` only: rows come newest first, so stop
+          // at the first one before `startTime`; the `endTime` skip is a guard.
           const page = await apiClient(opts).walkPages(
             '/api/v1/user/trades',
             apiKey,
-            { cursor: params.cursor },
+            { cursor: params.cursor, endTime: params.endTime },
             limit,
             (trade: ExtendedTrade) => {
               if (
