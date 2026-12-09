@@ -23,4 +23,4 @@ minimumReleaseAgeExclude:
   - '@tsrs/win32-x64@7.1.0-rc.2'
   - tsrs@7.1.0-rc.2
 overrides:
-  ws@8: 8.21.1
+  ws@8: 8.23.0
