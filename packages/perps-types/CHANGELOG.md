@@ -1,5 +1,17 @@
 # @lifi/perps-types
 
+## 33.1.0
+
+### Minor Changes
+
+- [#858](https://github.com/lifinance/perps-sdk/pull/858) [`540d272`](https://github.com/lifinance/perps-sdk/commit/540d272c3a40197aa5d6259140cda57c74353888) Thanks [@aaronmboyd](https://github.com/aaronmboyd)! - Add an optional `portfolio.historyRanges` rule and use the full SDK range list when the backend omits it.
+
+- [#859](https://github.com/lifinance/perps-sdk/pull/859) [`1414282`](https://github.com/lifinance/perps-sdk/commit/141428228e944b0d73f1acd01fd1a48cce31f23c) Thanks [@aaronmboyd](https://github.com/aaronmboyd)! - Hyperliquid account summaries use `config.spotAvailableMargin` for unified and portfolio-margin accounts. This field sums spot margin-token totals minus holds instead of using `config.availableAfterMaintenance`. The WebSocket summary retains the last valid margin when a spot frame contains an invalid margin amount.
+
+### Patch Changes
+
+- [#853](https://github.com/lifinance/perps-sdk/pull/853) [`7c805ea`](https://github.com/lifinance/perps-sdk/commit/7c805eafc5b86fd68019dae842971ff459b7a007) Thanks [@philippzentner](https://github.com/philippzentner)! - Use TypeScript 7 through TSRS to build the CommonJS, ESM, and declaration files. The package entry points stay the same.
+
 ## 33.0.0
 
 ### Major Changes

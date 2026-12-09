@@ -1,5 +1,16 @@
 # @lifi/perps-sdk-provider-ondo
 
+## 42.0.2
+
+### Patch Changes
+
+- [#853](https://github.com/lifinance/perps-sdk/pull/853) [`7c805ea`](https://github.com/lifinance/perps-sdk/commit/7c805eafc5b86fd68019dae842971ff459b7a007) Thanks [@philippzentner](https://github.com/philippzentner)! - Use TypeScript 7 through TSRS to build the CommonJS, ESM, and declaration files. The package entry points stay the same.
+
+- [#855](https://github.com/lifinance/perps-sdk/pull/855) [`57f9ef3`](https://github.com/lifinance/perps-sdk/commit/57f9ef3ad2b1cbfa37e6748d6310c8d8e4a270fc) Thanks [@aaronmboyd](https://github.com/aaronmboyd)! - `getOrders` maps an Ondo TWAP with the status `finished` to `FILLED`. Before this change, the provider dropped that TWAP from the order history.
+
+- Updated dependencies [[`7c805ea`](https://github.com/lifinance/perps-sdk/commit/7c805eafc5b86fd68019dae842971ff459b7a007), [`540d272`](https://github.com/lifinance/perps-sdk/commit/540d272c3a40197aa5d6259140cda57c74353888), [`1414282`](https://github.com/lifinance/perps-sdk/commit/141428228e944b0d73f1acd01fd1a48cce31f23c)]:
+  - @lifi/perps-types@33.1.0
+
 ## 42.0.1
 
 ### Patch Changes
