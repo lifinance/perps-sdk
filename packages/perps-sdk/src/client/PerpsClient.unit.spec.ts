@@ -11,6 +11,7 @@ import type {
   ExecuteActionResponse,
   HmacSignedActionStep,
   Position,
+  ProviderAction,
   SetupAction,
   SetupOption,
   SignedActionStep,
@@ -70,6 +71,7 @@ import type {
   ProviderWithdrawableBalance,
   WithdrawalSourceTypes,
 } from '../types/withdrawal.js'
+import { venueProviderPlugin } from '../wire/venueProvider.mock.js'
 import { DEFAULT_API_URL } from './createPerpsClient.js'
 import { PerpsClient } from './PerpsClient.js'
 
@@ -3619,7 +3621,10 @@ describe('PerpsClient', () => {
     const BASE_URL = DEFAULT_API_URL
     const key = 'venue'
 
-    const providersHandler = (setup: unknown[]) =>
+    const providersHandler = (
+      setup: unknown[],
+      actions: ProviderAction[] = []
+    ) =>
       http.get(`${BASE_URL}/providers`, () =>
         HttpResponse.json({
           providers: [
@@ -3630,7 +3635,7 @@ describe('PerpsClient', () => {
               signingMethod: SigningMethod.EIP712,
               active: true,
               setup,
-              actions: [],
+              actions,
               categories: [],
             },
           ],
@@ -3648,63 +3653,94 @@ describe('PerpsClient', () => {
       params: [],
     })
 
-    it('drains a backend-executed SDK non-choice step and omits it from setup', async () => {
-      const signActions = vi.fn(
-        async (
-          _method: SigningMethod,
-          steps: { action: ActionType }[]
-        ): Promise<SignActionsResult> => ({
-          signed: steps.map((s) => ({
-            action: s.action,
-            typedData: {
-              domain: {},
-              types: {},
-              primaryType: 'X',
-              message: {},
-            },
-            signature: '0xsig',
-          })) as unknown as SignedActionStep[],
-          executed: [],
+    it.each([
+      {
+        name: 'signs and submits matching steps in sequence',
+        actions: [ActionType.SET_REFERRAL, ActionType.SET_REFERRAL],
+        events: [
+          'sign:fixture-0',
+          'submit:fixture-0',
+          'sign:fixture-1',
+          'submit:fixture-1',
+        ],
+      },
+      {
+        name: 'does not sign or submit steps for an empty response',
+        actions: [],
+        events: [],
+      },
+      {
+        name: 'rejects a response with a different declared setup action',
+        actions: [ActionType.SET_REFERRAL, ActionType.APPROVE_BUILDER_FEE],
+        events: [],
+      },
+      {
+        name: 'rejects a response with a declared trading action',
+        actions: [ActionType.SET_REFERRAL, ActionType.PLACE_ORDER],
+        events: [],
+      },
+    ])('$name and omits automatic steps from setup', async ({
+      actions,
+      events,
+    }) => {
+      const steps = actions.map(
+        (action, index): Eip712ActionStep => ({
+          action,
+          typedData: {
+            domain: {},
+            types: {},
+            primaryType: `fixture-${index}`,
+            message: {},
+          },
         })
       )
+      const observed: string[] = []
+      const signActions = vi.fn(
+        async (_method: SigningMethod, batch: ActionStep[]) => {
+          const signed = batch.map((step) => {
+            if (!('typedData' in step)) {
+              throw new Error('Expected an EIP-712 fixture')
+            }
+            observed.push(`sign:${step.typedData.primaryType}`)
+            return { ...step, signature: '0x00' as const }
+          })
+          return { signed, executed: [] }
+        }
+      )
       const venueClient = new PerpsClient({
-        integrator: 'test-app',
-        apiKey: 'test-key',
         providers: [
           {
-            type: key,
-            bind: vi.fn(),
-            accountExists: vi.fn(async () => true),
-            projectConfig: vi.fn(() => []),
+            ...venueProviderPlugin(),
+            accountExists: async () => true,
+            getAccount: async () => mockAccount,
             signActions,
-          } as unknown as PerpsProviderPlugin,
+          },
         ],
       })
 
+      const visible = {
+        ...internalStep(PerpsSigner.USER),
+        type: ActionType.APPROVE_BUILDER_FEE,
+      }
       const createCalls: ActionType[] = []
-      let executeCount = 0
       server.use(
-        providersHandler([internalStep(PerpsSigner.SDK)]),
+        providersHandler(
+          [internalStep(PerpsSigner.SDK), visible],
+          [{ ...internalStep(PerpsSigner.SDK), type: ActionType.PLACE_ORDER }]
+        ),
         http.post(`${BASE_URL}/createAction`, async ({ request }) => {
           const body = (await request.json()) as CreateActionRequest
           createCalls.push(body.action)
           return HttpResponse.json({
-            actions: [
-              {
-                action: body.action,
-                typedData: {
-                  domain: {},
-                  types: {},
-                  primaryType: 'X',
-                  message: {},
-                },
-              },
-            ],
-          } as unknown as CreateActionResponse)
+            actions: body.action === ActionType.SET_REFERRAL ? steps : [],
+          } satisfies CreateActionResponse)
         }),
         http.post(`${BASE_URL}/executeAction`, async ({ request }) => {
           const body = (await request.json()) as ExecuteActionRequest
-          executeCount++
+          const ids = body.actions.map((step) =>
+            'typedData' in step ? step.typedData.primaryType : ''
+          )
+          observed.push(`submit:${ids.join(',')}`)
           return HttpResponse.json({
             results: [
               { action: body.action, status: UserActionStatus.Submitted },
@@ -3718,15 +3754,15 @@ describe('PerpsClient', () => {
         address: userAddress,
       })
 
-      expect(result).toEqual({
+      expect(result).toMatchObject({
         accountExists: true,
         setup: [],
         isReady: true,
-        checklist: [],
       })
-      expect(createCalls).toEqual([ActionType.SET_REFERRAL])
-      expect(signActions).toHaveBeenCalledOnce()
-      expect(executeCount).toBe(1)
+      expect(checklistView(result)).toEqual([[visible.type, true]])
+      expect(createCalls).toEqual([visible.type, ActionType.SET_REFERRAL])
+      expect(signActions).toHaveBeenCalledTimes(events.length / 2)
+      expect(observed).toEqual(events)
     })
 
     it('drains a client-executed SDK non-choice step with no executeAction hop', async () => {
@@ -3938,6 +3974,76 @@ describe('PerpsClient', () => {
         signActions,
         ...overrides,
       }) as unknown as PerpsProviderPlugin
+
+    it('keeps automatic setup available for the next check after a createAction HTTP error', async () => {
+      const action = ActionType.SET_REFERRAL
+      const events: string[] = []
+      const signActions = vi.fn(
+        async (_method: SigningMethod, steps: ActionStep[]) => {
+          events.push('sign')
+          return {
+            signed: steps.map((step) => ({
+              ...step,
+              signature: '0x00' as const,
+            })),
+            executed: [],
+          }
+        }
+      )
+      const venueClient = new PerpsClient({
+        providers: [sdkReferralPlugin(signActions)],
+      })
+      let rejectCreate = true
+      server.use(
+        providersHandler([internalStep(PerpsSigner.SDK)]),
+        http.post(`${BASE_URL}/createAction`, () => {
+          events.push('create')
+          if (rejectCreate) {
+            return HttpResponse.json(
+              {
+                code: PerpsErrorCode.ValidationError,
+                message: 'Referral action is not available for this account',
+                tool: 'lifi',
+              },
+              { status: 400 }
+            )
+          }
+          return HttpResponse.json({
+            actions: [
+              {
+                action,
+                typedData: {
+                  domain: {},
+                  types: { Referral: [{ name: 'code', type: 'string' }] },
+                  primaryType: 'Referral',
+                  message: { code: 'fixture' },
+                },
+              },
+            ],
+          } satisfies CreateActionResponse)
+        }),
+        http.post(`${BASE_URL}/executeAction`, () => {
+          events.push('submit')
+          return HttpResponse.json({
+            results: [{ action, status: UserActionStatus.Submitted }],
+          } satisfies ExecuteActionResponse)
+        })
+      )
+
+      const params = { provider: key, address: userAddress } as const
+      const first = await venueClient.checkSetup(params)
+      expect(first).toEqual({
+        accountExists: true,
+        setup: [],
+        isReady: true,
+        checklist: [],
+      })
+      expect(events).toEqual(['create'])
+
+      rejectCreate = false
+      await expect(venueClient.checkSetup(params)).resolves.toEqual(first)
+      expect(events).toEqual(['create', 'create', 'sign', 'submit'])
+    })
 
     it.each([
       { status: UserActionStatus.Indeterminate },

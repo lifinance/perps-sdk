@@ -341,6 +341,8 @@ function findActionDescriptor(
   return descriptor
 }
 
+type ActionStepGroup = { descriptor: ProviderAction; steps: ActionStep[] }
+
 /**
  * Split an ordered `createAction` batch into consecutive runs of steps that
  * share one descriptor. A batch is a chain and may mix descriptors — a
@@ -353,8 +355,8 @@ function findActionDescriptor(
 function groupStepsByDescriptor(
   metadata: Provider,
   steps: ActionStep[]
-): { descriptor: ProviderAction; steps: ActionStep[] }[] {
-  const groups: { descriptor: ProviderAction; steps: ActionStep[] }[] = []
+): ActionStepGroup[] {
+  const groups: ActionStepGroup[] = []
   for (const step of steps) {
     const descriptor = findActionDescriptor(metadata, step.action)
     const current = groups.at(-1)
@@ -638,25 +640,13 @@ export class PerpsClient {
   }
 
   /**
-   * Delegate signing of `actions` to the provider plugin, one call per
-   * consecutive run of steps sharing a descriptor. Each call carries that
-   * descriptor's `signingMethod` and `signer`, so a mixed batch signs every
-   * step with the signer its own descriptor declares; the signed steps come
-   * back in the batch's original order. The plugin owns every signing arm and
-   * branches on `signer` internally, reading the end-user's wallet from the
-   * {@link SignActionsContext} when an arm signs as the user. Signing stops
-   * after the first group that executed a step without an acknowledgement.
-   *
-   * @throws {PerpsError} When a step's action is not declared by the provider,
-   *   or the plugin implements no `signActions`.
-   * @throws {PerpsExecutionError} When a group throws after an earlier group
-   *   executed steps.
+   * Sign each group with its descriptor and keep the step order. Stop after
+   * the first group that executes a step without an acknowledgment.
    */
   private async delegateSignActions(
     provider: string,
     address: Address,
-    metadata: Provider,
-    actions: ActionStep[],
+    groups: ActionStepGroup[],
     onProgress?: (progress: SignActionProgress) => void
   ): Promise<SignActionsResult> {
     const plugin = this.requireProvider(provider)
@@ -669,7 +659,7 @@ export class PerpsClient {
     }
     const signed: SignedActionStep[] = []
     const executed: ActionResult[] = []
-    for (const group of groupStepsByDescriptor(metadata, actions)) {
+    for (const group of groups) {
       try {
         const userWallet = await this.resolveSigningWallet(
           group.descriptor,
@@ -880,25 +870,21 @@ export class PerpsClient {
    * venue mutations) reports the plugin's own result instead of an
    * `/executeAction` result.
    *
-   * @throws {PerpsError} When the step's action is not declared by the provider,
-   *   or signing or submission fails before any result is known.
+   * @throws {PerpsError} When signing or submission fails before any result is
+   *   known.
    * @throws {PerpsExecutionError} When a later stage fails after a result is
    *   known.
    */
   private async runProviderSetupStep(
     provider: string,
     address: Address,
+    descriptor: SetupAction,
     step: ActionStep
   ): Promise<ActionResult[]> {
     try {
-      const metadata = await this.getProviderMetadata(provider)
-      const descriptor = findActionDescriptor(metadata, step.action)
-      const signResult = await this.delegateSignActions(
-        provider,
-        address,
-        metadata,
-        [step]
-      )
+      const signResult = await this.delegateSignActions(provider, address, [
+        { descriptor, steps: [step] },
+      ])
       let signerAddress: Address | undefined
       try {
         const request = await this.resolveActionRequest(
@@ -913,7 +899,7 @@ export class PerpsClient {
       const { results } = await this.submitSignedActions(
         provider,
         address,
-        step.action,
+        descriptor.type,
         signerAddress,
         signResult
       )
@@ -922,7 +908,7 @@ export class PerpsClient {
       this.notifySetupStale(
         provider,
         address,
-        step.action,
+        descriptor.type,
         resolveThrownSetupStaleCode(error)
       )
       throw error
@@ -1684,10 +1670,17 @@ export class PerpsClient {
         const steps = await this.buildProviderSetupActions(provider, address, [
           descriptor,
         ])
+        if (steps.some((step) => step.action !== descriptor.type)) {
+          throw new PerpsError(
+            PerpsErrorCode.SDKError,
+            `Automatic setup response does not match the requested '${descriptor.type}' action.`
+          )
+        }
         for (const step of steps) {
           const results = await this.runProviderSetupStep(
             provider,
             address,
+            descriptor,
             step
           )
           const failure = results.find(
@@ -1825,7 +1818,12 @@ export class PerpsClient {
     }
 
     return {
-      results: await this.runProviderSetupStep(provider, address, step),
+      results: await this.runProviderSetupStep(
+        provider,
+        address,
+        descriptor,
+        step
+      ),
     }
   }
 
@@ -2152,8 +2150,7 @@ export class PerpsClient {
     const signResult = await this.delegateSignActions(
       provider,
       address,
-      metadata,
-      actions,
+      groupStepsByDescriptor(metadata, actions),
       onProgress
     )
 
