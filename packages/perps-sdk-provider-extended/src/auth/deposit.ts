@@ -76,11 +76,14 @@ export const validateExtendedDepositSteps: NonNullable<
     )
   }
   const params = request?.params
+  const { chainId, address: token } = EXTENDED_DEPOSIT_COLLATERAL
   if (
     !isDeposit ||
     request.signingMethod !== SigningMethod.EVM_TX ||
     params === undefined ||
-    !('amount' in params) ||
+    !('tokenAddress' in params && 'chainId' in params && 'amount' in params) ||
+    params.chainId !== chainId ||
+    !sameAddress(params.tokenAddress, token) ||
     typeof params.amount !== 'string' ||
     !/^[1-9]\d{0,77}$/.test(params.amount) ||
     steps.length < 1 ||

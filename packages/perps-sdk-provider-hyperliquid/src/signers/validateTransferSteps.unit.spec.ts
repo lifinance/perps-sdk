@@ -11,8 +11,8 @@ import {
   SigningMethod,
   UserActionStatus,
 } from '@lifi/perps-types'
-import { createWalletClient, custom } from 'viem'
-import { mainnet } from 'viem/chains'
+import { createWalletClient, custom, zeroAddress } from 'viem'
+import { arbitrum, mainnet } from 'viem/chains'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { hyperliquidProvider } from '../HyperliquidProvider.js'
 import {
@@ -32,10 +32,21 @@ const asset = {
 const token = `${asset.name}:${asset.tokenId}`
 const apiUrl = 'https://perps.fixture.invalid'
 const venueUrl = 'https://venue.fixture.invalid'
-const domain = { name: 'HyperliquidSignTransaction', chainId: mainnet.id }
+const domain = {
+  name: 'HyperliquidSignTransaction',
+  version: '1',
+  chainId: arbitrum.id,
+  verifyingContract: zeroAddress,
+}
 const commonFields = [
   { name: 'hyperliquidChain', type: 'string' },
   { name: 'destination', type: 'string' },
+]
+const domainFields = [
+  { name: 'name', type: 'string' },
+  { name: 'version', type: 'string' },
+  { name: 'chainId', type: 'uint256' },
+  { name: 'verifyingContract', type: 'address' },
 ]
 const amountField = { name: 'amount', type: 'string' }
 
@@ -47,6 +58,7 @@ const withdrawStep = (
     domain,
     primaryType: HL_PRIMARY_TYPE_WITHDRAW,
     types: {
+      EIP712Domain: domainFields,
       [HL_PRIMARY_TYPE_WITHDRAW]: [
         ...commonFields,
         amountField,
@@ -72,6 +84,7 @@ const sendStep = (
     domain,
     primaryType: HL_PRIMARY_TYPE_SEND_ASSET,
     types: {
+      EIP712Domain: domainFields,
       [HL_PRIMARY_TYPE_SEND_ASSET]: [
         ...commonFields,
         { name: 'sourceDex', type: 'string' },
@@ -102,6 +115,7 @@ function fixture(steps: Eip712ActionStep[]) {
     storage: createMemoryStorage(),
   })
   const submitted: ActionType[][] = []
+  const signedTypes: (string | undefined)[][] = []
   const fetch = vi.fn(async (input: string, init?: RequestInit) => {
     switch (input) {
       case `${apiUrl}/providers`:
@@ -132,6 +146,11 @@ function fixture(steps: Eip712ActionStep[]) {
       case `${apiUrl}/executeAction`: {
         const body: ExecuteActionRequest = JSON.parse(String(init?.body))
         submitted.push(body.actions.map((step) => step.action))
+        signedTypes.push(
+          body.actions.map((step) =>
+            'typedData' in step ? step.typedData.primaryType : undefined
+          )
+        )
         return Response.json({
           results: body.actions.map(({ action }) => ({
             action,
@@ -146,19 +165,21 @@ function fixture(steps: Eip712ActionStep[]) {
     }
   })
   vi.stubGlobal('fetch', fetch)
+  const rpc = vi.fn(async ({ method }: { method: string }) => {
+    if (method === 'eth_chainId') {
+      return `0x${arbitrum.id.toString(16)}`
+    }
+    throw new Error(`Unexpected wallet RPC: ${method}`)
+  })
   const wallet = createWalletClient({
     account: address,
-    chain: mainnet,
-    transport: custom({
-      async request() {
-        throw new Error('Unexpected wallet RPC')
-      },
-    }),
+    chain: arbitrum,
+    transport: custom({ request: rpc }),
   })
   const sign = vi.spyOn(wallet, 'signTypedData').mockResolvedValue('0x1234')
   const client = new PerpsClient({ apiUrl, providers: [provider] })
   client.setUserWallet(wallet)
-  return { client, provider, sign, submitted }
+  return { client, provider, sign, submitted, signedTypes, rpc }
 }
 
 const withdrawal = {
@@ -179,16 +200,20 @@ afterEach(() => vi.unstubAllGlobals())
 
 describe('Hyperliquid transfer execution', () => {
   it.each([
+    [withdrawStep(), undefined],
     [withdrawStep(), '0'],
     [sendStep(ActionType.WITHDRAWAL), '7'],
   ] as const)('signs the matching withdrawal amount and asset', async (step, assetId) => {
     const { client, sign, submitted } = fixture([step])
     await client.withdraw({
       ...withdrawal,
-      withdrawal: {
-        ...withdrawal.withdrawal,
-        source: { categoryId: 'hyperliquid', asset: { id: assetId } },
-      },
+      withdrawal:
+        assetId === undefined
+          ? withdrawal.withdrawal
+          : {
+              ...withdrawal.withdrawal,
+              source: { categoryId: 'hyperliquid', asset: { id: assetId } },
+            },
     })
     expect(sign).toHaveBeenCalledOnce()
     expect(submitted).toEqual([[ActionType.WITHDRAWAL]])
@@ -199,7 +224,90 @@ describe('Hyperliquid transfer execution', () => {
     withdrawStep({ destination: address }),
     sendStep(ActionType.WITHDRAWAL, { amount: '10.01' }),
     sendStep(ActionType.WITHDRAWAL, { destination: address }),
+    sendStep(ActionType.WITHDRAWAL),
   ])('refuses a withdrawal that differs from the request', async (step) => {
+    const { client, sign, submitted } = fixture([step])
+    await expect(client.withdraw(withdrawal)).rejects.toMatchObject({
+      code: PerpsErrorCode.ValidationError,
+    })
+    expect(sign).not.toHaveBeenCalled()
+    expect(submitted).toEqual([])
+  })
+  it.each([
+    { sourceDex: 'spot' },
+    { destinationDex: 'other' },
+    { fromSubAccount: address },
+    { token: 'OTHER' },
+  ])('refuses different fields on an explicit asset withdrawal: %o', async (message) => {
+    const { client, sign, submitted } = fixture([
+      sendStep(ActionType.WITHDRAWAL, message),
+    ])
+    await expect(
+      client.withdraw({
+        ...withdrawal,
+        withdrawal: {
+          ...withdrawal.withdrawal,
+          source: { categoryId: 'hyperliquid', asset: { id: '7' } },
+        },
+      })
+    ).rejects.toMatchObject({ code: PerpsErrorCode.ValidationError })
+    expect(sign).not.toHaveBeenCalled()
+    expect(submitted).toEqual([])
+  })
+
+  it('refuses a malformed caller destination with a validation error', async () => {
+    const { client, sign, submitted } = fixture([withdrawStep()])
+    await expect(
+      client.withdraw({
+        ...withdrawal,
+        withdrawal: { ...withdrawal.withdrawal, destination: '0x1234' },
+      })
+    ).rejects.toMatchObject({ code: PerpsErrorCode.ValidationError })
+    expect(sign).not.toHaveBeenCalled()
+    expect(submitted).toEqual([])
+  })
+
+  it.each([
+    { name: 'Other' },
+    { version: '2' },
+    { chainId: mainnet.id },
+    { verifyingContract: address },
+    { salt: `0x${'ab'.repeat(32)}` as const },
+  ])('refuses a different transfer domain: %o', async (change) => {
+    const step = withdrawStep()
+    step.typedData.domain = { ...step.typedData.domain, ...change }
+    const { client, sign, submitted, rpc } = fixture([step])
+    await expect(client.withdraw(withdrawal)).rejects.toMatchObject({
+      code: PerpsErrorCode.ValidationError,
+    })
+    expect(rpc).not.toHaveBeenCalled()
+    expect(sign).not.toHaveBeenCalled()
+    expect(submitted).toEqual([])
+  })
+
+  it.each([
+    ['the venue chain', withdrawStep({ hyperliquidChain: 'Testnet' })],
+    [
+      'the signed domain fields',
+      {
+        ...withdrawStep(),
+        typedData: {
+          ...withdrawStep().typedData,
+          types: { ...withdrawStep().typedData.types, EIP712Domain: [] },
+        },
+      },
+    ],
+    [
+      'the signed amount field',
+      {
+        ...withdrawStep(),
+        typedData: {
+          ...withdrawStep().typedData,
+          types: { [HL_PRIMARY_TYPE_WITHDRAW]: commonFields },
+        },
+      },
+    ],
+  ] as const)('refuses a mismatch in %s', async (_label, step) => {
     const { client, sign, submitted } = fixture([step])
     await expect(client.withdraw(withdrawal)).rejects.toMatchObject({
       code: PerpsErrorCode.ValidationError,
@@ -272,7 +380,7 @@ describe('Hyperliquid transfer execution', () => {
         },
       },
     ]
-    const { client, provider, sign, submitted } = fixture(steps)
+    const { client, provider, sign, submitted, signedTypes } = fixture(steps)
     await provider.importAgent(address, `0x${'44'.repeat(32)}`)
     await client.placeOrder({
       provider: provider.type,
@@ -284,8 +392,16 @@ describe('Hyperliquid transfer execution', () => {
       size: '1',
     })
     expect(sign).toHaveBeenCalledOnce()
+    expect(sign).toHaveBeenCalledWith(
+      expect.objectContaining({
+        primaryType: HL_PRIMARY_TYPE_APPROVE_BUILDER_FEE,
+      })
+    )
     expect(submitted).toEqual([
       [ActionType.APPROVE_BUILDER_FEE, ActionType.PLACE_ORDER],
+    ])
+    expect(signedTypes).toEqual([
+      [HL_PRIMARY_TYPE_APPROVE_BUILDER_FEE, 'Agent'],
     ])
   })
 })

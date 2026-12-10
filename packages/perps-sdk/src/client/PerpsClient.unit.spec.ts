@@ -277,8 +277,13 @@ describe('PerpsClient', () => {
 
     // `bindProvider` spreads the plugin into the runtime provider, so the spy
     // has to be installed before the client is constructed.
-    async function mixedClient() {
-      const plugin = createTestAgentProvider({ type: provider })
+    async function mixedClient(
+      validateActionSteps?: PerpsProviderPlugin['validateActionSteps']
+    ) {
+      const plugin = createTestAgentProvider({
+        type: provider,
+        ...(validateActionSteps === undefined ? {} : { validateActionSteps }),
+      })
       const signActions = vi.spyOn(plugin, 'signActions')
       const perps = new PerpsClient({
         integrator: 'test-app',
@@ -295,6 +300,45 @@ describe('PerpsClient', () => {
       )
       return { agentAddress, perps, signActions }
     }
+    it('does not switch chains, sign, or submit when validation rejects the batch', async () => {
+      const batch = [builderFeeStep, placeOrderStep]
+      const refusal = new PerpsError(
+        PerpsErrorCode.ValidationError,
+        'The provider rejected the staged batch.'
+      )
+      const validateActionSteps = vi.fn(async () => {
+        throw refusal
+      })
+      const { perps, signActions } = await mixedClient(validateActionSteps)
+      const executeCalls = stageBatch(batch)
+      const switchChain = vi.fn()
+      perps.setSwitchChain(switchChain)
+
+      await expect(
+        perps.placeOrder({
+          address: userAccount.address,
+          provider,
+          ...orderParams,
+        })
+      ).rejects.toBe(refusal)
+
+      expect(validateActionSteps).toHaveBeenCalledExactlyOnceWith(
+        batch,
+        userAccount.address,
+        {
+          action: ActionType.PLACE_ORDER,
+          params: {
+            provider,
+            address: userAccount.address,
+            ...orderParams,
+          },
+          signingMethod: SigningMethod.EIP712,
+        }
+      )
+      expect(switchChain).not.toHaveBeenCalled()
+      expect(signActions).not.toHaveBeenCalled()
+      expect(executeCalls).toEqual([])
+    })
 
     const recoverSigner = (
       step: Eip712ActionStep,
@@ -899,6 +943,40 @@ describe('PerpsClient', () => {
 
     beforeEach(() => {
       client.setUserWallet(setupWallet())
+    })
+
+    it('lets the provider reject a setup step before the wallet signs', async () => {
+      const refusal = new PerpsError(
+        PerpsErrorCode.ValidationError,
+        'The provider rejected the setup step.'
+      )
+      const validateActionSteps = vi.fn(() => {
+        throw refusal
+      })
+      const plugin = createTestAgentProvider({
+        type: provider,
+        validateActionSteps,
+      })
+      const setupClient = new PerpsClient({ providers: [plugin] })
+      const wallet = setupWallet()
+      const sign = vi.spyOn(wallet, 'signTypedData')
+      setupClient.setUserWallet(wallet)
+      const step = { action: ActionType.APPROVE_AGENT, typedData: TYPED_DATA }
+
+      await expect(
+        setupClient.executeProviderSetupAction({
+          provider,
+          address: userAddress,
+          step,
+          checklist: [],
+        })
+      ).rejects.toBe(refusal)
+      expect(validateActionSteps).toHaveBeenCalledExactlyOnceWith(
+        [step],
+        userAddress,
+        undefined
+      )
+      expect(sign).not.toHaveBeenCalled()
     })
 
     it('resolves a venue refusal of a Hyperliquid APPROVE_AGENT as a Failed result', async () => {

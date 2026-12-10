@@ -18,7 +18,13 @@ import {
   SigningMethod,
   UserActionStatus,
 } from '@lifi/perps-types'
-import { createWalletClient, custom, encodeFunctionData, parseAbi } from 'viem'
+import {
+  createWalletClient,
+  custom,
+  encodeFunctionData,
+  erc20Abi,
+  parseAbi,
+} from 'viem'
 import { mainnet, robinhood } from 'viem/chains'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { LIGHTER_PROVIDER_KEY, LIGHTER_RH_PROVIDER_KEY } from './constants.js'
@@ -86,7 +92,7 @@ describe('Lighter deposit execution', () => {
           to: tokenAddress,
           functionName: 'approve',
           args: [contract, amount],
-          abi: [],
+          abi: parseAbi(['function approve(address spender, uint128 amount)']),
         },
       })
     }
@@ -97,7 +103,7 @@ describe('Lighter deposit execution', () => {
         to: contract,
         functionName: 'deposit',
         args: [address, 3, 0, amount],
-        abi: [],
+        abi: parseAbi(['function deposit(address,uint16,uint8,uint128)']),
       },
     })
     const params = { amount, chainId: chain.id, tokenAddress }
@@ -208,6 +214,15 @@ describe('Lighter deposit execution', () => {
         ...(includeApproval ? [[token, 'approve']] : []),
         [contract, 'deposit'],
       ])
+      if (includeApproval) {
+        expect(calls[0].data).toBe(
+          encodeFunctionData({
+            abi: erc20Abi,
+            functionName: 'approve',
+            args: [contract, BigInt(amount)],
+          })
+        )
+      }
       expect(calls.at(-1)?.data).toBe(depositData)
       expect(result.results).toHaveLength(includeApproval ? 2 : 1)
       expect(submit).toHaveBeenCalledOnce()

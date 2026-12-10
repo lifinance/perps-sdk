@@ -19,6 +19,8 @@ import {
   createWalletClient,
   custom,
   decodeFunctionData,
+  encodeFunctionData,
+  erc20Abi,
   type Hex,
   parseAbi,
 } from 'viem'
@@ -929,17 +931,49 @@ describe('Extended deposit request', () => {
   const token = EXTENDED_DEPOSIT_COLLATERAL
   const bridge = '0x2222222222222222222222222222222222222222'
 
-  it.each([
-    { approval: amount, deposit: amount, accepted: true },
-    { approval: '19999999', deposit: amount, accepted: true },
-    { approval: undefined, deposit: amount, accepted: true },
-    { approval: '20000001', deposit: amount, accepted: false },
-    { approval: amount, deposit: '19999999', accepted: false },
-  ])('checks approval $approval and deposit $deposit against the request', async ({
-    approval,
-    deposit,
-    accepted,
-  }) => {
+  it.each<{
+    label: string
+    approval?: string | undefined
+    deposit?: string
+    chainId?: number
+    tokenAddress?: Address
+    changeSteps?: (steps: EvmTxActionStep[]) => void
+    accepted?: boolean
+  }>([
+    { label: 'matching amounts', accepted: true },
+    { label: 'lower approval', approval: '19999999', accepted: true },
+    { label: 'no approval', approval: undefined, accepted: true },
+    { label: 'higher approval', approval: '20000001' },
+    { label: 'different deposit amount', deposit: '19999999' },
+    { label: 'different requested chain', chainId: mainnet.id },
+    { label: 'different requested token', tokenAddress: bridge },
+    { label: 'empty batch', changeSteps: (steps) => steps.splice(0) },
+    { label: 'extra leg', changeSteps: (steps) => steps.push(steps[0]) },
+    {
+      label: 'different operation',
+      changeSteps: (steps) => {
+        steps[1].txParams.functionName = 'deposit'
+      },
+    },
+    {
+      label: 'extra deposit argument',
+      changeSteps: (steps) => steps[1].txParams.args.push('0'),
+    },
+    {
+      label: 'different action',
+      changeSteps: (steps) => {
+        steps[1].action = ActionType.PLACE_ORDER
+      },
+    },
+  ])('validates the deposit batch: $label', async (testCase) => {
+    const {
+      deposit = amount,
+      chainId = token.chainId,
+      tokenAddress = token.address,
+      changeSteps,
+      accepted,
+    } = testCase
+    const approval = 'approval' in testCase ? testCase.approval : amount
     const storage = createMemoryStorage()
     await new ExtendedCredentialStore(storage, venueUrl).set(
       ADDRESS,
@@ -954,7 +988,7 @@ describe('Extended deposit request', () => {
           to: token.address,
           functionName: 'approve',
           args: [bridge, approval],
-          abi: [],
+          abi: parseAbi(['function approve(address spender, uint128 amount)']),
         },
       })
     }
@@ -965,9 +999,10 @@ describe('Extended deposit request', () => {
         to: bridge,
         functionName: 'depositWithId',
         args: [token.address, deposit, '0'],
-        abi: [],
+        abi: parseAbi(['function depositWithId(address,uint128,uint128)']),
       },
     })
+    changeSteps?.(steps)
     const submit = vi.fn()
     const bridgeRead = vi.fn()
     const quote = vi.fn()
@@ -1040,7 +1075,7 @@ describe('Extended deposit request', () => {
         provider: 'extended',
         address: ADDRESS,
         action: ActionType.DEPOSIT,
-        params: { amount, chainId: token.chainId, tokenAddress: token.address },
+        params: { amount, chainId, tokenAddress },
       })
       if (accepted) {
         await expect(response).resolves.toMatchObject({
@@ -1049,11 +1084,24 @@ describe('Extended deposit request', () => {
             status: UserActionStatus.Submitted,
           })),
         })
-        expect(write.mock.calls.map(([call]) => call.functionName)).toEqual(
-          approval === undefined
-            ? ['depositWithId']
-            : ['approve', 'depositWithId']
-        )
+        expect(
+          write.mock.calls.map(([call]) => encodeFunctionData(call))
+        ).toEqual([
+          ...(approval === undefined
+            ? []
+            : [
+                encodeFunctionData({
+                  abi: erc20Abi,
+                  functionName: 'approve',
+                  args: [bridge, BigInt(approval)],
+                }),
+              ]),
+          encodeFunctionData({
+            abi: parseAbi(['function depositWithId(address,uint256,uint256)']),
+            functionName: 'depositWithId',
+            args: [token.address, BigInt(amount), BigInt(`0x${quoteId}`)],
+          }),
+        ])
         expect(quote).toHaveBeenCalledOnce()
         expect(submit).toHaveBeenCalledOnce()
       } else {

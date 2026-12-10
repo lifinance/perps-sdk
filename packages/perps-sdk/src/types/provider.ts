@@ -799,6 +799,7 @@ export interface PerpsProviderPlugin {
   /**
    * Check the complete staged batch before any group switches chains or signs.
    * A backend-staged setup step has no caller request.
+   * If the plugin omits this hook, the client delegates signing without this check.
    */
   validateActionSteps?(
     steps: readonly ActionStep[],
