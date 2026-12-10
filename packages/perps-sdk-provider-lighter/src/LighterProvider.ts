@@ -998,25 +998,28 @@ export const createLighterProvider = (
     }
   }
 
-  /** The venue default for a market: its backend `defaultLeverage`, with cross margin. */
+  /** The venue default for a market: its backend `defaultLeverage`, with
+   * isolated margin on an isolated-only market and cross margin otherwise. */
   const resolveDefaultMarketSettings = async (
     marketId: string
   ): Promise<MarketSettings> => {
     const registry = getMarketRegistry(requireClient(), providerKey)
     await registry.sync()
     const market = registry.require(marketId)
-    const leverage =
-      'maxLeverage' in market ? market.defaultLeverage : undefined
-    if (leverage === undefined || !(leverage > 0)) {
+    if (
+      !('maxLeverage' in market) ||
+      market.defaultLeverage === undefined ||
+      !(market.defaultLeverage > 0)
+    ) {
       throw new PerpsError(
         PerpsErrorCode.SDKError,
         `The backend market '${marketId}' carries no positive Lighter default leverage`
       )
     }
-    const orderLeverage = numberToDecimalString(leverage)
+    const orderLeverage = numberToDecimalString(market.defaultLeverage)
     const initialMarginFractionBps = calculateLeverageImf(orderLeverage)
     return {
-      marginMode: MarginMode.CROSS,
+      marginMode: market.onlyIsolated ? MarginMode.ISOLATED : MarginMode.CROSS,
       leverage: orderLeverage,
       displayLeverage: roundDecimalString(
         divideDecimalString('10000', initialMarginFractionBps),
@@ -1599,7 +1602,8 @@ export const createLighterProvider = (
     /**
      * Lighter reports a market's margin mode and leverage on the account's
      * position row. Without a row carrying a positive IMF (or without an
-     * account), the venue applies the market's default leverage with cross margin.
+     * account), the venue applies the market's default leverage, with isolated
+     * margin on an isolated-only market and cross margin otherwise.
      */
     async getMarketSettings(
       params: ProviderGetMarketSettingsParams,
