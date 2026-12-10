@@ -3938,6 +3938,76 @@ describe('PerpsClient', () => {
         ...overrides,
       }) as unknown as PerpsProviderPlugin
 
+    it('keeps automatic setup available for the next check after a createAction HTTP error', async () => {
+      const action = ActionType.SET_REFERRAL
+      const events: string[] = []
+      const signActions = vi.fn(
+        async (_method: SigningMethod, steps: ActionStep[]) => {
+          events.push('sign')
+          return {
+            signed: steps.map((step) => ({
+              ...step,
+              signature: '0x00' as const,
+            })),
+            executed: [],
+          }
+        }
+      )
+      const venueClient = new PerpsClient({
+        providers: [sdkReferralPlugin(signActions)],
+      })
+      let rejectCreate = true
+      server.use(
+        providersHandler([internalStep(PerpsSigner.SDK)]),
+        http.post(`${BASE_URL}/createAction`, () => {
+          events.push('create')
+          if (rejectCreate) {
+            return HttpResponse.json(
+              {
+                code: PerpsErrorCode.ValidationError,
+                message: 'Referral action is not available for this account',
+                tool: 'lifi',
+              },
+              { status: 400 }
+            )
+          }
+          return HttpResponse.json({
+            actions: [
+              {
+                action,
+                typedData: {
+                  domain: {},
+                  types: { Referral: [{ name: 'code', type: 'string' }] },
+                  primaryType: 'Referral',
+                  message: { code: 'fixture' },
+                },
+              },
+            ],
+          } satisfies CreateActionResponse)
+        }),
+        http.post(`${BASE_URL}/executeAction`, () => {
+          events.push('submit')
+          return HttpResponse.json({
+            results: [{ action, status: UserActionStatus.Submitted }],
+          } satisfies ExecuteActionResponse)
+        })
+      )
+
+      const params = { provider: key, address: userAddress } as const
+      const first = await venueClient.checkSetup(params)
+      expect(first).toEqual({
+        accountExists: true,
+        setup: [],
+        isReady: true,
+        checklist: [],
+      })
+      expect(events).toEqual(['create'])
+
+      rejectCreate = false
+      await expect(venueClient.checkSetup(params)).resolves.toEqual(first)
+      expect(events).toEqual(['create', 'create', 'sign', 'submit'])
+    })
+
     it.each([
       { status: UserActionStatus.Indeterminate },
       { status: UserActionStatus.Failed },
