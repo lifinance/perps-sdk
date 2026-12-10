@@ -1,5 +1,20 @@
 # @lifi/perps-sdk-provider-lighter
 
+## 53.1.0
+
+### Minor Changes
+
+- [#865](https://github.com/lifinance/perps-sdk/pull/865) [`408d545`](https://github.com/lifinance/perps-sdk/commit/408d545c00e06fd807dec398c54db03c257cb716) Thanks [@aaronmboyd](https://github.com/aaronmboyd)! - Read venue fees for each market, use optional builder fee side rules, and show the Lighter builder fee separately from the total fee.
+
+  Extended, Hyperliquid, and Ondo remove the public constants `EXTENDED_BASE_FEE_TIER`, `HYPERLIQUID_FEE_TIER_FALLBACK`, and `ONDO_BASE_FEE_TIER`, respectively. Use `getBaseFeeTier` for the public base tier or `PerpsClient.getFeeTierForMarket` for the market rate for an account.
+
+### Patch Changes
+
+- [#866](https://github.com/lifinance/perps-sdk/pull/866) [`92edba4`](https://github.com/lifinance/perps-sdk/commit/92edba4f0aefdc30e52fc2cb5ec944978b947f39) Thanks [@mmioana](https://github.com/mmioana)! - On an isolated-only market, `getMarketSettings` now reports isolated margin as the default when the account has no stored setting for the market. Before this change, it reported cross margin.
+
+- Updated dependencies [[`408d545`](https://github.com/lifinance/perps-sdk/commit/408d545c00e06fd807dec398c54db03c257cb716)]:
+  - @lifi/perps-types@33.2.0
+
 ## 53.0.1
 
 ### Patch Changes
