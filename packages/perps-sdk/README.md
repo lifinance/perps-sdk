@@ -461,12 +461,14 @@ The `storage` option holds the state while the phase is `sending` or `sent`.
 transaction is broadcast waits for that transaction instead of a second
 broadcast: a LI.FI step resumes its saved route with `resumeRoute`, and a
 `rawTransfer` or a submitted `venueDeposit` leg waits for its receipt.
-If the provider has no status read and the run returned `sent`, a resume
-returns the same state without a second broadcast or a status poll. A
-record older than `DEPOSIT_RUN_MAX_AGE_MS` (one hour) is dropped only when
-no step completed or broadcast a transaction. A record with a broadcast is
-kept at any age, so that `executeDeposit()` never replaces it with a second
-broadcast.
+For a final `rawTransfer` or `venueDeposit` step to an existing account,
+`resumeDeposit()` returns the saved `sent` state if the provider has no status
+read. The SDK does not broadcast again or poll for credit.
+
+The age limit, `DEPOSIT_RUN_MAX_AGE_MS` (one hour), applies only when no step
+completed or broadcast a transaction. Without a status read, the saved `sent`
+state can stay visible in `getPendingDeposit()` until a new deposit replaces
+it. This state does not indicate an active credit poll.
 
 An aborted `signal` stops the polling and keeps the saved state. The call
 rejects with the abort reason. If an error leaves a completed or in-flight

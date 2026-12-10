@@ -58,7 +58,10 @@ import {
   LIGHTER_USDC,
 } from '../utils/depositAssets.js'
 import { DEFAULT_API_URL } from './createPerpsClient.js'
-import { buildDepositRunStorageKey } from './depositRunRecord.js'
+import {
+  buildDepositRunStorageKey,
+  DEPOSIT_RUN_MAX_AGE_MS,
+} from './depositRunRecord.js'
 import { PerpsClient } from './PerpsClient.js'
 import { DEPOSIT_POLL_INTERVAL_MS } from './runDeposit.js'
 
@@ -925,6 +928,10 @@ describe('PerpsClient.executeDeposit', () => {
             if (pending === undefined) {
               throw new Error('The run left no pending deposit.')
             }
+            vi.setSystemTime(state.startedAt + DEPOSIT_RUN_MAX_AGE_MS + 1)
+            await expect(
+              venue.client.getPendingDeposit(params)
+            ).resolves.toEqual(state)
             await expect(venue.client.resumeDeposit(pending)).resolves.toEqual(
               state
             )
@@ -1440,6 +1447,32 @@ describe('PerpsClient.resumeDeposit', () => {
       'sent',
       'credited',
     ])
+  })
+
+  it('credits a saved sent LI.FI deposit without a venue status read', async () => {
+    const venue = createVenue({ hasDepositStatus: false })
+    const txHash = hash(1)
+    const saved = await savedState(venue, {
+      plan: plan([{ kind: 'lifiSwap', route: lifiRoute }]),
+      steps: [
+        {
+          status: 'sent',
+          txHash,
+          route: executedRoute(lifiRoute, { status: 'DONE', txHash }),
+        },
+      ],
+      phase: 'sent',
+    })
+
+    await expect(venue.client.resumeDeposit(saved)).resolves.toEqual({
+      ...saved,
+      phase: 'credited',
+    })
+    await expect(
+      venue.client.getPendingDeposit({ provider: saved.plan.provider, address })
+    ).resolves.toBeUndefined()
+    expect(resumeRoute).not.toHaveBeenCalled()
+    expect(executeRoute).not.toHaveBeenCalled()
   })
 
   it('resumes a sending raw transfer at its receipt, not a second broadcast', async () => {

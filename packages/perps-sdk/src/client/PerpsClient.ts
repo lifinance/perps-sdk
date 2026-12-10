@@ -1239,8 +1239,8 @@ export class PerpsClient {
    * that method. A step whose transaction is broadcast waits for that
    * transaction instead of a second broadcast. A `credited` or `failed`
    * state resolves unchanged.
-   * A `sent` state also resolves unchanged when the provider has no status
-   * read and the plan does not need an account-creation check.
+   * For a final `rawTransfer` or `venueDeposit` step to an existing account,
+   * `sent` resolves unchanged if the provider has no status read.
    *
    * @public
    */
