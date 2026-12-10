@@ -3,9 +3,9 @@ import type { DepositPlanReady } from './deposit.js'
 import type { SignActionProgress } from './provider.js'
 
 /**
- * The phase of a deposit run. `sending` while a step runs, `sent` once the
- * last step completed and the venue credit is awaited, then `credited` or
- * `failed`.
+ * The phase of a deposit run. `sent` means the last step completed, not
+ * that the venue credited the deposit. A run can return `sent` when the
+ * provider cannot report credit.
  *
  * @public
  */
