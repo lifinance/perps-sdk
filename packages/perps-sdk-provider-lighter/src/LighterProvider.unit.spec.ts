@@ -7599,12 +7599,36 @@ describe('LighterProvider — getMarketSettings', () => {
     expect(orderBookDetailsRequests()).toHaveLength(0)
   })
 
+  it("reports the row's cross margin on an isolated-only market when the row IMF is positive", async () => {
+    backendMarkets = [{ ...BTC_MARKET, onlyIsolated: true }]
+    accountResponse = () => respond(withPositions([LIVE_CROSS_BTC_ROW]))
+
+    await expect(settingsFor('1')).resolves.toMatchObject({
+      marginMode: MarginMode.CROSS,
+      leverage: '50',
+    })
+  })
+
   it('resolves the market default when the address has no Lighter account', async () => {
     accountResponse = () =>
       respond({ code: 21100, message: 'account not found' }, 400)
 
     await expect(settingsFor('1')).resolves.toEqual({
       marginMode: MarginMode.CROSS,
+      leverage: '20',
+      displayLeverage: '20',
+      initialMarginFractionBps: '500',
+    })
+    expect(orderBookDetailsRequests()).toHaveLength(0)
+  })
+
+  it('resolves the market default with isolated margin on an isolated-only market when the address has no Lighter account', async () => {
+    backendMarkets = [{ ...BTC_MARKET, onlyIsolated: true }]
+    accountResponse = () =>
+      respond({ code: 21100, message: 'account not found' }, 400)
+
+    await expect(settingsFor('1')).resolves.toEqual({
+      marginMode: MarginMode.ISOLATED,
       leverage: '20',
       displayLeverage: '20',
       initialMarginFractionBps: '500',
