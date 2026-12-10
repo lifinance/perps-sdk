@@ -37,12 +37,17 @@ The [`01-market-data.ts`](https://github.com/lifinance/perps-sdk/tree/main/examp
 
 ## What this package provides
 
-- `ondoProvider()` — the `PerpsProviderPlugin` registered via `createPerpsClient({ providers: [ondoProvider()] })`: SIWE session login, JWT-authenticated account reads direct against Ondo, API-key-signed trade actions, and quote/fee display from Ondo's public base fee schedule.
+- `ondoProvider()` — the `PerpsProviderPlugin` for Ondo. It supports SIWE login, account reads, API-key-signed trade actions, and market fee reads.
 - `ondoWsProvider()` — the WebSocket provider registered via `new PerpsWsClient(client, { wsProviders: { ondo: ondoWsProvider() } })`: orderbook, trades, candles and market context, plus JWT-authenticated order/fill/position streams.
 - `OndoApiClient` — HTTP boundary against Ondo's REST API. Unwraps Ondo's `GenericResponse` envelope, attaches `Authorization: Bearer <JWT>` when a session token is supplied, and surfaces typed errors (`OndoApiError`, `OndoSessionExpiredError`).
 - `completeSiweLogin` — signs a SIWE challenge with the user's wallet and exchanges it for an Ondo session token (`OndoAuthToken`).
 - `OndoTokenStore` — persists the session token per wallet address and environment via a `StorageAdapter`; expired tokens read back as absent.
 - `OndoApiKeyStore` — persists the trading API key per wallet address and environment; the key is created on first use via the JWT (the venue reveals the secret only once) and signs mutating requests thereafter.
+
+Market fee reads use the session to request Ondo's rates for the selected market.
+Ondo applies the referral discount to positive perps fees only.
+Without a session, market fee reads use the public base tier from `/providers`.
+Public quotes always use this base tier.
 
 `OndoApiClient` requires an authenticated request path to start with one `/`.
 It rejects requests or responses outside the configured origin and rejects redirects with `PerpsError` (`SDKError`).

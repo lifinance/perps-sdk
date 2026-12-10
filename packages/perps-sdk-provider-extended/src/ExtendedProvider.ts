@@ -6,9 +6,11 @@ import {
   createWarnOnce,
   type DepositFlow,
   estimateLiquidationPriceAtMarketRate,
+  getBaseFeeTier,
   getMarketRegistry,
   getProviders,
   isDecimalStringGreaterThan,
+  isSpotCategory,
   localStorageAdapter,
   PerpsError,
   type PerpsProviderPlugin,
@@ -17,6 +19,7 @@ import {
   type ProviderGetAccountParams,
   type ProviderGetActivityParams,
   type ProviderGetDepositFlowParams,
+  type ProviderGetFeeTierForMarketParams,
   type ProviderGetFillsParams,
   type ProviderGetMarketSettingsParams,
   type ProviderGetOrderParams,
@@ -27,6 +30,7 @@ import {
   type ProviderGetWithdrawFlowParams,
   type ProviderWithdrawableBalance,
   paginateActivity,
+  resolveBaseFeeTier,
   resolveQuote,
   resolveRetryPolicy,
   type SDKRequestOptions,
@@ -51,6 +55,7 @@ import {
   ActivityType,
   type Address,
   type ExtendedAccountConfig,
+  type FeeTier,
   type FillsResponse,
   MarginMode,
   type MarketDisplay,
@@ -75,7 +80,6 @@ import {
 import { extendedSignActions } from './auth/signActions.js'
 import {
   DEFAULT_EXTENDED_API_URL,
-  EXTENDED_BASE_FEE_TIER,
   EXTENDED_DEFAULT_PAGE_LIMIT,
   EXTENDED_DEPOSIT_COLLATERAL,
   EXTENDED_DEPOSIT_GAS,
@@ -332,7 +336,8 @@ export const extendedProvider = (
 
   const emptyAccount = (
     address: Address,
-    config: ExtendedAccountConfig
+    config: ExtendedAccountConfig,
+    feeTier: FeeTier
   ): AccountResponse => ({
     provider: EXTENDED_PROVIDER_KEY,
     address,
@@ -341,19 +346,29 @@ export const extendedProvider = (
     positions: [],
     marginUsed: '0',
     unrealizedPnl: '0',
-    feeTier: EXTENDED_BASE_FEE_TIER,
+    feeTier,
     config,
   })
 
   const accountWithoutCredentials = async (
-    address: Address
+    address: Address,
+    opts?: SDKRequestOptions
   ): Promise<AccountResponse> =>
-    emptyAccount(address, {
-      provider: EXTENDED_PROVIDER_KEY,
-      apiKeyRegistered: false,
-      accountCreated: await credentialStore.isAccountCreated(address),
-      pooledCollateral: false,
-    })
+    emptyAccount(
+      address,
+      {
+        provider: EXTENDED_PROVIDER_KEY,
+        apiKeyRegistered: false,
+        accountCreated: await credentialStore.isAccountCreated(address),
+        pooledCollateral: false,
+      },
+      await getBaseFeeTier(
+        requireClient(),
+        EXTENDED_PROVIDER_KEY,
+        'perps',
+        opts
+      )
+    )
 
   // Extended answers 404 for the balance of an account that holds nothing.
   const readBalance = (
@@ -382,7 +397,7 @@ export const extendedProvider = (
     ): Promise<AccountResponse> {
       return withCredentials(
         params.address,
-        statusRead(() => accountWithoutCredentials(params.address)),
+        statusRead(() => accountWithoutCredentials(params.address, opts)),
         async ({ apiKey }) => {
           const client = apiClient(opts)
           const [{ providers }, balance, rawPositions] = await Promise.all([
@@ -394,6 +409,11 @@ export const extendedProvider = (
             marketRegistry().sync(),
           ])
           const collateral = requireExtendedCollateralAsset(providers)
+          const feeTier = resolveBaseFeeTier(
+            providers,
+            EXTENDED_PROVIDER_KEY,
+            'perps'
+          )
           const positions = mapPositions(rawPositions)
           const config: ExtendedAccountConfig = {
             provider: EXTENDED_PROVIDER_KEY,
@@ -402,7 +422,10 @@ export const extendedProvider = (
             pooledCollateral: false,
           }
           if (balance === null) {
-            return { ...emptyAccount(params.address, config), positions }
+            return {
+              ...emptyAccount(params.address, config, feeTier),
+              positions,
+            }
           }
           const units = unknownToDecimalString(
             balance.balance,
@@ -435,7 +458,7 @@ export const extendedProvider = (
             positions,
             marginUsed: balance.initialMargin,
             unrealizedPnl: balance.unrealisedPnl,
-            feeTier: EXTENDED_BASE_FEE_TIER,
+            feeTier,
             config: {
               ...config,
               balance: {
@@ -449,6 +472,18 @@ export const extendedProvider = (
             },
           }
         }
+      )
+    },
+
+    getFeeTierForMarket(
+      { market }: ProviderGetFeeTierForMarketParams,
+      opts?: SDKRequestOptions
+    ): Promise<FeeTier> {
+      return getBaseFeeTier(
+        requireClient(),
+        EXTENDED_PROVIDER_KEY,
+        isSpotCategory(market.categoryId) ? 'spot' : 'perps',
+        opts
       )
     },
 
@@ -948,7 +983,7 @@ export const extendedProvider = (
         requireClient(),
         EXTENDED_PROVIDER_KEY,
         params,
-        EXTENDED_BASE_FEE_TIER,
+        undefined,
         opts
       )
     },

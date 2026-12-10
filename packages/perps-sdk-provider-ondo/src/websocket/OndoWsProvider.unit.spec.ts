@@ -11,9 +11,11 @@ import {
   OrderStatus,
   PerpsErrorCode,
   PositionMarginAdjustment,
+  SigningMethod,
 } from '@lifi/perps-types'
 import type { Address } from 'viem'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { ONDO_RULES } from '../../test/fixtures.js'
 import {
   DEFAULT_ONDO_API_URL,
   DEFAULT_ONDO_WS_URL,
@@ -232,6 +234,72 @@ describe('OndoWsProvider', () => {
 
   const feed = (p: OndoWsProvider, frame: unknown) =>
     (p as any).handleMessage(JSON.stringify(frame))
+
+  it('uses the backend base tier for a streamed quote', async () => {
+    marketsFetchMock.mockResolvedValue({
+      markets: [{ ...ONDO_MARKETS[0], maxLeverage: 10 }],
+    })
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL) => {
+      const path = new URL(input.toString()).pathname
+      if (path.endsWith('/providers')) {
+        return new Response(
+          JSON.stringify({
+            providers: [
+              {
+                key: 'ondo',
+                name: 'Ondo',
+                logoURI: '',
+                signingMethod: SigningMethod.HMAC,
+                active: true,
+                setup: [],
+                actions: [],
+                categories: [],
+                supportedIntervals: [],
+                fundingHistoryRanges: [],
+                rules: ONDO_RULES,
+              },
+            ],
+          })
+        )
+      }
+      if (path.endsWith('/marketsContext')) {
+        return new Response(
+          JSON.stringify({
+            prices: [
+              { provider: 'ondo', marketId: 'AAPL-USD.P', markPrice: '200' },
+            ],
+          })
+        )
+      }
+      return new Response(JSON.stringify(await marketsFetchMock()))
+    })
+    const provider = makeProvider(createMemoryStorage())
+    stubSocket(provider)
+    const listener = vi.fn()
+    try {
+      await provider.subscribeQuote(
+        { type: 'perps', symbol: 'AAPL', side: 'buy', size: '1000' },
+        listener
+      )
+      feed(provider, {
+        type: 'update',
+        channel: 'depthBooksPerps',
+        data: [
+          {
+            market: 'AAPL-USD.P',
+            bids: [],
+            asks: [['200', '10']],
+            time: '2026-01-01T00:00:00Z',
+          },
+        ],
+      })
+      expect(listener).toHaveBeenCalledWith(
+        expect.objectContaining({ feeUsd: '0.5' })
+      )
+    } finally {
+      provider.close()
+    }
+  })
 
   describe('venue authentication rejection', () => {
     const rejection = {

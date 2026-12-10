@@ -11,6 +11,7 @@ import type {
   DecimalString,
   DepositStatus,
   ExecuteActionResponse,
+  FeeTier,
   MarginHealth,
   MarketRef,
   MarketSettings,
@@ -984,6 +985,17 @@ export class PerpsClient {
     ])
     const settings = plugin.projectConfig(response.config, metadata.setup)
     return { ...response, settings }
+  }
+
+  /** Returns market fee rates after referral discounts, or `undefined` if the plugin omits the read. */
+  async getFeeTierForMarket(
+    params: { provider: string; address: Address; market: MarketRef },
+    options?: SDKRequestOptions
+  ): Promise<FeeTier | undefined> {
+    return this.requireProvider(params.provider).getFeeTierForMarket?.(
+      { address: params.address, market: params.market },
+      options
+    )
   }
 
   /**

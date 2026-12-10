@@ -1,7 +1,7 @@
 import { createPerpsClient } from '@lifi/perps-sdk'
 import { PositionMarginAdjustment } from '@lifi/perps-types'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { HYPERLIQUID_FEE_TIER_FALLBACK } from './constants.js'
+import { HYPERLIQUID_PROVIDER, HYPERLIQUID_RULES } from '../test/fixtures.js'
 import { hyperliquidProvider } from './HyperliquidProvider.js'
 
 const MARKETS = {
@@ -56,6 +56,32 @@ const BOOK = {
 const installMock = () =>
   vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
     const url = typeof input === 'string' ? input : input.toString()
+    if (url.includes('/providers')) {
+      return new Response(
+        JSON.stringify({
+          providers: [
+            {
+              ...HYPERLIQUID_PROVIDER,
+              rules: {
+                ...HYPERLIQUID_RULES,
+                fees: {
+                  ...HYPERLIQUID_RULES.fees,
+                  schedule: {
+                    ...HYPERLIQUID_RULES.fees.schedule,
+                    tiers: [
+                      {
+                        ...HYPERLIQUID_RULES.fees.schedule.tiers[0],
+                        taker: { perps: '0.0006', spot: '0.0007' },
+                      },
+                    ],
+                  },
+                },
+              },
+            },
+          ],
+        })
+      )
+    }
     if (url.includes('/orderbook')) {
       return new Response(JSON.stringify(BOOK), { status: 200 })
     }
@@ -100,9 +126,9 @@ describe('hyperliquidProvider.getQuote', () => {
     expect(quote.provider).toBe('hyperliquid')
     expect(quote.marketId).toBe('BTC')
     expect(quote.expectedFillPrice).toBe('100.5')
-    expect(quote.feeTier).toEqual(HYPERLIQUID_FEE_TIER_FALLBACK)
+    expect(quote.feeTier).toEqual({ maker: '0.00015', taker: '0.0006' })
     expect(quote.isDefaultFeeTier).toBe(true)
-    expect(Number(quote.feeUsd)).toBeCloseTo(201 * 0.00045)
+    expect(quote.feeUsd).toBe('0.1206')
     expect(quote.funding).toEqual(PRICES.prices[0].funding)
   })
 

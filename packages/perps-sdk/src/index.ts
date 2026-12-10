@@ -229,7 +229,11 @@ export type { GetOrdersParams } from './services/getOrders.js'
 export { getOrders } from './services/getOrders.js'
 export type { GetPositionsParams } from './services/getPositions.js'
 export { getPositions } from './services/getPositions.js'
-export { getProviders } from './services/getProviders.js'
+export {
+  getBaseFeeTier,
+  getProviders,
+  resolveBaseFeeTier,
+} from './services/getProviders.js'
 export type { GetQuoteParams } from './services/getQuote.js'
 export { getQuote } from './services/getQuote.js'
 export type { GetReferralActivityParams } from './services/getReferralActivity.js'
@@ -346,6 +350,7 @@ export type {
   ProviderGetAvailableToTradeParams,
   ProviderGetDepositFlowParams,
   ProviderGetDepositStatusParams,
+  ProviderGetFeeTierForMarketParams,
   ProviderGetFillsParams,
   ProviderGetMarginHealthParams,
   ProviderGetMarketSettingsParams,

@@ -31,7 +31,6 @@ import { ExtendedCredentialStore } from '../auth/ExtendedCredentialStore.js'
 import {
   DEFAULT_EXTENDED_API_URL,
   DEFAULT_EXTENDED_WS_URL,
-  EXTENDED_BASE_FEE_TIER,
   EXTENDED_PROVIDER_KEY,
 } from '../constants.js'
 import {
@@ -190,7 +189,7 @@ export class ExtendedWsProvider extends WsProviderBase<SubState> {
       this.providerKey,
       this,
       params,
-      EXTENDED_BASE_FEE_TIER,
+      undefined,
       onQuote
     )
   }

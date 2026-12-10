@@ -92,6 +92,43 @@ describe('PerpsClient', () => {
     })
   })
 
+  describe('getFeeTierForMarket', () => {
+    it('returns undefined for a plugin that reports only the account tier', async () => {
+      const getAccount = vi.fn(async () => mockAccount)
+      const reader = new PerpsClient({
+        providers: [createTestAgentProvider({ type: provider, getAccount })],
+      })
+
+      await expect(
+        reader.getFeeTierForMarket({
+          provider,
+          address: userAddress,
+          market: MARKET,
+        })
+      ).resolves.toBeUndefined()
+      expect(getAccount).not.toHaveBeenCalled()
+    })
+
+    it('returns the market tier from the registered plugin', async () => {
+      const market = { marketId: '@107', categoryId: 'spot' }
+      const reader = new PerpsClient({
+        providers: [
+          createTestAgentProvider({
+            type: provider,
+            getFeeTierForMarket: async (params) =>
+              params.market.marketId === market.marketId
+                ? { maker: '0.0004', taker: '0.0007' }
+                : { maker: '0.0001', taker: '0.0002' },
+          }),
+        ],
+      })
+
+      await expect(
+        reader.getFeeTierForMarket({ provider, address: userAddress, market })
+      ).resolves.toEqual({ maker: '0.0004', taker: '0.0007' })
+    })
+  })
+
   describe('order reads', () => {
     it('reads active orders by default and terminal orders on request', async () => {
       const rows = [
