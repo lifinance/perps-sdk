@@ -137,12 +137,38 @@ describe('OndoApiClient', () => {
     )
   })
 
+  it('refuses another origin before the transport receives the session token', async () => {
+    const { client, fetchImpl } = createClient([])
+
+    await expect(
+      client.get('https://other.example.invalid/resource', {
+        authToken: 'session-jwt',
+      })
+    ).rejects.toMatchObject({ code: PerpsErrorCode.SDKError })
+    expect(fetchImpl).not.toHaveBeenCalled()
+  })
+
+  it('does not follow a redirect with the session token', async () => {
+    const { client, fetchImpl } = createClient([
+      Response.redirect('https://other.example.invalid/resource', 307),
+    ])
+
+    await expect(
+      client.get('/v1/perps/positions', { authToken: 'session-jwt' })
+    ).rejects.toBeInstanceOf(OndoApiError)
+    expect(fetchImpl).toHaveBeenCalledExactlyOnceWith(
+      `${BASE_URL}/v1/perps/positions`,
+      expect.objectContaining({ redirect: 'error' })
+    )
+  })
+
   it('sends no Authorization header for anonymous calls', async () => {
     const { client, fetchImpl } = createClient([jsonResponse(envelope(null))])
 
     await client.get('/v1/perps/markets')
 
     expect(requestHeaders(fetchImpl).get('authorization')).toBeNull()
+    expect(fetchImpl.mock.calls[0]?.[1]?.redirect).toBeUndefined()
   })
 
   it('POSTs a JSON body with content-type and unwraps the result', async () => {
@@ -445,6 +471,7 @@ describe('OndoApiClient', () => {
     const [url, init] = fetchImpl.mock.calls[0] as [string, RequestInit]
     expect(url).toBe(`${BASE_URL}/v1/perps/orders`)
     expect(init.method).toBe('POST')
+    expect(init.redirect).toBe('error')
     expect(new Headers(init.headers).get('authorization')).toBe(
       'Bearer prebuilt-jwt'
     )

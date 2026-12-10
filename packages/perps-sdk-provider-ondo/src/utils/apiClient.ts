@@ -247,15 +247,36 @@ export class OndoApiClient {
       headers.Authorization = `Bearer ${options.authToken}`
     }
     const init: RequestInit = { method: options.method, headers }
+    const url = this.buildUrl(path, options.params)
+    if (
+      options.authToken ||
+      (options.headers &&
+        Object.keys(options.headers).some(
+          (header) => header.toLowerCase() === 'authorization'
+        ))
+    ) {
+      const base = globalThis.location?.href ?? 'https://relative.invalid'
+      if (
+        !path.startsWith('/') ||
+        path.startsWith('//') ||
+        new URL(url, base).origin !== new URL(this.baseUrl, base).origin
+      ) {
+        throw new PerpsError(
+          PerpsErrorCode.SDKError,
+          'Ondo authenticated requests must stay on the configured origin.'
+        )
+      }
+      init.redirect = 'error'
+    }
     if (options.method !== 'GET' && options.method !== 'DELETE') {
       headers['Content-Type'] = 'application/json'
       init.body = JSON.stringify(options.body ?? {})
     }
-    const response = await fetchWithRetry(
-      this.buildUrl(path, options.params),
-      init,
-      { policy: options.policy, fetchImpl: this.fetchImpl, signal: this.signal }
-    )
+    const response = await fetchWithRetry(url, init, {
+      policy: options.policy,
+      fetchImpl: this.fetchImpl,
+      signal: this.signal,
+    })
     const text = await response.text()
     return { status: response.status, data: parseJsonBody(text), text }
   }
