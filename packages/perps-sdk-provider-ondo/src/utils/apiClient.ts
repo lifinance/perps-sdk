@@ -113,16 +113,22 @@ const parseJsonBody = (text: string): unknown => {
 const bodyPreview = (text: string): string =>
   text.trim() === '' ? 'empty body' : text.slice(0, 200)
 
+const isInvalidSessionResponse = (
+  response: Response,
+  origin: string
+): boolean =>
+  response.type === 'opaqueredirect' ||
+  response.redirected ||
+  (response.status >= 301 && response.status <= 303) ||
+  response.status === 307 ||
+  response.status === 308 ||
+  (response.url !== '' && new URL(response.url).origin !== origin)
+
 /**
- * HTTP boundary against Ondo's REST API.
- *
- * Browser-direct by design: the session JWT lives client-side only, so
- * credentialed calls (`authToken` option) go straight to Ondo — never through
- * the LI.FI backend. Every response is an `OndoGenericResponse` envelope; the
- * client unwraps `result` on success and throws {@link OndoApiError} (carrying
- * the wire `error_code`) otherwise. An HTTP 401 throws
- * {@link OndoSessionExpiredError} so callers can re-run the SIWE login, and an
- * HTTP 429 carries `RateLimitExceeded`.
+ * Browser-direct Ondo REST client. Unwraps `OndoGenericResponse` and throws
+ * {@link OndoApiError} or {@link OndoSessionExpiredError} on venue errors.
+ * Authenticated requests stay on the configured origin and reject redirects.
+ * A custom `fetchImpl` must honor `redirect: 'manual'`.
  * @public
  */
 export class OndoApiClient {
@@ -248,6 +254,8 @@ export class OndoApiClient {
     }
     const init: RequestInit = { method: options.method, headers }
     const url = this.buildUrl(path, options.params)
+    let policy = options.policy
+    let sessionOrigin: string | undefined
     if (
       options.authToken ||
       (options.headers &&
@@ -256,27 +264,47 @@ export class OndoApiClient {
         ))
     ) {
       const base = globalThis.location?.href ?? 'https://relative.invalid'
+      const origin = new URL(this.baseUrl, base).origin
       if (
         !path.startsWith('/') ||
         path.startsWith('//') ||
-        new URL(url, base).origin !== new URL(this.baseUrl, base).origin
+        new URL(url, base).origin !== origin
       ) {
         throw new PerpsError(
           PerpsErrorCode.SDKError,
           'Ondo authenticated requests must stay on the configured origin.'
         )
       }
-      init.redirect = 'error'
+      sessionOrigin = origin
+      init.redirect = 'manual'
+      if (policy.maxAttempts > 1) {
+        policy = {
+          ...policy,
+          classify: (ctx) =>
+            isInvalidSessionResponse(ctx.response, origin)
+              ? 'fail'
+              : options.policy.classify(ctx),
+        }
+      }
     }
     if (options.method !== 'GET' && options.method !== 'DELETE') {
       headers['Content-Type'] = 'application/json'
       init.body = JSON.stringify(options.body ?? {})
     }
     const response = await fetchWithRetry(url, init, {
-      policy: options.policy,
+      policy,
       fetchImpl: this.fetchImpl,
       signal: this.signal,
     })
+    if (
+      sessionOrigin !== undefined &&
+      isInvalidSessionResponse(response, sessionOrigin)
+    ) {
+      throw new PerpsError(
+        PerpsErrorCode.SDKError,
+        'Ondo authenticated requests do not accept redirects or responses from another origin.'
+      )
+    }
     const text = await response.text()
     return { status: response.status, data: parseJsonBody(text), text }
   }

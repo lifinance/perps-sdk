@@ -1436,6 +1436,35 @@ describe('ondoSignActions — SESSION', () => {
     expect(fetchImpl).not.toHaveBeenCalled()
   })
 
+  it('keeps accepted session results when a later request does not match its action', async () => {
+    const fetchImpl = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(jsonResponse({ success: true, result: {} }))
+    const deps = makeDeps(fetchImpl)
+    await deps.tokenStore.set(account.address, tokenFixture())
+    const invalidReferral: HmacActionStep = {
+      ...REFERRAL_SESSION_STEP,
+      request: { ...REFERRAL_SESSION_STEP.request, method: 'PUT' },
+    }
+
+    const result = ondoSignActions(
+      deps,
+      SigningMethod.SESSION,
+      [TERMS_STEP, invalidReferral],
+      account.address
+    )
+
+    await expect(result).rejects.toBeInstanceOf(PerpsExecutionError)
+    await expect(result).rejects.toMatchObject({
+      response: { results: [accepted(TERMS_STEP)] },
+      cause: { code: PerpsErrorCode.SDKError },
+    })
+    expect(fetchImpl).toHaveBeenCalledExactlyOnceWith(
+      `${BASE_URL}/v1/agreement`,
+      expect.objectContaining({ method: 'POST' })
+    )
+  })
+
   it('throws SetupRequired for a request-bearing session step without a stored session token', async () => {
     const fetchImpl = vi.fn<typeof fetch>()
     const deps = makeDeps(fetchImpl)

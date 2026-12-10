@@ -44,6 +44,11 @@ The [`01-market-data.ts`](https://github.com/lifinance/perps-sdk/tree/main/examp
 - `OndoTokenStore` — persists the session token per wallet address and environment via a `StorageAdapter`; expired tokens read back as absent.
 - `OndoApiKeyStore` — persists the trading API key per wallet address and environment; the key is created on first use via the JWT (the venue reveals the secret only once) and signs mutating requests thereafter.
 
+`OndoApiClient` requires an authenticated request path to start with one `/`.
+It rejects requests or responses outside the configured origin and rejects redirects with `PerpsError` (`SDKError`).
+A custom `fetchImpl` must honor `redirect: 'manual'` for authenticated requests. This also applies to the Ondo provider's `client.config.fetch`.
+The SDK can reject a response after a custom transport returns it. It cannot undo a request that the transport already sent.
+
 ## WebSocket market context
 
 The `marketsContext` and `marketContext` channels use two Ondo wire channels:
