@@ -624,6 +624,29 @@ const removeListener = client.onSetupStale(({ provider, address }) => {
 })
 ```
 
+### Market fee rates
+
+Call `client.getFeeTierForMarket({ provider, address, market })` for the
+venue maker and taker rates of one market after any applicable referral discount.
+Pass the market's `marketId` and `categoryId`. The rates exclude builder fees.
+If the plugin omits this read, the client returns `undefined`, not the account fee tier.
+
+Public REST and WebSocket quotes use the base tier from `/providers`.
+Extended and Ondo account snapshots also use the published perps base tier.
+These reads reject with `SDKError` if the required base tier is unavailable.
+The SDK does not estimate a rate for a provider with `rules: null`.
+
+Lighter returns its account tier. Without a read token or an API key to create
+one, the account tier returns zero for both rates. This does not confirm the
+account's actual rates.
+
+The `/providers` response can include `Provider.rules.fees.builderFeeSides`.
+When present, the builder fee applies only to the listed sides of each trade type.
+When absent, the applicable sides are unknown.
+
+Lighter fills report an integrator fee in `Fill.builderFee` when the venue reports it.
+`Fill.fee` remains the total and already includes that amount when the total is known.
+
 ### Available balance reads
 
 `getAccountSummary()` rolls an account snapshot up into an `AccountSummary`.

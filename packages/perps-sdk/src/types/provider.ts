@@ -12,6 +12,7 @@ import type {
   AvailableToTrade,
   DecimalString,
   DepositStatus,
+  FeeTier,
   FillsResponse,
   MarginHealth,
   MarginMode,
@@ -197,6 +198,12 @@ export interface LiquidationEstimateParams {
  */
 export interface ProviderGetAccountParams {
   address: Address
+}
+
+/** Identifies the account and market for a venue fee read. @public */
+export interface ProviderGetFeeTierForMarketParams {
+  address: Address
+  market: MarketRef
 }
 
 /**
@@ -467,6 +474,12 @@ export interface PerpsProviderPlugin {
     params: ProviderGetAccountParams,
     options?: SDKRequestOptions
   ): Promise<AccountResponse>
+
+  /** Venue fee rates for the market, including any applicable referral discount. */
+  getFeeTierForMarket?(
+    params: ProviderGetFeeTierForMarketParams,
+    options?: SDKRequestOptions
+  ): Promise<FeeTier>
 
   /**
    * Whether a provider account exists for `params.address`. Each venue owns its

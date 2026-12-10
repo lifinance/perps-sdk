@@ -982,6 +982,34 @@ describe('LighterProvider — account tier', () => {
     })
 
   it.each([
+    ['lighter', '0'],
+    [SPOT_CATEGORY_ID, '2048'],
+  ])('returns the account fee tier for a %s market', async (categoryId, marketId) => {
+    const provider = lighterProvider({
+      storage: await storageWithReadOnlyToken('caller-token'),
+    })
+    provider.bind(STUB_CLIENT)
+    await expect(
+      provider.getFeeTierForMarket?.({
+        address: ADDRESS,
+        market: { marketId, categoryId },
+      })
+    ).resolves.toEqual({ maker: '0.0001', taker: '0.00028' })
+  })
+
+  it('returns the zero account tier when no read credential exists', async () => {
+    const provider = lighterProvider({ storage: createMemoryStorage() })
+    provider.bind(STUB_CLIENT)
+
+    await expect(
+      provider.getFeeTierForMarket?.({
+        address: ADDRESS,
+        market: { marketId: '0', categoryId: 'lighter' },
+      })
+    ).resolves.toEqual({ maker: '0', taker: '0' })
+  })
+
+  it.each([
     'plus',
     'standard',
   ])('carries the accountLimits tier string "%s" into the account config', async (tier) => {

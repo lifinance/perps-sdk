@@ -1,5 +1,9 @@
-import { createPerpsClient, PerpsError } from '@lifi/perps-sdk'
-import { type Market, PerpsErrorCode } from '@lifi/perps-types'
+import { createPerpsClient, PerpsClient, PerpsError } from '@lifi/perps-sdk'
+import {
+  type Market,
+  PerpsErrorCode,
+  SPOT_CATEGORY_ID,
+} from '@lifi/perps-types'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   HL_CLEARINGHOUSE_STATE,
@@ -13,6 +17,7 @@ import {
 import { installInfoFetchMock } from '../../test/mockFetch.js'
 import { getAccountSummary } from '../accountSummary.js'
 import { DEFAULT_HYPERLIQUID_API_URL } from '../constants.js'
+import { hyperliquidProvider } from '../HyperliquidProvider.js'
 import { HlAbstractionMode } from '../types/index.js'
 import { getAccount } from './getAccount.js'
 import { getPositions } from './getPositions.js'
@@ -57,6 +62,62 @@ const XYZ_MARKET: Market = {
     logoURI: '',
   },
 }
+
+describe('Hyperliquid market fee tiers', () => {
+  it.each([
+    {
+      categoryId: 'hyperliquid',
+      marketId: 'BTC',
+      fees: { activeReferralDiscount: '0.1' },
+      expected: { maker: '0.00018', taker: '0.00045' },
+    },
+    {
+      categoryId: SPOT_CATEGORY_ID,
+      marketId: '@107',
+      fees: { activeReferralDiscount: '0.1' },
+      expected: { maker: '0.00036', taker: '0.00072' },
+    },
+    {
+      categoryId: 'hyperliquid',
+      marketId: 'BTC',
+      fees: { activeReferralDiscount: '0.1', userAddRate: '-0.00003' },
+      expected: { maker: '-0.00003', taker: '0.00045' },
+    },
+    {
+      categoryId: SPOT_CATEGORY_ID,
+      marketId: '@107',
+      fees: { activeReferralDiscount: '0.1', userSpotAddRate: '-0.00002' },
+      expected: { maker: '-0.00002', taker: '0.00072' },
+    },
+    {
+      categoryId: 'hyperliquid',
+      marketId: 'BTC',
+      fees: { activeReferralDiscount: '0' },
+      expected: { maker: '0.0002', taker: '0.0005' },
+    },
+  ])('returns $expected for $marketId with $fees', async ({
+    categoryId,
+    marketId,
+    fees,
+    expected,
+  }) => {
+    const { restore } = installInfoFetchMock({
+      userFees: { ...HL_USER_FEES, ...fees },
+    })
+    const reader = new PerpsClient({ providers: [hyperliquidProvider()] })
+    try {
+      await expect(
+        reader.getFeeTierForMarket({
+          provider: 'hyperliquid',
+          address: ADDRESS,
+          market: { categoryId, marketId },
+        })
+      ).resolves.toEqual(expected)
+    } finally {
+      restore()
+    }
+  })
+})
 
 describe('getAccount', () => {
   let restore: () => void

@@ -15,6 +15,7 @@ import {
   type ProviderGetAccountParams,
   type ProviderGetActivityParams,
   type ProviderGetAvailableToTradeParams,
+  type ProviderGetFeeTierForMarketParams,
   type ProviderGetFillsParams,
   type ProviderGetMarginHealthParams,
   type ProviderGetMarketSettingsParams,
@@ -42,6 +43,7 @@ import {
   type ActivitiesResponse,
   type AvailableToTrade,
   type DecimalString,
+  type FeeTier,
   type FillsResponse,
   type MarginHealth,
   type Market,
@@ -61,13 +63,9 @@ import {
 import { type Address, type Hex, isAddress } from 'viem'
 import { projectHyperliquidConfigSettings } from './accountConfig.js'
 import { getAccountSummary } from './accountSummary.js'
-import {
-  DEFAULT_HYPERLIQUID_API_URL,
-  HYPERLIQUID_FEE_TIER_FALLBACK,
-  PROVIDER_KEY,
-} from './constants.js'
+import { DEFAULT_HYPERLIQUID_API_URL, PROVIDER_KEY } from './constants.js'
 import { HyperliquidContextRef } from './context.js'
-import { getAccount } from './services/getAccount.js'
+import { getAccount, getFeeTierForMarket } from './services/getAccount.js'
 import { getAccountExists } from './services/getAccountExists.js'
 import { getActivity } from './services/getActivity.js'
 import { getAvailableToTrade } from './services/getAvailableToTrade.js'
@@ -340,6 +338,12 @@ export function hyperliquidProvider(
     ): Promise<AccountResponse> =>
       getAccount(contextRef.require(), { address: params.address }, opts),
 
+    getFeeTierForMarket: (
+      params: ProviderGetFeeTierForMarketParams,
+      opts?: SDKRequestOptions
+    ): Promise<FeeTier> =>
+      getFeeTierForMarket(contextRef.require(), params, opts),
+
     accountExists: (
       params: ProviderAccountExistsParams,
       opts?: SDKRequestOptions
@@ -481,7 +485,7 @@ export function hyperliquidProvider(
         contextRef.require().client,
         PROVIDER_KEY,
         params,
-        HYPERLIQUID_FEE_TIER_FALLBACK,
+        undefined,
         opts
       ),
 
