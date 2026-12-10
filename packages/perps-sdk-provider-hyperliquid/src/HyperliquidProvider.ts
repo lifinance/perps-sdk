@@ -84,6 +84,7 @@ import {
   HyperliquidAgentStore,
 } from './signers/HyperliquidAgentStore.js'
 import { hyperliquidSignActions } from './signers/signActions.js'
+import { validateHyperliquidTransferSteps } from './signers/validateTransferSteps.js'
 import type { HlExtraAgents } from './types/index.js'
 import { hlInfoOptions, infoRequest } from './utils/infoClient.js'
 import { calculateLiquidationPrice } from './utils/liquidation.js'
@@ -299,6 +300,12 @@ export function hyperliquidProvider(
         return { signerAddress: agent.address }
       }
       return {}
+    },
+
+    validateActionSteps(steps, address, request) {
+      return validateHyperliquidTransferSteps(steps, address, request, () =>
+        contextRef.require()
+      )
     },
 
     signActions: async (

@@ -103,6 +103,7 @@ import type {
 import type { DepositRunState } from '../types/depositRun.js'
 import type {
   ActionSignerContribution,
+  ActionValidationRequest,
   PerpsProvider,
   PerpsSDKClient,
   SignActionProgress,
@@ -656,7 +657,8 @@ export class PerpsClient {
     address: Address,
     metadata: Provider,
     actions: ActionStep[],
-    onProgress?: (progress: SignActionProgress) => void
+    onProgress?: (progress: SignActionProgress) => void,
+    request?: ActionValidationRequest
   ): Promise<SignActionsResult> {
     const plugin = this.requireProvider(provider)
     const signActions = plugin.signActions?.bind(plugin)
@@ -665,6 +667,10 @@ export class PerpsClient {
         PerpsErrorCode.SDKError,
         `Provider '${provider}' does not implement signActions.`
       )
+    }
+    const validation = plugin.validateActionSteps?.(actions, address, request)
+    if (validation !== undefined) {
+      await validation
     }
     const signed: SignedActionStep[] = []
     const executed: ActionResult[] = []
@@ -2142,7 +2148,8 @@ export class PerpsClient {
       address,
       metadata,
       actions,
-      onProgress
+      onProgress,
+      { action, params: params.params, signingMethod: descriptor.signingMethod }
     )
 
     const { results, retry } = await this.submitSignedActions(

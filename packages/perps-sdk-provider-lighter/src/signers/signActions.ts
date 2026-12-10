@@ -18,8 +18,8 @@ import {
   SigningMethod,
   UserActionStatus,
 } from '@lifi/perps-types'
-import type { Address, Hex } from 'viem'
-import { parseAbi, WaitForTransactionReceiptTimeoutError } from 'viem'
+import type { Abi, Address, Hex } from 'viem'
+import { erc20Abi, parseAbi, WaitForTransactionReceiptTimeoutError } from 'viem'
 import { waitForTransactionReceipt } from 'viem/actions'
 import {
   LIGHTER_MUTATION_SUCCESS_CODE,
@@ -670,12 +670,15 @@ async function requireApiKey(
   return apiKey
 }
 
+const LIGHTER_DEPOSIT_ABI: Abi = parseAbi([
+  'function deposit(address to, uint16 assetIndex, uint8 routeType, uint256 amount) payable',
+])
+
 /**
  * Sign and broadcast a sequence of `EVM_TX` actions via the user's wallet
  * client. Each leg is broadcast then confirmed to a successful receipt before
  * the next is broadcast, so a later step (e.g. deposit) can rely on an earlier
- * step (e.g. approve) having mined. Each step's `txParams` carries chainId,
- * target, function name, args, and a human-readable abi from the backend.
+ * step (e.g. approve) having mined.
  *
  * When every leg confirms, the legs are `signed` for `/executeAction`. A leg
  * that reverts, or whose receipt does not arrive, aborts the remaining legs:
@@ -736,9 +739,9 @@ export async function signEvmTxActions(
         )
       }
 
-      txHash = await legSigner.writeContract({
+      txHash = await legSigner.writeContract<Abi, string, readonly unknown[]>({
         address: params.to,
-        abi: parseAbi(params.abi),
+        abi: params.functionName === 'approve' ? erc20Abi : LIGHTER_DEPOSIT_ABI,
         functionName: params.functionName,
         args: params.args,
         chain: legSigner.chain,

@@ -68,6 +68,7 @@ import {
 import { getAddress } from 'viem'
 import { projectExtendedConfigSettings } from './accountConfig.js'
 import { getAccountSummary } from './accountSummary.js'
+import { validateExtendedDepositSteps } from './auth/deposit.js'
 import {
   ExtendedCredentialStore,
   type ExtendedCredentials,
@@ -1022,6 +1023,8 @@ export const extendedProvider = (
         },
       }
     },
+
+    validateActionSteps: validateExtendedDepositSteps,
 
     signActions(
       method: SigningMethod,

@@ -139,6 +139,13 @@ export interface SignActionsContext {
   onProgress?: (progress: SignActionProgress) => void
 }
 
+/** Caller action and parameters before the provider contributes wire fields. @public */
+export interface ActionValidationRequest {
+  action: ActionType
+  params: ActionParamsMap[ActionType]
+  signingMethod: SigningMethod
+}
+
 /**
  * Signer-bearing wire fields a provider plugin contributes to an action's
  * `createAction` / `executeAction` requests — resolved by the plugin because
@@ -788,6 +795,16 @@ export interface PerpsProviderPlugin {
     signer: PerpsSigner,
     params?: ActionParamsMap[ActionType]
   ): Promise<ActionSignerContribution>
+
+  /**
+   * Check the complete staged batch before any group switches chains or signs.
+   * A backend-staged setup step has no caller request.
+   */
+  validateActionSteps?(
+    steps: readonly ActionStep[],
+    address: Address,
+    request?: ActionValidationRequest
+  ): void | Promise<void>
 
   /**
    * Sign a batch of unsigned {@link ActionStep}s belonging to one

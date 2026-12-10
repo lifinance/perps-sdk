@@ -1,6 +1,7 @@
 import {
   type PerpsClientSigner,
   PerpsError,
+  type PerpsProviderPlugin,
   rethrowWithKnownResults,
   type SignActionProgress,
   type SignActionsContext,
@@ -13,14 +14,18 @@ import {
   type EvmTxActionStep,
   type EvmTxSignedActionStep,
   PerpsErrorCode,
+  SigningMethod,
   UserActionStatus,
 } from '@lifi/perps-types'
 import {
+  type Abi,
   type Address,
+  erc20Abi,
   formatUnits,
   type Hex,
   isAddress,
   isAddressEqual,
+  maxUint256,
   parseAbi,
   type ReplacementReturnType,
   WaitForTransactionReceiptTimeoutError,
@@ -38,6 +43,10 @@ import {
   LifiApiRefusalError,
 } from '../utils/apiClient.js'
 
+const EXTENDED_DEPOSIT_ABI: Abi = parseAbi([
+  'function depositWithId(address token, uint256 amount, uint256 commitmentId)',
+])
+
 const refuse = (message: string): never => {
   throw new PerpsError(PerpsErrorCode.SDKError, message)
 }
@@ -46,6 +55,67 @@ const sameAddress = (value: unknown, expected: Address): boolean =>
   typeof value === 'string' &&
   isAddress(value) &&
   isAddressEqual(value, expected)
+
+/** Check the staged deposit amounts before the deposit signer resolves the bridge. */
+export const validateExtendedDepositSteps: NonNullable<
+  PerpsProviderPlugin['validateActionSteps']
+> = (steps, _address, request) => {
+  const isDeposit = request?.action === ActionType.DEPOSIT
+  if (
+    !isDeposit &&
+    !steps.some(
+      (step) => step.action === ActionType.DEPOSIT || 'txParams' in step
+    )
+  ) {
+    return
+  }
+  const reject = (): never => {
+    throw new PerpsError(
+      PerpsErrorCode.ValidationError,
+      'Extended deposit steps do not match the requested deposit.'
+    )
+  }
+  const params = request?.params
+  if (
+    !isDeposit ||
+    request.signingMethod !== SigningMethod.EVM_TX ||
+    params === undefined ||
+    !('amount' in params) ||
+    typeof params.amount !== 'string' ||
+    !/^[1-9]\d{0,77}$/.test(params.amount) ||
+    steps.length < 1 ||
+    steps.length > 2
+  ) {
+    return reject()
+  }
+  const amount = BigInt(params.amount)
+  if (amount > maxUint256) {
+    return reject()
+  }
+  for (const [index, step] of steps.entries()) {
+    if (step.action !== ActionType.DEPOSIT || !('txParams' in step)) {
+      return reject()
+    }
+    const tx = step.txParams
+    if (!Array.isArray(tx?.args)) {
+      return reject()
+    }
+    const legAmount: unknown = tx.args[1]
+    const valid =
+      index < steps.length - 1
+        ? tx.functionName === 'approve' &&
+          tx.args.length === 2 &&
+          typeof legAmount === 'string' &&
+          /^[1-9]\d{0,77}$/.test(legAmount) &&
+          BigInt(legAmount) <= amount
+        : tx.functionName === 'depositWithId' &&
+          tx.args.length === 3 &&
+          legAmount === params.amount
+    if (!valid) {
+      return reject()
+    }
+  }
+}
 
 /**
  * Check every leg against the bridge contract that Extended names, so the
@@ -184,9 +254,10 @@ export async function executeDeposit(
         }
         args = [args[0], amount, BigInt(`0x${quoteId}`)]
       }
-      txHash = await wallet.writeContract({
+      txHash = await wallet.writeContract<Abi, string, readonly unknown[]>({
         address: txParams.to,
-        abi: parseAbi(txParams.abi),
+        abi:
+          txParams.functionName === 'approve' ? erc20Abi : EXTENDED_DEPOSIT_ABI,
         functionName: txParams.functionName,
         args,
         chain: wallet.chain,

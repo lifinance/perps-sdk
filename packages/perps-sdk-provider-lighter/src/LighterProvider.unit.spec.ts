@@ -7773,8 +7773,10 @@ describe('LighterProvider — signActions arms', () => {
       chainId: arbitrum.id,
       to: DEPOSIT_TO,
       functionName: 'deposit',
-      args: [`0x${'33'.repeat(20)}`, 100n],
-      abi: ['function deposit(address to, uint256 amount) returns (bool)'],
+      args: [`0x${'33'.repeat(20)}`, 3, 0, 100n],
+      abi: [
+        'function deposit(address to, uint16 assetIndex, uint8 routeType, uint256 amount) payable',
+      ],
     },
   }
 
