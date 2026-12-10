@@ -1158,7 +1158,7 @@ export class PerpsClient {
    * `params.provider`, read from the provider plugin.
    *
    * @returns `undefined` when the plugin declares no read, or when the venue has
-   *   no record of the transaction yet. Treat `undefined` as not yet credited.
+   *   no record of the transaction yet. Neither condition confirms credit.
    * @throws {PerpsError} When the provider plugin is not registered, or the
    *   venue read fails.
    * @throws {PerpsError} `SetupRequired` when the venue needs a credential (a
@@ -1218,15 +1218,15 @@ export class PerpsClient {
   }
 
   /**
-   * Run the steps of `plan` in order with the configured user wallet and
-   * `switchChain` hook, then wait for the venue credit. Each step completes
-   * on its own signal: LI.FI `/status` `DONE` for a route step, the receipt
-   * for a `rawTransfer` or `venueDeposit` step. A `lifiSwap` final step and
-   * an account-creating plan are credited by that signal and the account;
-   * any other final step by {@link getDepositStatus}. The `storage` option
-   * holds the state while the phase is `sending` or `sent`.
+   * Run the steps of `plan` with the configured wallet and `switchChain` hook.
+   * A route step completes at LI.FI `DONE`. A `rawTransfer` or `venueDeposit`
+   * step completes at its transaction receipt.
    *
-   * @returns The `credited` or `failed` state.
+   * @returns `credited` when a final `lifiSwap` completes, the account that the
+   *   plan creates exists, or {@link getDepositStatus} confirms credit. Returns
+   *   `failed` on a terminal failure. A confirmed transfer or venue deposit to
+   *   an existing account returns `sent` if the provider has no status read.
+   *   `sent` keeps the transaction hash in storage and does not confirm credit.
    * @throws The abort reason of `options.signal`, with the saved state kept.
    * @throws {PerpsError} `SDKError` when no user wallet is configured, when
    *   the wallet holds another account than `plan.address`, when a wallet
@@ -1251,6 +1251,8 @@ export class PerpsClient {
    * that method. A step whose transaction is broadcast waits for that
    * transaction instead of a second broadcast. A `credited` or `failed`
    * state resolves unchanged.
+   * For a final `rawTransfer` or `venueDeposit` step to an existing account,
+   * `sent` resolves unchanged if the provider has no status read.
    *
    * @public
    */
@@ -1281,6 +1283,8 @@ export class PerpsClient {
           storage: this.storage,
           userWallet: () => this.requireUserWallet(),
           switchChain: this._switchChain,
+          hasDepositStatus: (provider) =>
+            this.requireProvider(provider).getDepositStatus !== undefined,
         },
         state,
         options
