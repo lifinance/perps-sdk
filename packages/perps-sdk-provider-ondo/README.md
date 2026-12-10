@@ -49,6 +49,11 @@ Ondo applies the referral discount to positive perps fees only.
 Without a session, market fee reads use the public base tier from `/providers`.
 Public quotes always use this base tier.
 
+`OndoApiClient` requires an authenticated request path to start with one `/`.
+It rejects requests or responses outside the configured origin and rejects redirects with `PerpsError` (`SDKError`).
+A custom `fetchImpl` must honor `redirect: 'manual'` for authenticated requests. This also applies to the Ondo provider's `client.config.fetch`.
+The SDK can reject a response after a custom transport returns it. It cannot undo a request that the transport already sent.
+
 ## WebSocket market context
 
 The `marketsContext` and `marketContext` channels use two Ondo wire channels:
