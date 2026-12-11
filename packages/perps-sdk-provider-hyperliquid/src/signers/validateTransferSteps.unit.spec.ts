@@ -49,6 +49,15 @@ const domainFields = [
   { name: 'verifyingContract', type: 'address' },
 ]
 const amountField = { name: 'amount', type: 'string' }
+const sendFields = [
+  ...commonFields,
+  { name: 'sourceDex', type: 'string' },
+  { name: 'destinationDex', type: 'string' },
+  { name: 'token', type: 'string' },
+  amountField,
+  { name: 'fromSubAccount', type: 'string' },
+  { name: 'nonce', type: 'uint64' },
+]
 
 const withdrawStep = (
   message: Record<string, unknown> = {}
@@ -85,15 +94,7 @@ const sendStep = (
     primaryType: HL_PRIMARY_TYPE_SEND_ASSET,
     types: {
       EIP712Domain: domainFields,
-      [HL_PRIMARY_TYPE_SEND_ASSET]: [
-        ...commonFields,
-        { name: 'sourceDex', type: 'string' },
-        { name: 'destinationDex', type: 'string' },
-        { name: 'token', type: 'string' },
-        amountField,
-        { name: 'fromSubAccount', type: 'string' },
-        { name: 'nonce', type: 'uint64' },
-      ],
+      [HL_PRIMARY_TYPE_SEND_ASSET]: sendFields,
     },
     message: {
       hyperliquidChain: 'Mainnet',
@@ -273,7 +274,7 @@ describe('Hyperliquid transfer execution', () => {
     { chainId: mainnet.id },
     { verifyingContract: address },
     { salt: `0x${'ab'.repeat(32)}` as const },
-  ])('refuses a different transfer domain: %o', async (change) => {
+  ] as const)('refuses a different transfer domain: %o', async (change) => {
     const step = withdrawStep()
     step.typedData.domain = { ...step.typedData.domain, ...change }
     const { client, sign, submitted, rpc } = fixture([step])
@@ -348,6 +349,46 @@ describe('Hyperliquid transfer execution', () => {
     const { client, sign, submitted } = fixture([
       sendStep(ActionType.SEND_ASSET, message),
     ])
+    await expect(client.sendAsset(send)).rejects.toMatchObject({
+      code: PerpsErrorCode.ValidationError,
+    })
+    expect(sign).not.toHaveBeenCalled()
+    expect(submitted).toEqual([])
+  })
+
+  it.each([
+    ['an unknown primary type', { primaryType: 'Unknown' }],
+    [
+      'a withdrawal primary type',
+      {
+        primaryType: HL_PRIMARY_TYPE_WITHDRAW,
+        types: withdrawStep().typedData.types,
+      },
+    ],
+    [
+      'a missing amount field',
+      {
+        types: {
+          EIP712Domain: domainFields,
+          [HL_PRIMARY_TYPE_SEND_ASSET]: sendFields.filter(
+            (field) => field !== amountField
+          ),
+        },
+      },
+    ],
+    [
+      'a different field order',
+      {
+        types: {
+          EIP712Domain: domainFields,
+          [HL_PRIMARY_TYPE_SEND_ASSET]: sendFields.slice().reverse(),
+        },
+      },
+    ],
+  ] as const)('refuses an asset send with %s', async (_label, change) => {
+    const step = sendStep(ActionType.SEND_ASSET)
+    step.typedData = { ...step.typedData, ...change }
+    const { client, sign, submitted } = fixture([step])
     await expect(client.sendAsset(send)).rejects.toMatchObject({
       code: PerpsErrorCode.ValidationError,
     })

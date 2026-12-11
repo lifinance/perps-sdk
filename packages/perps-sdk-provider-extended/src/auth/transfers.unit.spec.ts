@@ -957,7 +957,10 @@ describe('Extended deposit request', () => {
     },
     {
       label: 'extra deposit argument',
-      changeSteps: (steps) => steps[1].txParams.args.push('0'),
+      changeSteps: (steps) => {
+        const tx = steps[1].txParams
+        tx.args = [...tx.args, '0']
+      },
     },
     {
       label: 'different action',
@@ -988,7 +991,7 @@ describe('Extended deposit request', () => {
           to: token.address,
           functionName: 'approve',
           args: [bridge, approval],
-          abi: parseAbi(['function approve(address spender, uint128 amount)']),
+          abi: ['function approve(address spender, uint128 amount)'],
         },
       })
     }
@@ -999,7 +1002,7 @@ describe('Extended deposit request', () => {
         to: bridge,
         functionName: 'depositWithId',
         args: [token.address, deposit, '0'],
-        abi: parseAbi(['function depositWithId(address,uint128,uint128)']),
+        abi: ['function depositWithId(address,uint128,uint128)'],
       },
     })
     changeSteps?.(steps)

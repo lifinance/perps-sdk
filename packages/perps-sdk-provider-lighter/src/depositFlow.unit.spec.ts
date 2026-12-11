@@ -92,7 +92,7 @@ describe('Lighter deposit execution', () => {
           to: tokenAddress,
           functionName: 'approve',
           args: [contract, amount],
-          abi: parseAbi(['function approve(address spender, uint128 amount)']),
+          abi: ['function approve(address spender, uint128 amount)'],
         },
       })
     }
@@ -103,7 +103,7 @@ describe('Lighter deposit execution', () => {
         to: contract,
         functionName: 'deposit',
         args: [address, 3, 0, amount],
-        abi: parseAbi(['function deposit(address,uint16,uint8,uint128)']),
+        abi: ['function deposit(address,uint16,uint8,uint128)'],
       },
     })
     const params = { amount, chainId: chain.id, tokenAddress }
