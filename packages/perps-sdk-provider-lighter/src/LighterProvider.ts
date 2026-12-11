@@ -115,7 +115,10 @@ import {
   LIGHTER_RH_DEPLOYMENT,
   type LighterDeployment,
 } from './constants.js'
-import { lighterDepositFlow } from './depositFlow.js'
+import {
+  lighterDepositFlow,
+  validateLighterDepositSteps,
+} from './depositFlow.js'
 import { createAuthToken } from './signers/createAuthToken.js'
 import {
   type LighterApiKey,
@@ -2281,6 +2284,10 @@ export const createLighterProvider = (
      */
     resolveExplorerLink(txHash: string): string | undefined {
       return explorerTxUrlFromBase(explorerTxBaseUrl, txHash)
+    },
+
+    validateActionSteps(steps, address, request) {
+      validateLighterDepositSteps(providerKey, steps, address, request)
     },
 
     async signActions(
