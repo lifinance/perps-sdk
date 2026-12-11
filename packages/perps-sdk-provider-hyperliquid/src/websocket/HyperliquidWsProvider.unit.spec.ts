@@ -4216,6 +4216,88 @@ describe('HyperliquidWsProvider', () => {
       warn.mockRestore()
     })
 
+    it('derives the spot PnL from the wire entry notional and skips a malformed one', async () => {
+      const spotMarket = (symbol: string, id: string): Market => ({
+        providerId: 'hyperliquid',
+        id: `${symbol}/USDC`,
+        categoryId: 'spot',
+        baseAsset: {
+          providerId: 'hyperliquid',
+          id,
+          displaySymbol: symbol,
+          logoURI: '',
+        },
+        quoteAsset: {
+          providerId: 'hyperliquid',
+          id: '0',
+          displaySymbol: 'USDC',
+          logoURI: '',
+        },
+        szDecimals: 2,
+      })
+      const provider = createEnrichingProvider([
+        ...HL_MARKETS,
+        spotMarket('PURR', '5'),
+        spotMarket('HFUN', '6'),
+      ])
+      const listener = vi.fn()
+      const midProbe = vi.fn()
+      await provider.subscribe(
+        { channel: 'marketsContext', dex: 'hyperliquid' },
+        midProbe
+      )
+      await seedFast({
+        'PURR/USDC': { midPx: '0.5' },
+        'HFUN/USDC': { midPx: '2' },
+      })
+      await vi.waitFor(() => {
+        const mids = midProbe.mock.calls.at(-1)?.[0]?.data
+        expect(mids?.['PURR/USDC']?.midPrice).toBe('0.5')
+        expect(mids?.['HFUN/USDC']?.midPrice).toBe('2')
+      })
+      await provider.subscribe(
+        { channel: 'spotBalances', dex: 'hyperliquid', address: '0xuser1' },
+        listener
+      )
+
+      getMockRwsInstance().simulateMessage(
+        JSON.stringify({
+          channel: 'spotState',
+          data: {
+            user: '0xuser1',
+            spotState: {
+              balances: [
+                {
+                  coin: 'PURR',
+                  token: 5,
+                  total: '100',
+                  hold: '0',
+                  entryNtl: '40',
+                },
+                {
+                  coin: 'HFUN',
+                  token: 6,
+                  total: '1',
+                  hold: '0',
+                  entryNtl: 'abc',
+                },
+              ],
+            },
+          },
+        })
+      )
+
+      expect(listener).toHaveBeenCalledOnce()
+      const [purr, hfun] = listener.mock.calls[0][0].data
+      expect(purr).toMatchObject({
+        valueUsd: '50',
+        unrealizedPnl: '10',
+        returnOnEquity: '25',
+      })
+      expect(hfun).toMatchObject({ valueUsd: '2' })
+      expect(hfun).not.toHaveProperty('unrealizedPnl')
+    })
+
     it('emits typed non-zero spot Balances keyed on the wire token index', async () => {
       const PURR_SPOT: Market = {
         providerId: 'hyperliquid',

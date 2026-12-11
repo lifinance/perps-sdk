@@ -128,6 +128,33 @@ describe('spotBalance', () => {
     expect(isDecimalString(result.valueUsd), result.valueUsd).toBe(true)
   })
 
+  it('derives the unrealized PnL and ROE from the entry notional', () => {
+    expect(
+      spotBalance(asset, '1000', new Map([['150', '4']]), '3560.5')
+    ).toMatchObject({
+      valueUsd: '4000',
+      unrealizedPnl: '439.5',
+      returnOnEquity: expect.stringMatching(/^12\.3437/),
+    })
+  })
+
+  it('signs a loss as a negative PnL and ROE', () => {
+    expect(
+      spotBalance(asset, '2', new Map([['150', '25']]), '100')
+    ).toMatchObject({ unrealizedPnl: '-50', returnOnEquity: '-50' })
+  })
+
+  it.each([
+    ['a zero entry notional', new Map([['150', '37.5']]), '0'],
+    ['no entry notional', new Map([['150', '37.5']]), undefined],
+    ['a malformed entry notional', new Map([['150', '37.5']]), 'abc'],
+    ['no mark for the asset', new Map<string, string>(), '100'],
+  ])('omits the PnL and ROE for %s', (_label, prices, entryNtl) => {
+    const result = spotBalance(asset, '2', prices, entryNtl)
+    expect(result).not.toHaveProperty('unrealizedPnl')
+    expect(result).not.toHaveProperty('returnOnEquity')
+  })
+
   it('rejects a total that is not a decimal', () => {
     expect(() =>
       spotBalance(asset, '12abc', new Map([['150', '37.5']]))
