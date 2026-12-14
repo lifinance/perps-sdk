@@ -146,6 +146,7 @@ describe('spotBalance', () => {
 
   it.each([
     ['a zero entry notional', new Map([['150', '37.5']]), '0'],
+    ['a negative entry notional', new Map([['150', '37.5']]), '-100'],
     ['no entry notional', new Map([['150', '37.5']]), undefined],
     ['a malformed entry notional', new Map([['150', '37.5']]), 'abc'],
     ['no mark for the asset', new Map<string, string>(), '100'],

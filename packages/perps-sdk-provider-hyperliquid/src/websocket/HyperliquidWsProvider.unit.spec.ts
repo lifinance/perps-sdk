@@ -4296,6 +4296,15 @@ describe('HyperliquidWsProvider', () => {
       })
       expect(hfun).toMatchObject({ valueUsd: '2' })
       expect(hfun).not.toHaveProperty('unrealizedPnl')
+
+      await seedFast({ 'PURR/USDC': { midPx: '0.6' } })
+      await vi.waitFor(() => {
+        expect(listener.mock.calls.at(-1)?.[0].data[0]).toMatchObject({
+          valueUsd: '60',
+          unrealizedPnl: '20',
+          returnOnEquity: '50',
+        })
+      })
     })
 
     it('emits typed non-zero spot Balances keyed on the wire token index', async () => {
