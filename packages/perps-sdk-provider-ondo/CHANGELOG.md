@@ -1,5 +1,20 @@
 # @lifi/perps-sdk-provider-ondo
 
+## 43.0.0
+
+### Major Changes
+
+- [#865](https://github.com/lifinance/perps-sdk/pull/865) [`408d545`](https://github.com/lifinance/perps-sdk/commit/408d545c00e06fd807dec398c54db03c257cb716) Thanks [@aaronmboyd](https://github.com/aaronmboyd)! - Read venue fees for each market, use optional builder fee side rules, and show the Lighter builder fee separately from the total fee.
+
+  Extended, Hyperliquid, and Ondo remove the public constants `EXTENDED_BASE_FEE_TIER`, `HYPERLIQUID_FEE_TIER_FALLBACK`, and `ONDO_BASE_FEE_TIER`, respectively. Use `getBaseFeeTier` for the public base tier or `PerpsClient.getFeeTierForMarket` for the market rate for an account.
+
+### Patch Changes
+
+- [#867](https://github.com/lifinance/perps-sdk/pull/867) [`1e1cd51`](https://github.com/lifinance/perps-sdk/commit/1e1cd51e3496d646da9b4fa5f50f4aded9b3874c) Thanks [@aaronmboyd](https://github.com/aaronmboyd)! - Restrict Ondo session actions to their approved endpoints on the configured origin and reject authenticated redirects without a retry.
+
+- Updated dependencies [[`408d545`](https://github.com/lifinance/perps-sdk/commit/408d545c00e06fd807dec398c54db03c257cb716)]:
+  - @lifi/perps-types@33.2.0
+
 ## 42.0.2
 
 ### Patch Changes
