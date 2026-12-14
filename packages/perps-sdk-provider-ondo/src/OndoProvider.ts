@@ -8,12 +8,15 @@ import {
   ETHEREUM_USDC,
   estimateLiquidationPriceAtMarketRate,
   getAssetRegistry,
+  getBaseFeeTier,
   getMarketRegistry,
   getProviders,
   isAbortRejection,
   isDecimalStringEqual,
   isDecimalStringGreaterThan,
+  isSpotCategory,
   localStorageAdapter,
+  multiplyDecimalString,
   PerpsError,
   PerpsExecutionError,
   type PerpsProviderPlugin,
@@ -24,6 +27,7 @@ import {
   type ProviderGetAvailableToTradeParams,
   type ProviderGetDepositFlowParams,
   type ProviderGetDepositStatusParams,
+  type ProviderGetFeeTierForMarketParams,
   type ProviderGetFillsParams,
   type ProviderGetMarginHealthParams,
   type ProviderGetMarketSettingsParams,
@@ -36,6 +40,7 @@ import {
   type ProviderGetWithdrawFlowParams,
   type ProviderWithdrawableBalance,
   paginateActivity,
+  resolveBaseFeeTier,
   resolveQuote,
   resolveRetryPolicy,
   type SDKRequestOptions,
@@ -43,6 +48,7 @@ import {
   type SignActionsResult,
   type StorageAdapter,
   safeDecimalStringToNumber,
+  subtractDecimalString,
   toAssetDisplay,
   toMarketDisplay,
   toPerpsMarketDisplay,
@@ -61,6 +67,7 @@ import type {
   AvailableToTrade,
   DepositActivity,
   DepositStatus,
+  FeeTier,
   Fill,
   FillsResponse,
   FundingActivity,
@@ -102,13 +109,13 @@ import {
 import { ondoSignActions } from './auth/signActions.js'
 import {
   DEFAULT_ONDO_API_URL,
-  ONDO_BASE_FEE_TIER,
   ONDO_PRIVACY_VERSION,
   ONDO_PROVIDER_KEY,
   ONDO_TERMS_VERSION,
 } from './constants.js'
 import type { OndoAuthToken } from './types/auth.js'
 import type {
+  OndoAccountFeeTier,
   OndoAccountInfo,
   OndoAccountReferral,
   OndoAddressBookResult,
@@ -326,7 +333,10 @@ export const ondoProvider = (
     pooledCollateral: false,
   }
 
-  const loggedOutAccount = (address: Address): AccountResponse => ({
+  const loggedOutAccount = (
+    address: Address,
+    feeTier: FeeTier
+  ): AccountResponse => ({
     provider: ONDO_PROVIDER_KEY,
     address,
     balances: [],
@@ -334,9 +344,14 @@ export const ondoProvider = (
     positions: [],
     marginUsed: '0',
     unrealizedPnl: '0',
-    feeTier: ONDO_BASE_FEE_TIER,
+    feeTier,
     config: emptyConfig,
   })
+
+  const getReferral = (client: OndoApiClient, token: OndoAuthToken) =>
+    client.get<OndoAccountReferral | null>('/v1/account/referral', {
+      authToken: token.token,
+    })
 
   // Runs an authenticated read against a live session. `noSession` answers
   // when no token is stored; `rejected` answers after the venue rejects the
@@ -346,8 +361,8 @@ export const ondoProvider = (
   const withSession = async <T>(
     address: Address,
     fallback: {
-      noSession: () => T
-      rejected: (cause: OndoSessionExpiredError) => T
+      noSession: () => T | Promise<T>
+      rejected: (cause: OndoSessionExpiredError) => T | Promise<T>
     },
     fn: (token: OndoAuthToken) => Promise<T>
   ): Promise<T> => {
@@ -387,7 +402,7 @@ export const ondoProvider = (
 
   // A status read reports the logged-out state whether the session is absent
   // or was rejected.
-  const statusRead = <T>(loggedOut: () => T) => ({
+  const statusRead = <T>(loggedOut: () => T | Promise<T>) => ({
     noSession: loggedOut,
     rejected: loggedOut,
   })
@@ -407,8 +422,14 @@ export const ondoProvider = (
       const apiKeyRegistered = apiKey !== null && hasOndoApiKeyScopes(apiKey)
       return withSession(
         params.address,
-        statusRead(() => {
-          const account = loggedOutAccount(params.address)
+        statusRead(async () => {
+          const feeTier = await getBaseFeeTier(
+            requireClient(),
+            ONDO_PROVIDER_KEY,
+            'perps',
+            opts
+          )
+          const account = loggedOutAccount(params.address, feeTier)
           return {
             ...account,
             config: { ...emptyConfig, apiKeyRegistered },
@@ -431,9 +452,7 @@ export const ondoProvider = (
             client.get<OndoPosition[] | null>('/v1/perps/positions', {
               authToken: token.token,
             }),
-            client.get<OndoAccountReferral | null>('/v1/account/referral', {
-              authToken: token.token,
-            }),
+            getReferral(client, token),
             client.get<OndoAccountInfo>('/v1/account', {
               authToken: token.token,
             }),
@@ -486,7 +505,7 @@ export const ondoProvider = (
             positions,
             marginUsed: balance.usedMargin,
             unrealizedPnl: balance.unrealizedPnl,
-            feeTier: ONDO_BASE_FEE_TIER,
+            feeTier: resolveBaseFeeTier(providers, ONDO_PROVIDER_KEY, 'perps'),
             config: {
               provider: ONDO_PROVIDER_KEY,
               loggedIn: true,
@@ -511,6 +530,70 @@ export const ondoProvider = (
                 withdrawableMargin: balance.withdrawableMargin,
               },
             },
+          }
+        }
+      )
+    },
+
+    async getFeeTierForMarket(
+      { address, market }: ProviderGetFeeTierForMarketParams,
+      opts?: SDKRequestOptions
+    ): Promise<FeeTier> {
+      const type = isSpotCategory(market.categoryId) ? 'spot' : 'perps'
+      return withSession(
+        address,
+        statusRead(() =>
+          getBaseFeeTier(requireClient(), ONDO_PROVIDER_KEY, type, opts)
+        ),
+        async (token) => {
+          const client = apiClient(opts)
+          const [fees, referral] = await Promise.all([
+            client.get<OndoAccountFeeTier>('/v1/perps/fee_tier', {
+              authToken: token.token,
+            }),
+            type === 'perps' ? getReferral(client, token) : undefined,
+          ])
+          const feesByMarket =
+            type === 'spot' ? fees.spotFeesByMarket : fees.perpsFeesByMarket
+          if (
+            feesByMarket == null ||
+            !Object.hasOwn(feesByMarket, market.marketId)
+          ) {
+            const error = new PerpsError(
+              PerpsErrorCode.ValidationError,
+              `Ondo reports no fee rates for market ${market.marketId}.`
+            )
+            error.tool = ONDO_PROVIDER_KEY
+            throw error
+          }
+          const { makerFee, takerFee } = feesByMarket[market.marketId]
+          if (referral?.rebate === undefined) {
+            return { maker: makerFee, taker: takerFee }
+          }
+          const discount = unknownToDecimalString(
+            referral.rebate,
+            'referral.rebate',
+            ONDO_PROVIDER_KEY
+          )
+          if (
+            isDecimalStringGreaterThan('0', discount) ||
+            isDecimalStringGreaterThan(discount, '1')
+          ) {
+            const error = new PerpsError(
+              PerpsErrorCode.SDKError,
+              'Ondo referral.rebate must be between 0 and 1.'
+            )
+            error.tool = ONDO_PROVIDER_KEY
+            throw error
+          }
+          const multiplier = subtractDecimalString('1', discount)
+          const calculateNetFee = (fee: string) =>
+            isDecimalStringGreaterThan(fee, '0')
+              ? multiplyDecimalString(fee, multiplier)
+              : fee
+          return {
+            maker: calculateNetFee(makerFee),
+            taker: calculateNetFee(takerFee),
           }
         }
       )
@@ -1359,7 +1442,7 @@ export const ondoProvider = (
         requireClient(),
         ONDO_PROVIDER_KEY,
         params,
-        ONDO_BASE_FEE_TIER,
+        undefined,
         opts
       )
     },

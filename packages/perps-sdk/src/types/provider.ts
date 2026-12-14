@@ -12,6 +12,7 @@ import type {
   AvailableToTrade,
   DecimalString,
   DepositStatus,
+  FeeTier,
   FillsResponse,
   MarginHealth,
   MarginMode,
@@ -139,6 +140,13 @@ export interface SignActionsContext {
   onProgress?: (progress: SignActionProgress) => void
 }
 
+/** Caller action and parameters before the provider contributes wire fields. @public */
+export interface ActionValidationRequest {
+  action: ActionType
+  params: ActionParamsMap[ActionType]
+  signingMethod: SigningMethod
+}
+
 /**
  * Signer-bearing wire fields a provider plugin contributes to an action's
  * `createAction` / `executeAction` requests — resolved by the plugin because
@@ -197,6 +205,12 @@ export interface LiquidationEstimateParams {
  */
 export interface ProviderGetAccountParams {
   address: Address
+}
+
+/** Identifies the account and market for a venue fee read. @public */
+export interface ProviderGetFeeTierForMarketParams {
+  address: Address
+  market: MarketRef
 }
 
 /**
@@ -467,6 +481,12 @@ export interface PerpsProviderPlugin {
     params: ProviderGetAccountParams,
     options?: SDKRequestOptions
   ): Promise<AccountResponse>
+
+  /** Venue fee rates for the market, including any applicable referral discount. */
+  getFeeTierForMarket?(
+    params: ProviderGetFeeTierForMarketParams,
+    options?: SDKRequestOptions
+  ): Promise<FeeTier>
 
   /**
    * Whether a provider account exists for `params.address`. Each venue owns its
@@ -788,6 +808,17 @@ export interface PerpsProviderPlugin {
     signer: PerpsSigner,
     params?: ActionParamsMap[ActionType]
   ): Promise<ActionSignerContribution>
+
+  /**
+   * Check the complete staged batch before any group switches chains or signs.
+   * A backend-staged setup step has no caller request.
+   * If the plugin omits this hook, the client delegates signing without this check.
+   */
+  validateActionSteps?(
+    steps: readonly ActionStep[],
+    address: Address,
+    request?: ActionValidationRequest
+  ): void | Promise<void>
 
   /**
    * Sign a batch of unsigned {@link ActionStep}s belonging to one

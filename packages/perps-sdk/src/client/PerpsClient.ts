@@ -10,13 +10,16 @@ import type {
   CreateActionResponse,
   DecimalString,
   DepositStatus,
+  Eip712ActionStep,
   ExecuteActionResponse,
+  FeeTier,
   MarginHealth,
   MarketRef,
   MarketSettings,
   MetaActionType,
   Order,
   OrdersResponse,
+  PerpsTypedData,
   PortfolioHistoryResponse,
   Position,
   Provider,
@@ -24,18 +27,22 @@ import type {
   SetupAction,
   SetupOption,
   SignedActionStep,
+  TypedDataParameter,
 } from '@lifi/perps-types'
 import {
   ActionRelay,
   ActionType,
+  acceptTermsTypeFields,
+  createReferralCodeTypeFields,
   META_PROVIDER,
+  onboardTypeFields,
   PerpsErrorCode,
   PerpsSigner,
   SigningMethod,
   UserActionStatus,
 } from '@lifi/perps-types'
 import type { SDKClient } from '@lifi/sdk'
-import type { Address } from 'viem'
+import { type Address, isAddress, isAddressEqual, maxUint256 } from 'viem'
 import { isDecimalStringGreaterThan } from '../decimal/compare.js'
 import { unknownToDecimalString } from '../decimal/parse.js'
 import { PerpsError } from '../errors/PerpsError.js'
@@ -103,6 +110,7 @@ import type {
 import type { DepositRunState } from '../types/depositRun.js'
 import type {
   ActionSignerContribution,
+  ActionValidationRequest,
   PerpsProvider,
   PerpsSDKClient,
   SignActionProgress,
@@ -121,7 +129,6 @@ import {
 import { isUserFacingSetupStep } from '../utils/setupActions.js'
 import { signTypedDataWithSigner } from '../utils/signTypedData.js'
 import {
-  eip712DomainChainId,
   switchSigningChain,
   userEip712TargetChainId,
 } from '../utils/switchChain.js'
@@ -143,6 +150,116 @@ function sequenceOf(descriptor: ProviderAction): number {
 
 const SIGNERS: ReadonlySet<string> = new Set(Object.values(PerpsSigner))
 const RELAYS: ReadonlySet<string> = new Set(Object.values(ActionRelay))
+
+const META_ACTION_DOMAIN = { name: 'LIFI Perps', version: '1', chainId: 1 }
+const META_ACTION_TYPES = {
+  [ActionType.META_ONBOARD]: {
+    primaryType: 'Onboard',
+    fields: onboardTypeFields,
+  },
+  [ActionType.META_ACCEPT_TERMS]: {
+    primaryType: 'AcceptTerms',
+    fields: acceptTermsTypeFields,
+  },
+  [ActionType.META_CREATE_REFERRAL_CODE]: {
+    primaryType: 'CreateReferralCode',
+    fields: createReferralCodeTypeFields,
+  },
+} satisfies Record<
+  MetaActionType,
+  { primaryType: string; fields: readonly TypedDataParameter[] }
+>
+
+function isMetaActionField(
+  field: TypedDataParameter,
+  value: unknown,
+  address: Address
+): boolean {
+  switch (field.type) {
+    case 'address':
+      return (
+        typeof value === 'string' &&
+        isAddress(value) &&
+        isAddress(address, { strict: false }) &&
+        isAddressEqual(value, address)
+      )
+    case 'string':
+      return typeof value === 'string'
+    case 'uint256':
+      return field.name === 'nonce'
+        ? typeof value === 'string' &&
+            value.length > 0 &&
+            value.length <= 78 &&
+            !/\D/.test(value) &&
+            BigInt(value) <= maxUint256
+        : typeof value === 'number' && Number.isSafeInteger(value) && value >= 0
+    default:
+      return false
+  }
+}
+
+function validateMetaActionTypedData(
+  step: Eip712ActionStep,
+  action: MetaActionType,
+  address: Address
+): PerpsTypedData {
+  const typedData = step.typedData
+  const { primaryType, fields } = META_ACTION_TYPES[action]
+  const domain = typedData?.domain
+  if (
+    step.action !== action ||
+    !domain ||
+    domain.name !== META_ACTION_DOMAIN.name ||
+    domain.version !== META_ACTION_DOMAIN.version ||
+    domain.chainId !== META_ACTION_DOMAIN.chainId ||
+    Object.keys(domain).length !== 3 ||
+    typedData.primaryType !== primaryType
+  ) {
+    throw new PerpsError(
+      PerpsErrorCode.PayloadMismatch,
+      'The meta action response does not match the requested action or signing domain.'
+    )
+  }
+
+  const { types, message } = typedData
+  const receivedFields = types?.[primaryType]
+  if (
+    !Array.isArray(receivedFields) ||
+    Object.keys(types).length !== 1 ||
+    receivedFields.length !== fields.length ||
+    !message ||
+    Object.keys(message).length !== fields.length ||
+    !fields.every((field, index) => {
+      const received: TypedDataParameter | undefined = receivedFields[index]
+      return (
+        received?.name === field.name &&
+        received.type === field.type &&
+        Object.keys(received).length === 2 &&
+        Object.hasOwn(message, field.name) &&
+        isMetaActionField(field, message[field.name], address)
+      )
+    })
+  ) {
+    throw new PerpsError(
+      PerpsErrorCode.PayloadMismatch,
+      'The meta action response has an invalid field schema or message for the requested address.'
+    )
+  }
+  return typedData
+}
+
+function validateMetaSigningWallet(
+  wallet: PerpsClientSigner,
+  address: Address
+): PerpsClientSigner {
+  if (!isAddressEqual(wallet.account.address, address)) {
+    throw new PerpsError(
+      PerpsErrorCode.PayloadMismatch,
+      'The wallet account does not match the requested meta action address.'
+    )
+  }
+  return wallet
+}
 
 /**
  * The codes that tell that a venue refused a write because the trading
@@ -638,6 +755,22 @@ export class PerpsClient {
     )
   }
 
+  private async validateActionSteps(
+    provider: string,
+    address: Address,
+    steps: ActionStep[],
+    request?: ActionValidationRequest
+  ): Promise<void> {
+    const validation = this.requireProvider(provider).validateActionSteps?.(
+      steps,
+      address,
+      request
+    )
+    if (validation !== undefined) {
+      await validation
+    }
+  }
+
   /**
    * Sign each group with its descriptor and keep the step order. Stop after
    * the first group that executes a step without an acknowledgment.
@@ -803,13 +936,8 @@ export class PerpsClient {
     return switchSigningChain(wallet, targetChainId, this._switchChain)
   }
 
-  /**
-   * Resolve the wallet that signs a meta action's steps. Meta actions carry no
-   * provider descriptor, so the target chain comes from the step's EIP-712
-   * domain. The switch is transient — `sdkClient.userWallet` is never mutated.
-   */
   private async resolveMetaSigningWallet(
-    actions: ActionStep[]
+    address: Address
   ): Promise<PerpsClientSigner> {
     const wallet = this.sdkClient.userWallet
     if (!wallet) {
@@ -818,11 +946,12 @@ export class PerpsClient {
         'No user wallet configured; call setUserWallet() before signing a meta action.'
       )
     }
-    const targetChainId = eip712DomainChainId(actions)
-    if (targetChainId === undefined) {
-      return wallet
-    }
-    return switchSigningChain(wallet, targetChainId, this._switchChain)
+    const signingWallet = await switchSigningChain(
+      validateMetaSigningWallet(wallet, address),
+      META_ACTION_DOMAIN.chainId,
+      this._switchChain
+    )
+    return validateMetaSigningWallet(signingWallet, address)
   }
 
   /**
@@ -881,6 +1010,7 @@ export class PerpsClient {
     step: ActionStep
   ): Promise<ActionResult[]> {
     try {
+      await this.validateActionSteps(provider, address, [step])
       const signResult = await this.delegateSignActions(provider, address, [
         { descriptor, steps: [step] },
       ])
@@ -970,6 +1100,17 @@ export class PerpsClient {
     ])
     const settings = plugin.projectConfig(response.config, metadata.setup)
     return { ...response, settings }
+  }
+
+  /** Returns market fee rates after referral discounts, or `undefined` if the plugin omits the read. */
+  async getFeeTierForMarket(
+    params: { provider: string; address: Address; market: MarketRef },
+    options?: SDKRequestOptions
+  ): Promise<FeeTier | undefined> {
+    return this.requireProvider(params.provider).getFeeTierForMarket?.(
+      { address: params.address, market: params.market },
+      options
+    )
   }
 
   /**
@@ -1132,7 +1273,7 @@ export class PerpsClient {
    * `params.provider`, read from the provider plugin.
    *
    * @returns `undefined` when the plugin declares no read, or when the venue has
-   *   no record of the transaction yet. Treat `undefined` as not yet credited.
+   *   no record of the transaction yet. Neither condition confirms credit.
    * @throws {PerpsError} When the provider plugin is not registered, or the
    *   venue read fails.
    * @throws {PerpsError} `SetupRequired` when the venue needs a credential (a
@@ -1192,15 +1333,15 @@ export class PerpsClient {
   }
 
   /**
-   * Run the steps of `plan` in order with the configured user wallet and
-   * `switchChain` hook, then wait for the venue credit. Each step completes
-   * on its own signal: LI.FI `/status` `DONE` for a route step, the receipt
-   * for a `rawTransfer` or `venueDeposit` step. A `lifiSwap` final step and
-   * an account-creating plan are credited by that signal and the account;
-   * any other final step by {@link getDepositStatus}. The `storage` option
-   * holds the state while the phase is `sending` or `sent`.
+   * Run the steps of `plan` with the configured wallet and `switchChain` hook.
+   * A route step completes at LI.FI `DONE`. A `rawTransfer` or `venueDeposit`
+   * step completes at its transaction receipt.
    *
-   * @returns The `credited` or `failed` state.
+   * @returns `credited` when a final `lifiSwap` completes, the account that the
+   *   plan creates exists, or {@link getDepositStatus} confirms credit. Returns
+   *   `failed` on a terminal failure. A confirmed transfer or venue deposit to
+   *   an existing account returns `sent` if the provider has no status read.
+   *   `sent` keeps the transaction hash in storage and does not confirm credit.
    * @throws The abort reason of `options.signal`, with the saved state kept.
    * @throws {PerpsError} `SDKError` when no user wallet is configured, when
    *   the wallet holds another account than `plan.address`, when a wallet
@@ -1225,6 +1366,8 @@ export class PerpsClient {
    * that method. A step whose transaction is broadcast waits for that
    * transaction instead of a second broadcast. A `credited` or `failed`
    * state resolves unchanged.
+   * For a final `rawTransfer` or `venueDeposit` step to an existing account,
+   * `sent` resolves unchanged if the provider has no status read.
    *
    * @public
    */
@@ -1255,6 +1398,8 @@ export class PerpsClient {
           storage: this.storage,
           userWallet: () => this.requireUserWallet(),
           switchChain: this._switchChain,
+          hasDepositStatus: (provider) =>
+            this.requireProvider(provider).getDepositStatus !== undefined,
         },
         state,
         options
@@ -2135,6 +2280,11 @@ export class PerpsClient {
       } as ActionParamsMap[T],
     })
 
+    await this.validateActionSteps(provider, address, actions, {
+      action,
+      params: params.params,
+      signingMethod: descriptor.signingMethod,
+    })
     const signResult = await this.delegateSignActions(
       provider,
       address,
@@ -2207,10 +2357,8 @@ export class PerpsClient {
    * returns none, meaning no consent is outstanding for this address. Else it
    * resolves to the backend's execution report; read each result's `status`.
    *
-   * @throws {PerpsError} When no user wallet is configured, the backend returns
-   *   more than one step or a non-EIP-712 step, or the submission fails. A
-   *   signature refusal from the wallet client propagates as the wallet's own
-   *   error.
+   * @throws {PerpsError} When the wallet is missing, the response does not
+   * match the requested action or wallet, or the submission fails.
    * @public
    */
   async executeMetaAction<T extends MetaActionType>(
@@ -2235,15 +2383,16 @@ export class PerpsClient {
     }
 
     const [step] = actions
-    if (!('typedData' in step)) {
+    if (!step || typeof step !== 'object' || !('typedData' in step)) {
       throw new PerpsError(
         PerpsErrorCode.SDKError,
         `Action '${action}' returned a step without typedData; meta actions are signed as EIP-712 typed data.`
       )
     }
 
-    const wallet = await this.resolveMetaSigningWallet(actions)
-    const signature = await signTypedDataWithSigner(wallet, step.typedData)
+    const typedData = validateMetaActionTypedData(step, action, address)
+    const wallet = await this.resolveMetaSigningWallet(address)
+    const signature = await signTypedDataWithSigner(wallet, typedData)
 
     return executeAction(this.sdkClient, {
       provider: META_PROVIDER,

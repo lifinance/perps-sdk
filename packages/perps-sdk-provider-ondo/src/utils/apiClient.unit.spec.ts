@@ -137,12 +137,101 @@ describe('OndoApiClient', () => {
     )
   })
 
+  it.each([
+    'https://other.example.invalid/resource',
+    '//other.example.invalid/resource',
+  ])('refuses the session request path %s before transport', async (path) => {
+    const { client, fetchImpl } = createClient([])
+
+    await expect(
+      client.get(path, { authToken: 'session-jwt' })
+    ).rejects.toMatchObject({ code: PerpsErrorCode.SDKError })
+    expect(fetchImpl).not.toHaveBeenCalled()
+  })
+
+  it('checks the origin when Authorization is supplied as a header', async () => {
+    const { client, fetchImpl } = createClient([])
+
+    await expect(
+      client.send('GET', 'https://other.example.invalid/resource', {
+        headers: { authorization: 'Bearer fixture-token' },
+      })
+    ).rejects.toMatchObject({ code: PerpsErrorCode.SDKError })
+    expect(fetchImpl).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    '/v1/positions',
+    '/@account',
+    '/v1\\positions',
+  ])('keeps the configured path prefix for the session request path %s', async (path) => {
+    const baseUrl = 'https://ondo.example.invalid/service'
+    const fetchImpl = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(jsonResponse(envelope('fixture-result')))
+    const client = new OndoApiClient(baseUrl, { fetchImpl })
+
+    await expect(client.get(path, { authToken: 'session-jwt' })).resolves.toBe(
+      'fixture-result'
+    )
+    expect(fetchImpl.mock.calls[0]?.[0]).toBe(`${baseUrl}${path}`)
+    expect(requestHeaders(fetchImpl).get('authorization')).toBe(
+      'Bearer session-jwt'
+    )
+  })
+
+  it.each([
+    [
+      'an HTTP redirect',
+      () => Response.redirect(`${BASE_URL}/v1/perps/positions`, 307),
+    ],
+    [
+      'an opaque redirect',
+      () => {
+        const response = Response.error()
+        vi.spyOn(response, 'type', 'get').mockReturnValue('opaqueredirect')
+        return response
+      },
+    ],
+    [
+      'a response marked as redirected',
+      () => {
+        const response = jsonResponse(envelope([]))
+        vi.spyOn(response, 'redirected', 'get').mockReturnValue(true)
+        return response
+      },
+    ],
+    [
+      'a response from another origin',
+      () => {
+        const response = jsonResponse(envelope([]))
+        vi.spyOn(response, 'url', 'get').mockReturnValue(
+          'https://other.example.invalid/v1/perps/positions'
+        )
+        return response
+      },
+    ],
+  ] as const)('rejects %s without retrying a session request', async (_label, respond) => {
+    const { client, fetchImpl } = createClient([respond()], {
+      policy: { ...zeroDelayRetry, classify: () => 'retry-server' },
+    })
+
+    await expect(
+      client.get('/v1/perps/positions', { authToken: 'session-jwt' })
+    ).rejects.toMatchObject({ code: PerpsErrorCode.SDKError })
+    expect(fetchImpl).toHaveBeenCalledExactlyOnceWith(
+      `${BASE_URL}/v1/perps/positions`,
+      expect.objectContaining({ redirect: 'manual' })
+    )
+  })
+
   it('sends no Authorization header for anonymous calls', async () => {
     const { client, fetchImpl } = createClient([jsonResponse(envelope(null))])
 
     await client.get('/v1/perps/markets')
 
     expect(requestHeaders(fetchImpl).get('authorization')).toBeNull()
+    expect(fetchImpl.mock.calls[0]?.[1]?.redirect).toBeUndefined()
   })
 
   it('POSTs a JSON body with content-type and unwraps the result', async () => {
@@ -445,6 +534,7 @@ describe('OndoApiClient', () => {
     const [url, init] = fetchImpl.mock.calls[0] as [string, RequestInit]
     expect(url).toBe(`${BASE_URL}/v1/perps/orders`)
     expect(init.method).toBe('POST')
+    expect(init.redirect).toBe('manual')
     expect(new Headers(init.headers).get('authorization')).toBe(
       'Bearer prebuilt-jwt'
     )
@@ -472,13 +562,18 @@ describe('OndoApiClient', () => {
     )
   })
 
-  it('retries GET on 503 per the injected policy', async () => {
+  it.each([
+    undefined,
+    'session-jwt',
+  ])('retries GET on 503 per the injected policy (token: %s)', async (authToken) => {
     const { client, fetchImpl } = createClient([
       jsonResponse({ success: false, error: 'unavailable' }, 503),
       jsonResponse(envelope(AUTH_TOKEN_FIXTURE)),
     ])
 
-    const result = await client.get<OndoAuthToken>('/v1/auth/whoami')
+    const result = await client.get<OndoAuthToken>('/v1/auth/whoami', {
+      authToken,
+    })
 
     expect(result).toEqual(AUTH_TOKEN_FIXTURE)
     expect(fetchImpl).toHaveBeenCalledTimes(2)

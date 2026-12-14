@@ -1,5 +1,5 @@
 import { ExplorerChainId } from '@lifi/perps-sdk'
-import type { FeeTier, LighterProviderKey } from '@lifi/perps-types'
+import type { LighterProviderKey } from '@lifi/perps-types'
 import { LT_ASSET_ID_USDC } from './types/action.js'
 
 /**
@@ -202,15 +202,6 @@ export const LIGHTER_LEVERAGE_DISPLAY_PRECISION = 1
  * @internal
  */
 export const LIGHTER_IMF_PERCENT_SCALE = 100
-
-/**
- * Lighter's public base fee tier (Standard Account): 0% maker / 0% taker on all
- * perps markets. Per-account Premium tiers exist but require auth to resolve;
- * unauthenticated quotes use this public base. Fractions, not basis points.
- *
- * @public
- */
-export const LIGHTER_BASE_FEE_TIER: FeeTier = { maker: '0', taker: '0' }
 
 /**
  * Wildcard `market_id` accepted by Lighter's per-market account endpoints to

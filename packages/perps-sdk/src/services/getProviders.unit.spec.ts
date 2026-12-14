@@ -1,4 +1,9 @@
-import type { ProviderCategory, ProvidersResponse } from '@lifi/perps-types'
+import {
+  OrderSide,
+  PerpsErrorCode,
+  type ProviderCategory,
+  type ProvidersResponse,
+} from '@lifi/perps-types'
 import { HttpResponse, http } from 'msw'
 import { assert, describe, expect, it } from 'vitest'
 import { mockProviders, server } from '../../test/handlers.js'
@@ -6,7 +11,7 @@ import {
   createPerpsClient,
   DEFAULT_API_URL,
 } from '../client/createPerpsClient.js'
-import { getProviders } from './getProviders.js'
+import { getBaseFeeTier, getProviders } from './getProviders.js'
 
 describe('getProviders', () => {
   const client = createPerpsClient({
@@ -60,11 +65,61 @@ describe('getProviders', () => {
       null,
     ])
     expect(providers[0].rules?.transfers.withdrawableAssetIds).toBeNull()
+    expect(providers[0].rules?.fees).not.toHaveProperty('builderFeeSides')
     expect(providers[0].rules?.orders.trigger.marketSlippagePct).toEqual({
       min: '1',
       max: '10',
       step: '0.01',
       default: '1',
+    })
+  })
+
+  it('preserves explicit builder fee sides for each trade type', async () => {
+    const base = mockProviders.providers[0]
+    assert(base.rules !== null)
+    const builderFeeSides = {
+      perps: [OrderSide.BUY, OrderSide.SELL],
+      spot: [OrderSide.SELL],
+    }
+    const served: ProvidersResponse = {
+      providers: [
+        {
+          ...base,
+          rules: {
+            ...base.rules,
+            fees: { ...base.rules.fees, builderFeeSides },
+          },
+        },
+      ],
+    }
+    server.use(
+      http.get(`${DEFAULT_API_URL}/providers`, () => HttpResponse.json(served))
+    )
+
+    const { providers } = await getProviders(client)
+    expect(providers[0].rules?.fees.builderFeeSides).toEqual(builderFeeSides)
+  })
+
+  it.each([
+    'announced',
+    'not-listed',
+  ])('rejects a base tier read when %s has no schedule', async (key) => {
+    const served: ProvidersResponse = {
+      providers: [
+        {
+          ...mockProviders.providers[0],
+          key: 'announced',
+          active: false,
+          rules: null,
+        },
+      ],
+    }
+    server.use(
+      http.get(`${DEFAULT_API_URL}/providers`, () => HttpResponse.json(served))
+    )
+    await expect(getBaseFeeTier(client, key, 'perps')).rejects.toMatchObject({
+      code: PerpsErrorCode.SDKError,
+      tool: key,
     })
   })
 

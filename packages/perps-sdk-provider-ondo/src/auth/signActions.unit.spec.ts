@@ -21,7 +21,11 @@ import { createWalletClient, http, verifyMessage } from 'viem'
 import { privateKeyToAccount } from 'viem/accounts'
 import { mainnet } from 'viem/chains'
 import { describe, expect, it, vi } from 'vitest'
-import { ONDO_PROVIDER_KEY } from '../constants.js'
+import {
+  DEFAULT_ONDO_API_URL,
+  ONDO_PROVIDER_KEY,
+  ONDO_SANDBOX_API_URL,
+} from '../constants.js'
 import type { OndoApiKey, OndoAuthToken } from '../types/auth.js'
 import type { OndoApiKeyInfo, OndoCreatedApiKey } from '../types/wire.js'
 import {
@@ -35,7 +39,7 @@ import { OndoClockDrift } from './OndoClockDrift.js'
 import { OndoTokenStore } from './OndoTokenStore.js'
 import { ondoSignActions } from './signActions.js'
 
-const BASE_URL = 'https://api.ondoperps-sandbox.xyz'
+const BASE_URL = ONDO_SANDBOX_API_URL
 
 const account = privateKeyToAccount(
   '0x59c6995e998f97a5a0044966f0945389dc9e86dae88c7a8412f4603b6b78690d'
@@ -153,7 +157,7 @@ const REFERRAL_SESSION_STEP: HmacActionStep = {
   request: {
     method: 'POST',
     path: '/v1/account/referral',
-    body: '{"code":"LIFI"}',
+    body: '{"code":"fixture-code"}',
   },
 }
 
@@ -177,17 +181,19 @@ const jsonResponse = (body: unknown, status = 200): Response =>
 // read during signing shows up in that transport's calls.
 const makeDeps = (
   fetchImpl: typeof fetch,
-  clockDrift = new OndoClockDrift(
-    createMemoryStorage(),
-    BASE_URL,
-    () => new OndoApiClient(BASE_URL, { fetchImpl })
-  )
-) => ({
-  client: new OndoApiClient(BASE_URL, { fetchImpl }),
-  tokenStore: new OndoTokenStore(createMemoryStorage(), BASE_URL),
-  apiKeyStore: new OndoApiKeyStore(createMemoryStorage(), BASE_URL),
-  clockDrift,
-})
+  options?: { baseUrl?: string; clockDrift?: OndoClockDrift }
+) => {
+  const baseUrl = options?.baseUrl ?? BASE_URL
+  const client = new OndoApiClient(baseUrl, { fetchImpl })
+  return {
+    client,
+    tokenStore: new OndoTokenStore(createMemoryStorage(), baseUrl),
+    apiKeyStore: new OndoApiKeyStore(createMemoryStorage(), baseUrl),
+    clockDrift:
+      options?.clockDrift ??
+      new OndoClockDrift(createMemoryStorage(), baseUrl, () => client),
+  }
+}
 
 describe('ondoSignActions — SIWE', () => {
   it('persists the session token and returns no signed step', async () => {
@@ -409,7 +415,7 @@ describe('ondoSignActions — HMAC', () => {
       )
       await clockDrift.measure()
       const fetchImpl = vi.fn<typeof fetch>()
-      const deps = makeDeps(fetchImpl, clockDrift)
+      const deps = makeDeps(fetchImpl, { clockDrift })
       await deps.apiKeyStore.set(account.address, apiKeyFixture())
 
       const signed = (
@@ -1353,11 +1359,15 @@ describe('ondoSignActions — SESSION', () => {
     ).rejects.toBeInstanceOf(OndoSessionExpiredError)
   })
 
-  it('executes a request-bearing session step against the venue with the session token and returns no signed steps', async () => {
+  it.each([
+    DEFAULT_ONDO_API_URL,
+    ONDO_SANDBOX_API_URL,
+    'https://ondo.example.invalid/service',
+  ])('posts a referral with the session token at %s', async (baseUrl) => {
     const fetchImpl = vi
       .fn<typeof fetch>()
       .mockResolvedValueOnce(jsonResponse({ success: true, result: {} }))
-    const deps = makeDeps(fetchImpl)
+    const deps = makeDeps(fetchImpl, { baseUrl })
     await deps.tokenStore.set(account.address, tokenFixture())
 
     const signed = await ondoSignActions(
@@ -1372,11 +1382,86 @@ describe('ondoSignActions — SESSION', () => {
       executed: [accepted(REFERRAL_SESSION_STEP)],
     })
     const [url, init] = fetchImpl.mock.calls[0] as [string, RequestInit]
-    expect(url).toBe(`${BASE_URL}/v1/account/referral`)
+    expect(url).toBe(`${baseUrl}/v1/account/referral`)
     expect(init.method).toBe('POST')
-    expect(JSON.parse(init.body as string)).toEqual({ code: 'LIFI' })
+    expect(JSON.parse(init.body as string)).toEqual({ code: 'fixture-code' })
     expect(new Headers(init.headers).get('authorization')).toBe(
       'Bearer ondo-jwt-token'
+    )
+  })
+
+  it.each([
+    [
+      'another origin',
+      {
+        ...REFERRAL_SESSION_STEP,
+        request: {
+          ...REFERRAL_SESSION_STEP.request,
+          path: 'https://other.example.invalid/resource',
+        },
+      },
+    ],
+    [
+      'another endpoint',
+      {
+        ...REFERRAL_SESSION_STEP,
+        request: { ...REFERRAL_SESSION_STEP.request, path: '/v1/status' },
+      },
+    ],
+    [
+      'another method',
+      {
+        ...REFERRAL_SESSION_STEP,
+        request: { ...REFERRAL_SESSION_STEP.request, method: 'PUT' },
+      },
+    ],
+    [
+      'another action',
+      {
+        ...REFERRAL_SESSION_STEP,
+        action: ActionType.ACCEPT_PROVIDER_TERMS,
+      },
+    ],
+  ] satisfies [
+    string,
+    HmacActionStep,
+  ][])('refuses a session request for %s before it reaches the transport', async (_name, step) => {
+    const fetchImpl = vi.fn<typeof fetch>()
+    const deps = makeDeps(fetchImpl)
+    await deps.tokenStore.set(account.address, tokenFixture())
+
+    await expect(
+      ondoSignActions(deps, SigningMethod.SESSION, [step], account.address)
+    ).rejects.toMatchObject({ code: PerpsErrorCode.SDKError })
+    expect(fetchImpl).not.toHaveBeenCalled()
+  })
+
+  it('keeps accepted session results when a later request does not match its action', async () => {
+    const fetchImpl = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(jsonResponse({ success: true, result: {} }))
+    const deps = makeDeps(fetchImpl)
+    await deps.tokenStore.set(account.address, tokenFixture())
+    const invalidReferral: HmacActionStep = {
+      ...REFERRAL_SESSION_STEP,
+      request: { ...REFERRAL_SESSION_STEP.request, method: 'PUT' },
+    }
+
+    const result = ondoSignActions(
+      deps,
+      SigningMethod.SESSION,
+      [TERMS_STEP, invalidReferral],
+      account.address
+    )
+
+    await expect(result).rejects.toBeInstanceOf(PerpsExecutionError)
+    await expect(result).rejects.toMatchObject({
+      response: { results: [accepted(TERMS_STEP)] },
+      cause: { code: PerpsErrorCode.SDKError },
+    })
+    expect(fetchImpl).toHaveBeenCalledExactlyOnceWith(
+      `${BASE_URL}/v1/agreement`,
+      expect.objectContaining({ method: 'POST' })
     )
   })
 

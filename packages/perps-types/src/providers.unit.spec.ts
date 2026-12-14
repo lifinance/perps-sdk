@@ -15,6 +15,7 @@ import {
   ActionRelay,
   ActionType,
   MarginMode,
+  type OrderSide,
   PerpsSigner,
   SigningMethod,
 } from './enums.js'
@@ -639,7 +640,6 @@ type _TwapRulesKeysRequired = Expect<
 type _MarginRulesKeysRequired = Expect<
   AllKeysRequired<ProviderRuleSet['margin']>
 >
-type _FeeRulesKeysRequired = Expect<AllKeysRequired<ProviderRuleSet['fees']>>
 type _TransferRulesKeysRequired = Expect<
   AllKeysRequired<ProviderRuleSet['transfers']>
 >
@@ -674,6 +674,12 @@ type _BuilderFeeRateShape = Expect<
   Equals<
     ProviderRuleSet['fees']['builderFeeRate'],
     Record<TradeType, DecimalString | null>
+  >
+>
+type _BuilderFeeSidesShape = Expect<
+  Equals<
+    Pick<ProviderRuleSet['fees'], 'builderFeeSides'>,
+    { builderFeeSides?: Record<TradeType, OrderSide[]> }
   >
 >
 type _VenueFeeScheduleTierTakerShape = Expect<
@@ -904,7 +910,6 @@ export type _TypeAssertions = [
   _TriggerRulesKeysRequired,
   _TwapRulesKeysRequired,
   _MarginRulesKeysRequired,
-  _FeeRulesKeysRequired,
   _TransferRulesKeysRequired,
   _VenueFeeScheduleKeysRequired,
   _VenueFeeScheduleTierKeysRequired,
@@ -913,6 +918,7 @@ export type _TypeAssertions = [
   _TwapChildOrdersShape,
   _MarginModesShape,
   _BuilderFeeRateShape,
+  _BuilderFeeSidesShape,
   _VenueFeeScheduleTierTakerShape,
   _TransferUsdRulesShape,
   _WithdrawableAssetIdsShape,

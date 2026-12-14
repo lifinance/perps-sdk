@@ -2084,10 +2084,13 @@ describe('lighterSignActions', () => {
           chainId: arbitrum.id,
           to: `0x${'22'.repeat(20)}`,
           functionName,
-          args: [`0x${'33'.repeat(20)}`, 100n],
+          args:
+            functionName === 'deposit'
+              ? [`0x${'33'.repeat(20)}`, 3, 0, 100n]
+              : [`0x${'33'.repeat(20)}`, 100n],
           abi: [
             'function approve(address spender, uint256 amount) returns (bool)',
-            'function deposit(address to, uint256 amount) returns (bool)',
+            'function deposit(address to, uint16 assetIndex, uint8 routeType, uint256 amount) payable',
           ],
         },
       }

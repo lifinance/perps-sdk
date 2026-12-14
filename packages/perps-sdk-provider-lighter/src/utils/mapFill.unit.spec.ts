@@ -789,12 +789,14 @@ describe('mapFill (Lighter)', () => {
       const fill = mapValidFill(baseTrade(liveMakerRow), ACCOUNT_INDEX, MARKET)
       expect(fill.liquidity).toBe(LiquidityRole.MAKER)
       expect(fill.fee).toEqual({ amount: '0.003443132', asset: 'USDC' })
+      expect(fill.builderFee).toEqual({ amount: '0.00245938', asset: 'USDC' })
     })
 
     it('sums the taker tick and the integrator taker tick on a live trade row', () => {
       const fill = mapValidFill(baseTrade(liveTakerRow), ACCOUNT_INDEX, MARKET)
       expect(fill.liquidity).toBe(LiquidityRole.TAKER)
       expect(fill.fee).toEqual({ amount: '0.0200454768', asset: 'USDC' })
+      expect(fill.builderFee).toEqual({ amount: '0.0150341076', asset: 'USDC' })
     })
 
     it('reports the side tick alone when the row carries no integrator tick', () => {
@@ -804,6 +806,7 @@ describe('mapFill (Lighter)', () => {
         MARKET
       )
       expect(fill.fee).toEqual({ amount: '0.000983752', asset: 'USDC' })
+      expect(fill.builderFee).toBeUndefined()
     })
 
     it('ignores the integrator tick of the other side', () => {
@@ -813,6 +816,7 @@ describe('mapFill (Lighter)', () => {
         MARKET
       )
       expect(fill.fee).toEqual({ amount: '0.003443132', asset: 'USDC' })
+      expect(fill.builderFee).toEqual({ amount: '0.00245938', asset: 'USDC' })
     })
 
     // An explicit zero side tick is present, so the fee guard passes and the
@@ -825,16 +829,17 @@ describe('mapFill (Lighter)', () => {
         MARKET
       )
       expect(fill.fee).toEqual({ amount: '0.2', asset: 'USDC' })
+      expect(fill.builderFee).toEqual({ amount: '0.2', asset: 'USDC' })
     })
 
-    // Live rows carry an integrator tick for a side whose own tick is absent.
-    it('returns undefined fee when only the integrator tick is present', () => {
+    it('reports the builder fee, but not the total, when the venue tick is missing', () => {
       const fill = mapValidFill(
         baseTrade({ ...liveMakerRow, maker_fee: undefined }),
         ACCOUNT_INDEX,
         MARKET
       )
       expect(fill.fee).toBeUndefined()
+      expect(fill.builderFee).toEqual({ amount: '0.00245938', asset: 'USDC' })
     })
   })
 

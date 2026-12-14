@@ -355,11 +355,10 @@ example reads the withdrawal types and withdraws with the selected type.
 `getDepositStatus()` reads the status of one deposit as a `DepositStatus`:
 `PENDING`, `CREDITED`, or `FAILED`. Pass the `address`, and the `chainId` and
 `txHash` of the source-chain transaction that funded the deposit. The read gives
-`undefined` when the venue has no record of the transaction yet. Treat
-`undefined` as not yet credited. Lighter, Lighter RH, and Ondo implement the
-read. Hyperliquid does not implement it, so the client resolves `undefined`
-for it. A `DepositActivity` row carries `txHash` and `status` when the venue
-reports them.
+`undefined` when the venue has no record of the transaction or the provider
+has no status read. Lighter, Lighter RH, and Ondo implement the read. Extended
+and Hyperliquid do not. A `DepositActivity` row carries `txHash` and `status`
+when the venue reports them.
 
 `planDeposit()` resolves the ordered steps that fund an account from one
 source asset. Pass the `provider`, the `address`, and the `source`: its
@@ -428,9 +427,8 @@ if (plan.kind === 'ready') {
 ```
 
 `executeDeposit(plan, { onUpdate?, signal? })` runs the steps of a `ready`
-plan in order with the configured `userWallet` and `switchChain` hook, and
-then waits for the venue credit. Each step completes on a signal that belongs
-to that step:
+plan in order with the configured `userWallet` and `switchChain` hook.
+Each step has its own completion signal:
 
 - A `lifiSwap`, `refuel`, or `fundingSwap` step runs through `@lifi/sdk`
   `executeRoute` and completes when LI.FI `/status` is `DONE`.
@@ -445,14 +443,14 @@ holds the `plan`, one `DepositStepState` per step (`pending`, `sending`,
 `sent`, or `failed`, with its `txHash`), and the `phase`:
 
 - `sending` while a step runs.
-- `sent` after the last step completed. The runner then polls
-  `getDepositStatus()` for the final transaction and sets `credited` or
-  `failed` from the result. A `lifiSwap` final step is `credited` when LI.FI
-  reports `DONE`. A plan that creates the account is `credited` when the
-  venue reports the account, because the venue holds no credential to read
-  the deposit before that.
-- `credited` or `failed`. The call resolves with this state. No completion
-  check uses balance growth.
+- `sent` after the last step completes. For a transfer or venue deposit to
+  an existing account, the runner polls `getDepositStatus()` if the provider
+  implements it. An `undefined` result from that provider keeps the poll
+  active. If the provider has no status read, the call returns `sent` with
+  the confirmed transaction hash. The receipt does not prove venue credit.
+- `credited` or `failed` when the runner can determine the outcome. A final
+  `lifiSwap` gives `credited` when LI.FI reports `DONE`. No completion check
+  uses balance growth.
 
 When `plan.createsAccount` is `true`, the runner also waits until
 `accountExists()` is `true` before `credited`, and sets `accountCreated: true`.
@@ -462,11 +460,15 @@ The `storage` option holds the state while the phase is `sending` or `sent`.
 `resumeDeposit(state, { onUpdate?, signal? })` continues it. A step whose
 transaction is broadcast waits for that transaction instead of a second
 broadcast: a LI.FI step resumes its saved route with `resumeRoute`, and a
-`rawTransfer` or a submitted `venueDeposit` leg waits for its receipt. A
-record older than `DEPOSIT_RUN_MAX_AGE_MS` (one hour) is dropped only when
-no step completed or broadcast a transaction. A record with a broadcast is
-kept at any age, so that `executeDeposit()` never replaces it with a second
-broadcast.
+`rawTransfer` or a submitted `venueDeposit` leg waits for its receipt.
+For a final `rawTransfer` or `venueDeposit` step to an existing account,
+`resumeDeposit()` returns the saved `sent` state if the provider has no status
+read. The SDK does not broadcast again or poll for credit.
+
+The age limit, `DEPOSIT_RUN_MAX_AGE_MS` (one hour), applies only when no step
+completed or broadcast a transaction. Without a status read, the saved `sent`
+state can stay visible in `getPendingDeposit()` until a new deposit replaces
+it. This state does not indicate an active credit poll.
 
 An aborted `signal` stops the polling and keeps the saved state. The call
 rejects with the abort reason. If an error leaves a completed or in-flight
@@ -623,6 +625,29 @@ const removeListener = client.onSetupStale(({ provider, address }) => {
   setupCache.markStale(provider, address)
 })
 ```
+
+### Market fee rates
+
+Call `client.getFeeTierForMarket({ provider, address, market })` for the
+venue maker and taker rates of one market after any applicable referral discount.
+Pass the market's `marketId` and `categoryId`. The rates exclude builder fees.
+If the plugin omits this read, the client returns `undefined`, not the account fee tier.
+
+Public REST and WebSocket quotes use the base tier from `/providers`.
+Extended and Ondo account snapshots also use the published perps base tier.
+These reads reject with `SDKError` if the required base tier is unavailable.
+The SDK does not estimate a rate for a provider with `rules: null`.
+
+Lighter returns its account tier. Without a read token or an API key to create
+one, the account tier returns zero for both rates. This does not confirm the
+account's actual rates.
+
+The `/providers` response can include `Provider.rules.fees.builderFeeSides`.
+When present, the builder fee applies only to the listed sides of each trade type.
+When absent, the applicable sides are unknown.
+
+Lighter fills report an integrator fee in `Fill.builderFee` when the venue reports it.
+`Fill.fee` remains the total and already includes that amount when the total is known.
 
 ### Available balance reads
 

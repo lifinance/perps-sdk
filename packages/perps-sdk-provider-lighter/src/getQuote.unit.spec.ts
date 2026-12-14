@@ -1,7 +1,10 @@
 import { createPerpsClient } from '@lifi/perps-sdk'
-import { PositionMarginAdjustment } from '@lifi/perps-types'
+import {
+  MarginMode,
+  PositionMarginAdjustment,
+  SigningMethod,
+} from '@lifi/perps-types'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { LIGHTER_BASE_FEE_TIER } from './constants.js'
 import { lighterProvider } from './LighterProvider.js'
 
 const MARKETS = {
@@ -53,9 +56,66 @@ const BOOK = {
   timestamp: 1704067200000,
 }
 
+const PROVIDERS = {
+  providers: [
+    {
+      key: 'lighter',
+      name: 'Lighter',
+      active: true,
+      logoURI: '',
+      signingMethod: SigningMethod.WASM_BLOB,
+      setup: [],
+      actions: [],
+      categories: [],
+      supportedIntervals: [],
+      fundingHistoryRanges: [],
+      rules: {
+        orders: {
+          minOrderValueScope: 'all',
+          reduceOnlyLimitIsIoc: false,
+          trigger: { modifyChangesType: false, marketSlippagePct: null },
+          twap: { childOrders: null },
+        },
+        margin: {
+          modes: [MarginMode.CROSS, MarginMode.ISOLATED],
+          leveragePrecision: 2,
+        },
+        fees: {
+          builderFeeRate: { perps: null, spot: null },
+          schedule: {
+            baseMaker: '0',
+            tiers: [
+              {
+                id: 'base',
+                label: 'Base',
+                threshold: null,
+                note: null,
+                endsAt: null,
+                taker: { perps: '0.0001', spot: '0' },
+              },
+            ],
+            footnote: null,
+          },
+        },
+        funding: { ratePeriodSeconds: 3600, payoutCadenceSeconds: 3600 },
+        transfers: {
+          minDepositUsd: null,
+          depositFeeUsd: null,
+          minWithdrawalUsd: null,
+          withdrawalFeeUsd: null,
+          withdrawableAssetIds: null,
+        },
+      },
+    },
+  ],
+}
+
 const installMock = () =>
   vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
     const url = typeof input === 'string' ? input : input.toString()
+    if (url.includes('/providers')) {
+      return new Response(JSON.stringify(PROVIDERS))
+    }
     if (url.includes('/orderbook')) {
       return new Response(JSON.stringify(BOOK), { status: 200 })
     }
@@ -86,7 +146,7 @@ describe('lighterProvider.getQuote', () => {
     restore?.()
   })
 
-  it('quotes a buy at the public base tier (zero taker fee)', async () => {
+  it('quotes a buy at the backend base tier', async () => {
     const spy = installMock()
     restore = () => spy.mockRestore()
 
@@ -100,8 +160,8 @@ describe('lighterProvider.getQuote', () => {
     expect(quote.provider).toBe('lighter')
     expect(quote.marketId).toBe('1')
     expect(quote.expectedFillPrice).toBe('100')
-    expect(quote.feeTier).toEqual(LIGHTER_BASE_FEE_TIER)
-    expect(quote.feeUsd).toBe('0')
+    expect(quote.feeTier).toEqual({ maker: '0', taker: '0.0001' })
+    expect(quote.feeUsd).toBe('0.05')
     expect(quote.isDefaultFeeTier).toBe(true)
     expect(quote.funding).toEqual(PRICES.prices[0].funding)
   })

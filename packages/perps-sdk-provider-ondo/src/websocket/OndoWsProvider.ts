@@ -36,7 +36,6 @@ import { ondoSessionRejectedError } from '../auth/sessionToken.js'
 import {
   DEFAULT_ONDO_API_URL,
   DEFAULT_ONDO_WS_URL,
-  ONDO_BASE_FEE_TIER,
   ONDO_PROVIDER_KEY,
 } from '../constants.js'
 import type {
@@ -240,7 +239,7 @@ export class OndoWsProvider extends WsProviderBase<SubState> {
       this.providerKey,
       this,
       params,
-      ONDO_BASE_FEE_TIER,
+      undefined,
       onQuote
     )
   }

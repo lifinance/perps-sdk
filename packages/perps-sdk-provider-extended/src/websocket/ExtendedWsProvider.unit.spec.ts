@@ -18,6 +18,7 @@ import {
   MARKETS_RESPONSE,
   OPEN_ORDERS,
   OPEN_POSITION,
+  PROVIDER_METADATA,
   tradeRow,
   venueBody,
 } from '../../test/venueFixtures.js'
@@ -162,6 +163,65 @@ describe('ExtendedWsProvider', () => {
       ],
       d: 'f',
     }
+
+    it.each([
+      ['uses the backend fee schedule in a streamed quote', PROVIDER_METADATA],
+      [
+        'rejects a quote subscription without a backend fee schedule',
+        { ...PROVIDER_METADATA, active: false, rules: null },
+      ],
+    ])('%s', async (_title, metadata) => {
+      vi.stubGlobal('fetch', async (input: RequestInfo | URL) => {
+        const path = new URL(input.toString()).pathname
+        if (path.endsWith('/providers')) {
+          return new Response(JSON.stringify({ providers: [metadata] }))
+        }
+        if (path.endsWith('/marketsContext')) {
+          return new Response(
+            JSON.stringify({
+              prices: [
+                {
+                  provider: 'extended',
+                  marketId: 'BTC-USD',
+                  markPrice: '64000',
+                },
+              ],
+            })
+          )
+        }
+        return new Response(JSON.stringify(MARKETS_RESPONSE))
+      })
+      const { provider, feed } = await setup(null)
+      const listener = vi.fn()
+      try {
+        const subscription = provider.subscribeQuote(
+          { type: 'perps', symbol: 'BTC', side: 'buy', size: '1000' },
+          listener
+        )
+        if (metadata.rules === null) {
+          await expect(subscription).rejects.toMatchObject({
+            code: PerpsErrorCode.SDKError,
+            message: 'No public base fee tier for extended perps markets.',
+            tool: 'extended',
+          })
+          return
+        }
+        await subscription
+        feed(
+          frame('orderbooks.BTC-USD', 1, 'ORDERBOOKS.SNAPSHOT', {
+            ...SNAPSHOT,
+            m: 'BTC-USD',
+            b: [{ q: '1', p: '63999' }],
+            a: [{ q: '1', p: '64000' }],
+          })
+        )
+        expect(listener).toHaveBeenCalledWith(
+          expect.objectContaining({ feeTier: { maker: '0', taker: '0.00035' } })
+        )
+      } finally {
+        provider.close()
+      }
+    })
 
     const lastBook = (events: SubscriptionEvent[]) =>
       events.at(-1)?.data as OrderbookResponse

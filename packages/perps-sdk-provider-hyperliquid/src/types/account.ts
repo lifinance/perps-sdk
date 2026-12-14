@@ -120,6 +120,8 @@ export type HlSpotClearinghouseState = {
 export type HlUserFees = {
   userAddRate: string
   userCrossRate: string
+  userSpotAddRate: string
+  userSpotCrossRate: string
   activeReferralDiscount: string
 }
 

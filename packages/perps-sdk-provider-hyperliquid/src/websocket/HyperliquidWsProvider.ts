@@ -54,11 +54,7 @@ import type {
 } from '@lifi/perps-types'
 import { PerpsErrorCode } from '@lifi/perps-types'
 import { type Address, isAddress } from 'viem'
-import {
-  DEFAULT_HYPERLIQUID_API_URL,
-  HYPERLIQUID_FEE_TIER_FALLBACK,
-  PROVIDER_KEY,
-} from '../constants.js'
+import { DEFAULT_HYPERLIQUID_API_URL, PROVIDER_KEY } from '../constants.js'
 import { fetchFillLeverages } from '../services/fillLeverages.js'
 import { requireAccountExists } from '../services/getAccountExists.js'
 import type {
@@ -312,7 +308,7 @@ export class HyperliquidWsProvider extends WsProviderBase<object> {
       this.providerKey,
       this,
       params,
-      HYPERLIQUID_FEE_TIER_FALLBACK,
+      undefined,
       onQuote
     )
   }

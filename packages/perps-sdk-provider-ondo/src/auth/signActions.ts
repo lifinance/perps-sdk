@@ -7,7 +7,6 @@ import {
 import type {
   ActionResult,
   ActionStep,
-  HmacActionStep,
   HmacSignedActionStep,
   SessionActionStep,
   SiweActionStep,
@@ -238,24 +237,6 @@ async function addWithdrawalAddress(
 }
 
 /**
- * Execute a backend-authored session request directly against the venue with
- * the stored session JWT. The pre-serialized wire body is parsed back to an
- * object and re-sent by the client; no signature covers the bytes. An absent
- * session throws `PerpsErrorCode.SetupRequired` so callers run the SIWE login.
- */
-async function executeSessionRequest(
-  deps: OndoSignActionsDeps,
-  address: Address,
-  request: HmacActionStep['request']
-): Promise<void> {
-  const token = await requireOndoSessionToken(deps.tokenStore, address)
-  await deps.client.send(request.method, request.path, {
-    body: request.body === undefined ? undefined : JSON.parse(request.body),
-    authToken: token.token,
-  })
-}
-
-/**
  * Ondo's `signActions` arms.
  *
  * `SIWE` signs the backend-built ERC-4361 challenge with the user's wallet and
@@ -264,11 +245,9 @@ async function executeSessionRequest(
  * wallet signature transits the LI.FI backend. Each completed login is an
  * `Accepted` executed result.
  *
- * `SESSION` executes client-only setup steps directly against the venue with
- * the stored session token. A backend-authored request-bearing step is
- * dispatched as-is; a bare marker step is keyed on its action. Each step the
- * venue answered is an `Accepted` executed result, and no signed step is
- * returned, so `executeAction` is skipped.
+ * `SESSION` executes client-only setup steps with the stored session token.
+ * The SDK owns the routes and accepts a backend request body only for referral
+ * setup. No signed step is returned, so `executeAction` is skipped.
  *
  * A step that throws after an earlier step executed throws a
  * `PerpsExecutionError` that holds the earlier results.
@@ -377,7 +356,24 @@ async function executeSessionStep(
   ctx: SignActionsContext | undefined
 ): Promise<void> {
   if (hasRequest(step)) {
-    await executeSessionRequest(deps, address, step.request)
+    const referralPath = '/v1/account/referral'
+    const { method, path, body } = step.request
+    if (
+      step.action !== ActionType.SET_REFERRAL ||
+      method !== 'POST' ||
+      path !== referralPath
+    ) {
+      throw new PerpsError(
+        PerpsErrorCode.SDKError,
+        'Ondo request does not match a supported session action.'
+      )
+    }
+    const token = await requireOndoSessionToken(deps.tokenStore, address)
+    await deps.client.post(
+      referralPath,
+      body === undefined ? undefined : JSON.parse(body),
+      { authToken: token.token }
+    )
     return
   }
   if (!isSessionStep(step)) {

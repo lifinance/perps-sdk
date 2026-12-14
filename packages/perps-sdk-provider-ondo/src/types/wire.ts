@@ -217,6 +217,17 @@ export interface OndoAccountReferral {
   rebate?: string | number
 }
 
+interface OndoMarketFees {
+  makerFee: string
+  takerFee: string
+}
+
+/** Market rates from `GET /v1/perps/fee_tier`, before referral discounts. */
+export interface OndoAccountFeeTier {
+  perpsFeesByMarket: Record<string, OndoMarketFees>
+  spotFeesByMarket: Record<string, OndoMarketFees>
+}
+
 /** Mirrors Ondo's `Contract` (perps contract ticker row). @public */
 export interface OndoContract {
   market: string

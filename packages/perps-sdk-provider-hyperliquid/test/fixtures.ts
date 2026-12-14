@@ -43,7 +43,20 @@ export const HYPERLIQUID_RULES: ProviderRuleSet = {
   },
   fees: {
     builderFeeRate: { perps: '0.0002', spot: '0.0005' },
-    schedule: { baseMaker: '0.00015', tiers: [], footnote: null },
+    schedule: {
+      baseMaker: '0.00015',
+      tiers: [
+        {
+          id: '0',
+          label: 'Tier 0',
+          threshold: '<$5M',
+          note: null,
+          endsAt: null,
+          taker: { perps: '0.00045', spot: '0.0007' },
+        },
+      ],
+      footnote: null,
+    },
   },
   transfers: {
     minDepositUsd: '5',
@@ -195,6 +208,8 @@ export const HL_UNIFIED_SPOT_CLEARINGHOUSE_STATE: HlSpotClearinghouseState = {
 export const HL_USER_FEES: HlUserFees = {
   userAddRate: '0.0002',
   userCrossRate: '0.0005',
+  userSpotAddRate: '0.0004',
+  userSpotCrossRate: '0.0008',
   activeReferralDiscount: '0',
 }
 

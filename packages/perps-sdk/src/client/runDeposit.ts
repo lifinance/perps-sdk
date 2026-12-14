@@ -83,6 +83,7 @@ export interface DepositRunContext {
   /** @throws {PerpsError} `SDKError` when no user wallet is configured. */
   userWallet: () => PerpsClientSigner
   switchChain: SwitchChainHook | undefined
+  hasDepositStatus: (provider: string) => boolean
 }
 
 function isWalletRejection(error: unknown): boolean {
@@ -474,12 +475,7 @@ class DepositRun {
     return 'sent'
   }
 
-  /**
-   * A `lifiSwap` final step is credited when LI.FI reports `DONE`. A plan
-   * that creates the account takes the account's existence as the credit:
-   * the venue holds no credential to read the deposit before the account
-   * exists. Any other final step is credited by `getDepositStatus`.
-   */
+  /** Account creation substitutes for a credit read before credentials exist. */
   private async awaitCredit(): Promise<void> {
     const { signal } = this.options
     const { client } = this.context
@@ -487,11 +483,16 @@ class DepositRun {
     const { provider, address } = plan
     const finalIndex = plan.steps.length - 1
     const finalStep = plan.steps[finalIndex]
-    const statusParams =
+    const needsDepositStatus =
       (finalStep.kind === 'rawTransfer' || finalStep.kind === 'venueDeposit') &&
       !plan.createsAccount
-        ? this.buildStatusParams(finalStep.chainId, finalIndex)
-        : undefined
+    if (needsDepositStatus && !this.context.hasDepositStatus(provider)) {
+      signal?.throwIfAborted()
+      return
+    }
+    const statusParams = needsDepositStatus
+      ? this.buildStatusParams(finalStep.chainId, finalIndex)
+      : undefined
     let credited = statusParams === undefined
     let accountCreated = this.state.accountCreated === true
     for (;;) {
@@ -541,8 +542,9 @@ class DepositRun {
 }
 
 /**
- * Run `state` to `credited` or `failed`, saving it in `context.storage`
- * while it is neither. Rejects with the abort reason of `options.signal`.
+ * Run `state` until credit, failure, or a confirmed transaction with no
+ * venue status read. Keep a `sending` or `sent` state in `context.storage`.
+ * Rejects with the abort reason of `options.signal`.
  * If an error leaves a completed or in-flight transaction, the run stays
  * saved for a resume and the call rejects.
  */

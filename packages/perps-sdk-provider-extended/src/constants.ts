@@ -20,17 +20,6 @@ export const EXTENDED_DEFAULT_PAGE_LIMIT = 100
 export const EXTENDED_MAX_PAGE_REQUESTS = 5
 
 /**
- * Extended's flat fee schedule (0 bps maker / 2.5 bps taker), the same for
- * every account and market.
- *
- * @public
- */
-export const EXTENDED_BASE_FEE_TIER = {
-  maker: '0',
-  taker: '0.00025',
-}
-
-/**
  * Extended mainnet WebSocket: the v2 JSON-RPC stream, where one connection
  * carries every subscription and the account subscribe message carries the
  * API key.

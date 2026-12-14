@@ -15,14 +15,13 @@ import type {
 import { getMarkets } from './getMarkets.js'
 import { getMarketsContext } from './getMarketsContext.js'
 import { getOrderbook } from './getOrderbook.js'
+import { getBaseFeeTier } from './getProviders.js'
 
 /**
  * Shared provider-side `getQuote` implementation: resolve `params.symbol` to a
  * market on `provider` (matching `baseAsset.displaySymbol`, scoped by
- * `params.type`), fetch the orderbook snapshot, and build the {@link Quote}
- * with the provider's public base `feeTier`. Both venue plugins delegate here
- * so symbol resolution and the book walk live in one place; each plugin only
- * supplies its own base tier.
+ * `params.type`), fetch the orderbook snapshot, and build the {@link Quote}.
+ * If `feeTier` is absent, use the public base tier from `/providers`.
  *
  * @throws {PerpsError} `MarketNotFound` when no market matches symbol+type.
  * @internal
@@ -31,14 +30,15 @@ export async function resolveQuote(
   client: PerpsSDKClient,
   provider: string,
   params: ProviderGetQuoteParams,
-  feeTier: FeeTier,
+  feeTier: FeeTier | undefined,
   options?: SDKRequestOptions
 ): Promise<Quote> {
   const market = await resolveQuoteMarket(client, provider, params, options)
 
-  const [{ bids, asks }, price] = await Promise.all([
+  const [{ bids, asks }, price, baseFeeTier] = await Promise.all([
     getOrderbook(client, { provider, marketId: market.id }, options),
     resolveQuotePrice(client, provider, market.id, options),
+    feeTier ?? getBaseFeeTier(client, provider, params.type, options),
   ])
 
   return buildQuote({
@@ -51,7 +51,7 @@ export async function resolveQuote(
     price,
     bids,
     asks,
-    feeTier,
+    feeTier: baseFeeTier,
     timestamp: Date.now(),
   })
 }

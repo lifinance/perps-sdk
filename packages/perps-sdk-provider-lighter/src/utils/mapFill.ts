@@ -23,30 +23,19 @@ import { rowTimestampToIsoStringOrUndefined } from './rowTimestamp.js'
 import { resolveTradePrice } from './tradePrice.js'
 import { isPlaceholderTxHash } from './txHash.js'
 
-/**
- * Fee charged on a fill, in the market's quote asset. Lighter publishes the
- * side's fee *rate* as an integer tick on `LIGHTER_FEE_TICK_SCALE` rather than
- * the amount it charged. A row can carry more than one tick for the same side,
- * so `amount = notional * sum(side ticks) / LIGHTER_FEE_TICK_SCALE`.
- *
- * The product keeps the sign of both inputs. A rebate tick therefore maps to a
- * negative amount, which `Fee.amount` permits and the Ondo mapper already emits
- * when a rebate exceeds the fee, so this helper never clamps the sign. A zero
- * notional charges a zero fee at every tick. A malformed notional gives
- * `undefined`.
- */
+/** Both venue and integrator rates use the same tick scale. */
 const tickToFeeAmount = (
   notional: string,
   ownTick: number,
-  integratorTick: number | undefined
+  integratorTick?: number
 ): string | undefined => {
   if (!isDecimalString(notional)) {
     return undefined
   }
-  const tickSum = safeAddDecimalString(
-    String(ownTick),
-    String(integratorTick ?? 0)
-  )
+  const tickSum =
+    integratorTick === undefined
+      ? String(ownTick)
+      : safeAddDecimalString(String(ownTick), String(integratorTick))
   const scaledFee =
     tickSum === undefined
       ? undefined
@@ -186,6 +175,10 @@ export const mapFill = (
     feeTick === undefined
       ? undefined
       : tickToFeeAmount(trade.usd_amount, feeTick, integratorFeeTick)
+  const builderFeeAmount =
+    integratorFeeTick === undefined
+      ? undefined
+      : tickToFeeAmount(trade.usd_amount, integratorFeeTick)
   const liquidation = mapFillLiquidation(trade.type, isMaker)
   const side = isBuyer ? OrderSide.BUY : OrderSide.SELL
   const classification = classifyFillFromPosition(startPosition, side, size)
@@ -219,6 +212,14 @@ export const mapFill = (
         feeAmount === undefined
           ? undefined
           : { amount: feeAmount, asset: market.quoteAsset.displaySymbol },
+      ...(builderFeeAmount === undefined
+        ? {}
+        : {
+            builderFee: {
+              amount: builderFeeAmount,
+              asset: market.quoteAsset.displaySymbol,
+            },
+          }),
       leverage,
       realizedPnl,
       startPosition,
