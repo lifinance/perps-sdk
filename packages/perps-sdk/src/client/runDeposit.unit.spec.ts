@@ -58,7 +58,10 @@ import {
   LIGHTER_USDC,
 } from '../utils/depositAssets.js'
 import { DEFAULT_API_URL } from './createPerpsClient.js'
-import { buildDepositRunStorageKey } from './depositRunRecord.js'
+import {
+  buildDepositRunStorageKey,
+  DEPOSIT_RUN_MAX_AGE_MS,
+} from './depositRunRecord.js'
 import { PerpsClient } from './PerpsClient.js'
 import { DEPOSIT_POLL_INTERVAL_MS } from './runDeposit.js'
 
@@ -263,6 +266,7 @@ function createVenue(
     switchChain?: (chainId: number) => Promise<PerpsClientSigner | undefined>
     storage?: StorageAdapter
     accountExists?: boolean
+    hasDepositStatus?: boolean
     depositStatus?: DepositStatus
   } = {}
 ): Venue {
@@ -271,7 +275,7 @@ function createVenue(
   const plugin = createTestAgentProvider({
     type: 'venue',
     accountExists,
-    getDepositStatus,
+    ...(options.hasDepositStatus === false ? {} : { getDepositStatus }),
   })
   // `bindProvider` spreads the plugin into the runtime provider, so the spy
   // has to be installed before the client is constructed.
@@ -300,7 +304,7 @@ function createVenue(
 }
 
 /** The venue `DEPOSIT` action: an approve leg, then a deposit leg. */
-function mockVenueDeposit(): void {
+function mockVenueDeposit(collateral = ETHEREUM_USDC): void {
   const providers: ProvidersResponse = {
     providers: [
       {
@@ -322,8 +326,8 @@ function mockVenueDeposit(): void {
     actions: ['approve', 'deposit'].map((functionName) => ({
       action: ActionType.DEPOSIT,
       txParams: {
-        chainId: ETHEREUM_USDC.chainId,
-        to: ETHEREUM_USDC.address,
+        chainId: collateral.chainId,
+        to: collateral.address,
         functionName,
         args: [],
         abi: [],
@@ -343,7 +347,8 @@ function mockVenueDeposit(): void {
 /** Sign the two venue legs: report each leg, then the given results. */
 function signVenueLegs(
   venue: Venue,
-  results: (txHashes: Hex[]) => ActionResult[]
+  results: (txHashes: Hex[]) => ActionResult[],
+  chainId = ETHEREUM_USDC.chainId
 ): Hex[] {
   const txHashes = [hash(11), hash(12)]
   venue.signActions.mockImplementation(
@@ -360,7 +365,7 @@ function signVenueLegs(
             total: 2,
             action: ActionType.DEPOSIT,
             functionName,
-            chainId: ETHEREUM_USDC.chainId,
+            chainId,
             status,
             txHash: txHashes[index],
           })
@@ -733,16 +738,20 @@ describe('PerpsClient.executeDeposit', () => {
       await expect(venue.storage.get(STORAGE_KEY)).resolves.toBeNull()
     })
 
-    it('fails when the venue reports the deposit as failed', async () => {
+    it('fails when the venue reports a failure after an unknown deposit status', async () => {
       const wallet = createWallet(mainnet.id)
       wallet.receipts.set(hash(1), '0x1')
-      const venue = createVenue({
-        wallet: wallet.wallet,
-        depositStatus: DepositStatus.FAILED,
-      })
+      const venue = createVenue({ wallet: wallet.wallet })
+      venue.getDepositStatus
+        .mockResolvedValueOnce(undefined)
+        .mockResolvedValueOnce(DepositStatus.FAILED)
 
-      const state = await venue.client.executeDeposit(transferPlan, {
-        onUpdate: venue.onUpdate,
+      const state = await withFakeTimers(async () => {
+        const run = venue.client.executeDeposit(transferPlan, {
+          onUpdate: venue.onUpdate,
+        })
+        await afterPoll(venue.getDepositStatus, 1)
+        return run
       })
 
       expect(state).toMatchObject({
@@ -873,6 +882,71 @@ describe('PerpsClient.executeDeposit', () => {
       ).toEqual([0, 1, 1, 2, 2, 2, 2, 2])
     })
 
+    it('returns and resumes a confirmed repeat deposit without a venue status read', async () => {
+      const collateral = {
+        ...ETHEREUM_USDC,
+        chainId: arbitrum.id,
+        address: ARBITRUM_USDC,
+      }
+      mockVenueDeposit(collateral)
+      const venue = createVenue({
+        wallet: createWallet(arbitrum.id).wallet,
+        hasDepositStatus: false,
+      })
+      const [, txHash] = signVenueLegs(venue, accepted, arbitrum.id)
+      const repeatPlan = plan(
+        [
+          {
+            kind: 'venueDeposit',
+            chainId: arbitrum.id,
+            tokenAddress: ARBITRUM_USDC,
+            amount: '1000000',
+          },
+        ],
+        {
+          flow: {
+            kind: 'venueDepositPipeline',
+            chainId: arbitrum.id,
+            gasAsset: { ...collateral, address: zeroAddress, decimals: 18 },
+            collateral,
+            bridgeAction: ActionType.DEPOSIT,
+          },
+        }
+      )
+
+      await withFakeTimers(async () => {
+        const run = venue.client
+          .executeDeposit(repeatPlan)
+          .then(async (state) => {
+            expect(state).toMatchObject({
+              phase: 'sent',
+              steps: [{ status: 'sent', txHash }],
+            })
+            const params = { provider: repeatPlan.provider, address }
+            const pending = await venue.client.getPendingDeposit(params)
+            expect(pending).toEqual(state)
+            if (pending === undefined) {
+              throw new Error('The run left no pending deposit.')
+            }
+            vi.setSystemTime(state.startedAt + DEPOSIT_RUN_MAX_AGE_MS + 1)
+            await expect(
+              venue.client.getPendingDeposit(params)
+            ).resolves.toEqual(state)
+            await expect(venue.client.resumeDeposit(pending)).resolves.toEqual(
+              state
+            )
+            await expect(
+              venue.client.getPendingDeposit(params)
+            ).resolves.toEqual(state)
+          })
+        const settled = vi.fn()
+        void run.then(settled, settled)
+        await vi.waitFor(() => expect(settled).toHaveBeenCalledOnce())
+        await run
+      })
+      expect(venue.signActions).toHaveBeenCalledOnce()
+    })
+
     it('marks a viem rejection when the wallet refuses the venue deposit', async () => {
       mockVenueDeposit()
       const venue = createVenue()
@@ -947,9 +1021,12 @@ describe('PerpsClient.executeDeposit', () => {
       })
     })
 
-    it('credits an account-creating deposit when the account exists', async () => {
+    it.each([
+      true,
+      false,
+    ])('credits an account-creating deposit when the account exists (status read: %s)', async (hasDepositStatus) => {
       mockVenueDeposit()
-      const venue = createVenue({ accountExists: false })
+      const venue = createVenue({ accountExists: false, hasDepositStatus })
       signVenueLegs(venue, accepted)
       venue.accountExists
         .mockResolvedValueOnce(false)
@@ -1370,6 +1447,32 @@ describe('PerpsClient.resumeDeposit', () => {
       'sent',
       'credited',
     ])
+  })
+
+  it('credits a saved sent LI.FI deposit without a venue status read', async () => {
+    const venue = createVenue({ hasDepositStatus: false })
+    const txHash = hash(1)
+    const saved = await savedState(venue, {
+      plan: plan([{ kind: 'lifiSwap', route: lifiRoute }]),
+      steps: [
+        {
+          status: 'sent',
+          txHash,
+          route: executedRoute(lifiRoute, { status: 'DONE', txHash }),
+        },
+      ],
+      phase: 'sent',
+    })
+
+    await expect(venue.client.resumeDeposit(saved)).resolves.toEqual({
+      ...saved,
+      phase: 'credited',
+    })
+    await expect(
+      venue.client.getPendingDeposit({ provider: saved.plan.provider, address })
+    ).resolves.toBeUndefined()
+    expect(resumeRoute).not.toHaveBeenCalled()
+    expect(executeRoute).not.toHaveBeenCalled()
   })
 
   it('resumes a sending raw transfer at its receipt, not a second broadcast', async () => {
