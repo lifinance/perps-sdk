@@ -4367,6 +4367,7 @@ describe('LighterProvider — getFills authed path', () => {
 
 describe('LighterProvider — getPortfolioHistory', () => {
   const HOUR_SECONDS = 60 * 60
+  const DAY_SECONDS = 24 * HOUR_SECONDS
   const HOUR_MS = HOUR_SECONDS * 1_000
   const NOW_SECONDS = 1_741_100_000
   const NOW_MS = NOW_SECONDS * 1_000
@@ -4442,9 +4443,9 @@ describe('LighterProvider — getPortfolioHistory', () => {
   })
 
   it.each<[PortfolioHistoryRange, string, number, number]>([
-    ['24h', '1h', 24, NOW_SECONDS - 24 * HOUR_SECONDS],
-    ['7d', '1h', 168, NOW_SECONDS - 7 * 24 * HOUR_SECONDS],
-    ['30d', '1d', 30, NOW_SECONDS - 30 * 24 * HOUR_SECONDS],
+    ['24h', '1h', 25, NOW_SECONDS - 25 * HOUR_SECONDS],
+    ['7d', '1h', 169, NOW_SECONDS - 169 * HOUR_SECONDS],
+    ['30d', '1d', 31, NOW_SECONDS - 31 * DAY_SECONDS],
     ['all', '1d', 1000, 0],
   ])('reads /api/v1/pnl for %s at resolution %s and derives the account value', async (range, resolution, countBack, startTimestamp) => {
     overrideFetch((url) =>
@@ -4476,11 +4477,63 @@ describe('LighterProvider — getPortfolioHistory', () => {
     })
   })
 
+  it('includes the first partial day in 30d PnL with and without bounds', async () => {
+    const start = NOW_SECONDS - 30 * DAY_SECONDS
+    const midnight = Math.floor(start / DAY_SECONDS) * DAY_SECONDS
+    const snapshots = [
+      pnlSnapshot({ timestamp: midnight, volume: 100 }),
+      pnlSnapshot({
+        timestamp: midnight + DAY_SECONDS,
+        trade_pnl: -0.041541,
+        volume: 150,
+      }),
+      pnlSnapshot({
+        timestamp: midnight + 30 * DAY_SECONDS,
+        trade_pnl: -1.38018,
+        volume: 500,
+      }),
+    ]
+    overrideFetch((url) => {
+      if (!url.includes('/api/v1/pnl')) {
+        return undefined
+      }
+      const from = Number(new URL(url).searchParams.get('start_timestamp'))
+      return respond({
+        code: 200,
+        resolution: '1d',
+        pnl: snapshots.filter(({ timestamp }) => timestamp > from),
+      })
+    })
+    const provider = lighterProvider({
+      storage: await storageWithReadOnlyToken('pre-created-token'),
+    })
+    provider.bind(STUB_CLIENT)
+
+    const history = await provider.getPortfolioHistory!({
+      address: ADDRESS,
+      range: '30d',
+    })
+    const bounded = await provider.getPortfolioHistory!({
+      address: ADDRESS,
+      range: '30d',
+      bounds: { start: start * 1_000, end: NOW_MS },
+    })
+
+    expect(history.points[0]).toMatchObject({
+      timestamp: midnight * 1_000,
+      pnl: '0',
+      netTransfers: '0',
+    })
+    expect(history.points[0]).toEqual(bounded.opening)
+    expect(history.totalPnl).toBe('-1.38018')
+    expect(history.totalPnl).toBe(bounded.totalPnl)
+    expect(history.volume).toBe('400')
+  })
+
   describe.each([
     ['lighter', lighterProvider, STORED_API_KEY],
     ['lighter-rh', lighterRhProvider, RH_STORED_API_KEY],
   ] as const)('bounded read on %s', (_key, makeProvider, record) => {
-    const DAY_SECONDS = 24 * HOUR_SECONDS
     const START_SECONDS = NOW_SECONDS - 30 * DAY_SECONDS + 71_040
     const START_MS = START_SECONDS * 1_000
 
