@@ -340,6 +340,7 @@ export type {
 } from './types/depositRun.js'
 export type {
   ActionSignerContribution,
+  ActionValidationRequest,
   LiquidationEstimateParams,
   PerpsProvider,
   PerpsProviderPlugin,

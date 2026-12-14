@@ -1,8 +1,14 @@
-import { createMemoryStorage, PerpsExecutionError } from '@lifi/perps-sdk'
 import {
+  createMemoryStorage,
+  PerpsClient,
+  PerpsExecutionError,
+} from '@lifi/perps-sdk'
+import {
+  ActionRelay,
   ActionType,
   type EvmTxActionStep,
   PerpsErrorCode,
+  PerpsSigner,
   SigningMethod,
   type StarkActionStep,
   UserActionStatus,
@@ -13,6 +19,8 @@ import {
   createWalletClient,
   custom,
   decodeFunctionData,
+  encodeFunctionData,
+  erc20Abi,
   type Hex,
   parseAbi,
 } from 'viem'
@@ -28,6 +36,7 @@ import {
   EXTENDED_DEPOSIT_COLLATERAL,
   EXTENDED_SIGNING_DOMAIN,
 } from '../constants.js'
+import { extendedProvider } from '../ExtendedProvider.js'
 import { EXTENDED_MAINNET_STARK_DOMAIN } from '../signing/starkMessageHash.js'
 import { ExtendedApiClient } from '../utils/apiClient.js'
 import {
@@ -911,5 +920,204 @@ describe('Extended deposit', () => {
       )
     ).rejects.toMatchObject({ code: PerpsErrorCode.SDKError })
     expect(sent).toEqual([])
+  })
+})
+
+describe('Extended deposit request', () => {
+  const apiUrl = 'https://perps.fixture.invalid'
+  const venueUrl = 'https://extended.fixture.invalid'
+  const amount = '20000000'
+  const quoteId = '1234'
+  const token = EXTENDED_DEPOSIT_COLLATERAL
+  const bridge = '0x2222222222222222222222222222222222222222'
+
+  it.each<{
+    label: string
+    approval?: string | undefined
+    deposit?: string
+    chainId?: number
+    tokenAddress?: Address
+    changeSteps?: (steps: EvmTxActionStep[]) => void
+    accepted?: boolean
+  }>([
+    { label: 'matching amounts', accepted: true },
+    { label: 'lower approval', approval: '19999999', accepted: true },
+    { label: 'no approval', approval: undefined, accepted: true },
+    { label: 'higher approval', approval: '20000001' },
+    { label: 'different deposit amount', deposit: '19999999' },
+    { label: 'different requested chain', chainId: mainnet.id },
+    { label: 'different requested token', tokenAddress: bridge },
+    { label: 'empty batch', changeSteps: (steps) => steps.splice(0) },
+    { label: 'extra leg', changeSteps: (steps) => steps.push(steps[0]) },
+    {
+      label: 'different operation',
+      changeSteps: (steps) => {
+        steps[1].txParams.functionName = 'deposit'
+      },
+    },
+    {
+      label: 'extra deposit argument',
+      changeSteps: (steps) => {
+        const tx = steps[1].txParams
+        tx.args = [...tx.args, '0']
+      },
+    },
+    {
+      label: 'different action',
+      changeSteps: (steps) => {
+        steps[1].action = ActionType.PLACE_ORDER
+      },
+    },
+  ])('validates the deposit batch: $label', async (testCase) => {
+    const {
+      deposit = amount,
+      chainId = token.chainId,
+      tokenAddress = token.address,
+      changeSteps,
+      accepted,
+    } = testCase
+    const approval = 'approval' in testCase ? testCase.approval : amount
+    const storage = createMemoryStorage()
+    await new ExtendedCredentialStore(storage, venueUrl).set(
+      ADDRESS,
+      CREDENTIALS
+    )
+    const steps: EvmTxActionStep[] = []
+    if (approval !== undefined) {
+      steps.push({
+        action: ActionType.DEPOSIT,
+        txParams: {
+          chainId: token.chainId,
+          to: token.address,
+          functionName: 'approve',
+          args: [bridge, approval],
+          abi: ['function approve(address spender, uint128 amount)'],
+        },
+      })
+    }
+    steps.push({
+      action: ActionType.DEPOSIT,
+      txParams: {
+        chainId: token.chainId,
+        to: bridge,
+        functionName: 'depositWithId',
+        args: [token.address, deposit, '0'],
+        abi: ['function depositWithId(address,uint128,uint128)'],
+      },
+    })
+    changeSteps?.(steps)
+    const submit = vi.fn()
+    const bridgeRead = vi.fn()
+    const quote = vi.fn()
+    vi.stubGlobal('fetch', async (input: string) => {
+      switch (input) {
+        case `${apiUrl}/providers`:
+          return Response.json({
+            providers: [
+              {
+                key: 'extended',
+                setup: [],
+                actions: [
+                  {
+                    type: ActionType.DEPOSIT,
+                    signer: PerpsSigner.USER,
+                    signingMethod: SigningMethod.EVM_TX,
+                    relay: ActionRelay.API,
+                  },
+                ],
+              },
+            ],
+          })
+        case `${apiUrl}/createAction`:
+          return Response.json({ actions: steps })
+        case `${apiUrl}/executeAction`:
+          submit()
+          return Response.json({
+            results: steps.map(({ action }) => ({
+              action,
+              status: UserActionStatus.Submitted,
+            })),
+          })
+        case `${venueUrl}/api/v1/user/bridge/config`:
+          bridgeRead()
+          return ok({ chains: [{ chain: 'ARB', contractAddress: bridge }] })
+        case `${venueUrl}/api/v1/user/bridge/quote?chainIn=ARB&chainOut=ARC&amount=20`:
+          quote()
+          return ok({ id: quoteId, fee: '0.01' })
+        case `${venueUrl}/api/v1/user/bridge/quote?id=${quoteId}`:
+          return ok(null)
+        default:
+          throw new Error(`Unexpected request: ${input}`)
+      }
+    })
+    try {
+      const rpc = vi.fn(async ({ method }: { method: string }) => {
+        if (method === 'eth_getTransactionReceipt') {
+          return {
+            transactionHash: `0x${'33'.repeat(32)}`,
+            status: '0x1',
+            blockNumber: '0x1',
+          }
+        }
+        throw new Error(`Unexpected wallet request: ${method}`)
+      })
+      const wallet = createWalletClient({
+        account: ADDRESS,
+        chain: arbitrum,
+        transport: custom({ request: rpc }),
+      })
+      const write = vi
+        .spyOn(wallet, 'writeContract')
+        .mockResolvedValue(`0x${'33'.repeat(32)}`)
+      const client = new PerpsClient({
+        apiUrl,
+        providers: [extendedProvider({ apiUrl: venueUrl, storage })],
+      })
+      client.setUserWallet(wallet)
+      const response = client.execute({
+        provider: 'extended',
+        address: ADDRESS,
+        action: ActionType.DEPOSIT,
+        params: { amount, chainId, tokenAddress },
+      })
+      if (accepted) {
+        await expect(response).resolves.toMatchObject({
+          results: steps.map(({ action }) => ({
+            action,
+            status: UserActionStatus.Submitted,
+          })),
+        })
+        expect(
+          write.mock.calls.map(([call]) => encodeFunctionData(call))
+        ).toEqual([
+          ...(approval === undefined
+            ? []
+            : [
+                encodeFunctionData({
+                  abi: erc20Abi,
+                  functionName: 'approve',
+                  args: [bridge, BigInt(approval)],
+                }),
+              ]),
+          encodeFunctionData({
+            abi: parseAbi(['function depositWithId(address,uint256,uint256)']),
+            functionName: 'depositWithId',
+            args: [token.address, BigInt(amount), BigInt(`0x${quoteId}`)],
+          }),
+        ])
+        expect(quote).toHaveBeenCalledOnce()
+        expect(submit).toHaveBeenCalledOnce()
+      } else {
+        await expect(response).rejects.toMatchObject({
+          code: PerpsErrorCode.ValidationError,
+        })
+        expect(write).not.toHaveBeenCalled()
+        expect(rpc).not.toHaveBeenCalled()
+        expect(bridgeRead).not.toHaveBeenCalled()
+        expect(submit).not.toHaveBeenCalled()
+      }
+    } finally {
+      vi.unstubAllGlobals()
+    }
   })
 })
