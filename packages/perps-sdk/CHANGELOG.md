@@ -1,5 +1,26 @@
 # @lifi/perps-sdk
 
+## 39.3.0
+
+### Minor Changes
+
+- [#865](https://github.com/lifinance/perps-sdk/pull/865) [`408d545`](https://github.com/lifinance/perps-sdk/commit/408d545c00e06fd807dec398c54db03c257cb716) Thanks [@aaronmboyd](https://github.com/aaronmboyd)! - Read venue fees for each market, use optional builder fee side rules, and show the Lighter builder fee separately from the total fee.
+
+  Extended, Hyperliquid, and Ondo remove the public constants `EXTENDED_BASE_FEE_TIER`, `HYPERLIQUID_FEE_TIER_FALLBACK`, and `ONDO_BASE_FEE_TIER`, respectively. Use `getBaseFeeTier` for the public base tier or `PerpsClient.getFeeTierForMarket` for the market rate for an account.
+
+- [#869](https://github.com/lifinance/perps-sdk/pull/869) [`78a00ad`](https://github.com/lifinance/perps-sdk/commit/78a00ad84b10181ad1d35342716278869af16fc5) Thanks [@aaronmboyd](https://github.com/aaronmboyd)! - Add an optional validation hook for provider plugins. Lighter and Extended reject mismatched deposits. Hyperliquid rejects mismatched withdrawals and asset sends before the wallet signs.
+
+### Patch Changes
+
+- [#868](https://github.com/lifinance/perps-sdk/pull/868) [`910ea62`](https://github.com/lifinance/perps-sdk/commit/910ea6256216f964f492a51f39ebf3a7092eda49) Thanks [@aaronmboyd](https://github.com/aaronmboyd)! - Validate LI.FI meta action responses before the wallet switches chains or signs.
+
+- [#871](https://github.com/lifinance/perps-sdk/pull/871) [`570670e`](https://github.com/lifinance/perps-sdk/commit/570670ec001e83d37df8838ba0eb5b1e3ccc442d) Thanks [@aaronmboyd](https://github.com/aaronmboyd)! - Reject automatic provider setup responses that contain a different action before any step runs.
+
+- [#872](https://github.com/lifinance/perps-sdk/pull/872) [`daa8d66`](https://github.com/lifinance/perps-sdk/commit/daa8d6666d986def53f3f75691437029507bd88d) Thanks [@aaronmboyd](https://github.com/aaronmboyd)! - For a confirmed `rawTransfer` or `venueDeposit` to an existing account without a provider status read, return `sent` with the transaction hash, not `credited`.
+
+- Updated dependencies [[`408d545`](https://github.com/lifinance/perps-sdk/commit/408d545c00e06fd807dec398c54db03c257cb716)]:
+  - @lifi/perps-types@33.2.0
+
 ## 39.2.0
 
 ### Minor Changes
