@@ -1,5 +1,12 @@
 # @lifi/perps-sdk-provider-lighter
 
+## 53.1.1
+
+### Patch Changes
+
+- [#874](https://github.com/lifinance/perps-sdk/pull/874) [`1e60580`](https://github.com/lifinance/perps-sdk/commit/1e60580b0ef965f96f09fe5545c1736ac79c3611) Thanks [@aaronmboyd](https://github.com/aaronmboyd)! - Lighter and Lighter RH portfolio history includes the first partial bucket in PnL for `24h`, `7d`, and `30d` without `bounds`.
+  When available, `points[0]` holds the baseline at or before the range start. `volume` spans that baseline through the last point.
+
 ## 53.1.0
 
 ### Minor Changes
