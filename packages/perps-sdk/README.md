@@ -649,6 +649,26 @@ When absent, the applicable sides are unknown.
 Lighter fills report an integrator fee in `Fill.builderFee` when the venue reports it.
 `Fill.fee` remains the total and already includes that amount when the total is known.
 
+### Estimated fees for Ondo fills
+
+Import `estimateFillFeeBreakdown`, `FillFeeRules` and `FillFeeEstimate` from
+`@lifi/perps-sdk`. Pass the executed `Fill` and the current `Provider.rules`
+from `/providers` to `estimateFillFeeBreakdown(fill, rules)`. The result
+contains two decimal strings in `fill.fee.asset` units:
+
+- `estimatedBuilderFee`: the execution price times the absolute fill size
+  times the builder rate. The rate is a fraction of notional for the trade
+  type. An excluded side gives zero.
+- `estimatedVenueFeeBeforeRebate`: the net fee plus the actual rebate, if any,
+  minus the estimated builder fee.
+
+Use both estimates for display only. The original order or another integration
+can have a different rate. The actual net charge and rebate stay on `fill.fee`.
+The function returns `undefined` if the fill has an actual `builderFee`, even
+zero, or comes from another provider. It also returns `undefined` for an
+unknown side rule, a missing applicable rate, unusable inputs or a negative
+venue fee.
+
 ### Available balance reads
 
 `getAccountSummary()` rolls an account snapshot up into an `AccountSummary`.

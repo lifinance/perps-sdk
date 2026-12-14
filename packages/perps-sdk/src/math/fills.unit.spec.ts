@@ -3,6 +3,7 @@ import {
   FillClassification,
   LiquidityRole,
   OrderSide,
+  SPOT_CATEGORY_ID,
 } from '@lifi/perps-types'
 import { describe, expect, it } from 'vitest'
 import {
@@ -10,6 +11,8 @@ import {
   calculateAverageFillPrice,
   calculateFillClosedSize,
   classifyFillFromPosition,
+  estimateFillFeeBreakdown,
+  type FillFeeRules,
 } from './fills.js'
 
 /**
@@ -143,6 +146,130 @@ const fill = (size: string, price: string): Fill => ({
   liquidity: LiquidityRole.TAKER,
   classification: FillClassification.OPENED_LONG,
   createdAt: '2026-10-15T00:00:00.000Z',
+})
+
+describe('estimateFillFeeBreakdown', () => {
+  const execution = fill('0.5', '2000')
+  const market = { ...execution.market, providerId: 'ondo', categoryId: 'ondo' }
+  const fee = { amount: '0.70', asset: 'USDC', rebate: '0.05' }
+  const trade = { ...execution, market, fee }
+  const fees = {
+    builderFeeRate: { perps: '0.00025', spot: '0.0004' },
+    builderFeeSides: {
+      perps: [OrderSide.BUY, OrderSide.SELL],
+      spot: [OrderSide.SELL],
+    },
+  }
+  const rules: FillFeeRules = { fees }
+
+  it('uses the actual rebate and preserves the fill and net fee', () => {
+    const original = structuredClone(trade)
+    expect(estimateFillFeeBreakdown(trade, rules)).toEqual({
+      estimatedBuilderFee: '0.25',
+      estimatedVenueFeeBeforeRebate: '0.5',
+    })
+    expect(trade).toStrictEqual(original)
+  })
+
+  it('uses the absolute partial size and exact price without a rebate', () => {
+    const partial = {
+      ...trade,
+      side: OrderSide.SELL,
+      size: '-0.5',
+      filledSize: '4',
+      price: '2000.0000000000000008',
+      fee: { amount: '0.70', asset: 'USDC' },
+    }
+    expect(estimateFillFeeBreakdown(partial, rules)).toEqual({
+      estimatedBuilderFee: '0.2500000000000000001',
+      estimatedVenueFeeBeforeRebate: '0.4499999999999999999',
+    })
+  })
+
+  it('selects the spot rate for a spot sell', () => {
+    const spot = { ...market, categoryId: SPOT_CATEGORY_ID }
+    expect(
+      estimateFillFeeBreakdown(
+        { ...trade, market: spot, side: OrderSide.SELL },
+        rules
+      )
+    ).toEqual({
+      estimatedBuilderFee: '0.4',
+      estimatedVenueFeeBeforeRebate: '0.35',
+    })
+  })
+
+  it('charges no builder fee on an excluded side even without a rate', () => {
+    const spot = { ...market, categoryId: SPOT_CATEGORY_ID }
+    const builderFeeRate = { ...fees.builderFeeRate, spot: null }
+    expect(
+      estimateFillFeeBreakdown(
+        { ...trade, market: spot },
+        { fees: { ...fees, builderFeeRate } }
+      )
+    ).toEqual({
+      estimatedBuilderFee: '0',
+      estimatedVenueFeeBeforeRebate: '0.75',
+    })
+  })
+
+  it('distinguishes a zero rate from an unknown rate', () => {
+    const builderFeeRate = { ...fees.builderFeeRate, perps: '0' }
+    expect(
+      estimateFillFeeBreakdown(trade, { fees: { ...fees, builderFeeRate } })
+    ).toEqual({
+      estimatedBuilderFee: '0',
+      estimatedVenueFeeBeforeRebate: '0.75',
+    })
+  })
+
+  it.each([null, 'bad', '-0.001'])('rejects a rate of %j', (perps) => {
+    const builderFeeRate = { ...fees.builderFeeRate, perps }
+    expect(
+      estimateFillFeeBreakdown(trade, { fees: { ...fees, builderFeeRate } })
+    ).toBeUndefined()
+  })
+
+  it('omits an estimate without rules or known sides', () => {
+    expect(estimateFillFeeBreakdown(trade, null)).toBeUndefined()
+    expect(
+      estimateFillFeeBreakdown(trade, {
+        fees: { builderFeeRate: fees.builderFeeRate },
+      })
+    ).toBeUndefined()
+  })
+
+  it('accepts a zero venue fee even when the net fee is negative', () => {
+    const net = { ...fee, amount: '-0.05', rebate: '0.30' }
+    expect(estimateFillFeeBreakdown({ ...trade, fee: net }, rules)).toEqual({
+      estimatedBuilderFee: '0.25',
+      estimatedVenueFeeBeforeRebate: '0',
+    })
+  })
+
+  it.each(['0', '0.12'])('preserves an actual builder fee of %s', (amount) => {
+    const actual = { ...trade, builderFee: { amount, asset: 'USDC' } }
+    expect(estimateFillFeeBreakdown(actual, rules)).toBeUndefined()
+    expect(actual.builderFee).toEqual({ amount, asset: 'USDC' })
+  })
+
+  it.each([
+    { market: execution.market },
+    { price: '' },
+    { price: '0' },
+    { size: 'bad' },
+    { size: '0' },
+    { fee: undefined },
+    { fee: { ...fee, asset: 'ETH' } },
+    { fee: { ...fee, amount: 'bad' } },
+    { fee: { ...fee, rebate: 'bad' } },
+    { fee: { ...fee, rebate: '-0.01' } },
+    { fee: { ...fee, amount: '0.1999999999999999999' } },
+  ])('omits an unsupported or inconsistent fill: %j', (fields) => {
+    expect(
+      estimateFillFeeBreakdown({ ...trade, ...fields }, rules)
+    ).toBeUndefined()
+  })
 })
 
 describe('calculateAverageFillPrice', () => {
