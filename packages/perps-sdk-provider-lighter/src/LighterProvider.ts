@@ -1933,24 +1933,23 @@ export const createLighterProvider = (
       const endTimestampSeconds = Math.floor(
         (bounds?.end ?? Date.now()) / 1_000
       )
-      // A bounded read starts one bucket early, so the opening snapshot at or
-      // before `start` is in the response. The venue takes no start below 0.
+      // Lighter returns snapshots after the requested start. One extra bucket
+      // includes the baseline at or before the range start.
+      const countBack =
+        params.range === 'all' ? window.countBack : window.countBack + 1
       const startTimestampSeconds =
         bounds !== undefined
           ? Math.max(0, Math.floor(bounds.start / 1_000) - window.bucketSeconds)
           : params.range === 'all'
             ? 0
-            : endTimestampSeconds - window.countBack * window.bucketSeconds
+            : endTimestampSeconds - countBack * window.bucketSeconds
       const queryParams: Record<string, string | number | boolean> = {
         by: 'index',
         value: String(lighterConfig(account).accountIndex),
         resolution: window.resolution,
         start_timestamp: startTimestampSeconds,
         end_timestamp: endTimestampSeconds,
-        count_back:
-          bounds !== undefined && params.range !== 'all'
-            ? window.countBack + 1
-            : window.countBack,
+        count_back: countBack,
         ignore_transfers: false,
       }
       const read = (tok: string) =>

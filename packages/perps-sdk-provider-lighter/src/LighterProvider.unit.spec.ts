@@ -4367,6 +4367,7 @@ describe('LighterProvider — getFills authed path', () => {
 
 describe('LighterProvider — getPortfolioHistory', () => {
   const HOUR_SECONDS = 60 * 60
+  const DAY_SECONDS = 24 * HOUR_SECONDS
   const HOUR_MS = HOUR_SECONDS * 1_000
   const NOW_SECONDS = 1_741_100_000
   const NOW_MS = NOW_SECONDS * 1_000
@@ -4442,9 +4443,9 @@ describe('LighterProvider — getPortfolioHistory', () => {
   })
 
   it.each<[PortfolioHistoryRange, string, number, number]>([
-    ['24h', '1h', 24, NOW_SECONDS - 24 * HOUR_SECONDS],
-    ['7d', '1h', 168, NOW_SECONDS - 7 * 24 * HOUR_SECONDS],
-    ['30d', '1d', 30, NOW_SECONDS - 30 * 24 * HOUR_SECONDS],
+    ['24h', '1h', 25, NOW_SECONDS - 25 * HOUR_SECONDS],
+    ['7d', '1h', 169, NOW_SECONDS - 169 * HOUR_SECONDS],
+    ['30d', '1d', 31, NOW_SECONDS - 31 * DAY_SECONDS],
     ['all', '1d', 1000, 0],
   ])('reads /api/v1/pnl for %s at resolution %s and derives the account value', async (range, resolution, countBack, startTimestamp) => {
     overrideFetch((url) =>
@@ -4479,10 +4480,72 @@ describe('LighterProvider — getPortfolioHistory', () => {
   describe.each([
     ['lighter', lighterProvider, STORED_API_KEY],
     ['lighter-rh', lighterRhProvider, RH_STORED_API_KEY],
-  ] as const)('bounded read on %s', (_key, makeProvider, record) => {
-    const DAY_SECONDS = 24 * HOUR_SECONDS
+  ] as const)('range reads on %s', (_key, makeProvider, record) => {
     const START_SECONDS = NOW_SECONDS - 30 * DAY_SECONDS + 71_040
     const START_MS = START_SECONDS * 1_000
+
+    it.each<[PortfolioHistoryRange, string, number, number]>([
+      ['24h', '1h', 24, HOUR_SECONDS],
+      ['7d', '1h', 168, HOUR_SECONDS],
+      ['30d', '1d', 30, DAY_SECONDS],
+    ])('includes the first partial bucket in %s PnL with and without bounds', async (range, resolution, buckets, bucketSeconds) => {
+      const start = NOW_SECONDS - buckets * bucketSeconds
+      const baseline = start - (start % bucketSeconds)
+      const snapshots = [
+        pnlSnapshot({ timestamp: baseline, volume: 100 }),
+        ...Array.from({ length: buckets - 1 }, (_, index) =>
+          pnlSnapshot({
+            timestamp: baseline + (index + 1) * bucketSeconds,
+            trade_pnl: -0.041541,
+            volume: 150,
+          })
+        ),
+        pnlSnapshot({
+          timestamp: baseline + buckets * bucketSeconds,
+          trade_pnl: -1.38018,
+          volume: 500,
+        }),
+      ]
+      overrideFetch((url) => {
+        if (!url.includes('/api/v1/pnl')) {
+          return undefined
+        }
+        const query = new URL(url).searchParams
+        const from = Number(query.get('start_timestamp'))
+        const countBack = Number(query.get('count_back'))
+        expect(countBack).toBe(buckets + 1)
+        // Stress the sizing hint: one fewer snapshot drops the baseline.
+        const pnl = snapshots
+          .filter(({ timestamp }) => timestamp > from)
+          .slice(-countBack)
+        return respond({ code: 200, resolution, pnl })
+      })
+      const provider = makeProvider({
+        storage: await storageWithReadOnlyToken('pre-created-token', record),
+      })
+      provider.bind(STUB_CLIENT)
+
+      const history = await provider.getPortfolioHistory!({
+        address: ADDRESS,
+        range,
+      })
+      const bounded = await provider.getPortfolioHistory!({
+        address: ADDRESS,
+        range,
+        bounds: { start: start * 1_000, end: NOW_MS },
+      })
+
+      expect(history.opening).toBeUndefined()
+      expect(history.points[0]).toMatchObject({
+        timestamp: baseline * 1_000,
+        pnl: '0',
+        netTransfers: '0',
+      })
+      expect(history.points[0]).toEqual(bounded.opening)
+      expect(history.totalPnl).toBe('-1.38018')
+      expect(history.totalPnl).toBe(bounded.totalPnl)
+      expect(history.volume).toBe('400')
+    })
 
     it.each<[PortfolioHistoryRange, string, number, number]>([
       ['24h', '1h', 25, START_SECONDS - HOUR_SECONDS],

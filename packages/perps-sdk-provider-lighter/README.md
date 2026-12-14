@@ -41,6 +41,10 @@ WebSocket account summaries retain spot and margin quantities from account snaps
 
 The [`05-account-data.ts`](https://github.com/lifinance/perps-sdk/tree/main/examples/lighter/05-account-data.ts) example reads the account summary over REST. The [`09-account-stream.ts`](https://github.com/lifinance/perps-sdk/tree/main/examples/lighter/09-account-stream.ts) example subscribes to it over WebSocket.
 
+## Portfolio history without bounds
+
+Without `bounds`, Lighter and Lighter RH request one extra bucket for `24h`, `7d`, and `30d`. If the venue returns a valid snapshot at or before the range start, `points[0]` holds that snapshot instead of `opening`. The first point has zero `pnl` and `netTransfers`. The `volume` spans the first point through the last point.
+
 ## Bounded portfolio history
 
 `getPortfolioHistory` with `bounds` keeps the resolution of `range` (`1h` for `24h` and `7d`, `1d` for `30d` and `all`) and reads `/api/v1/pnl` with `start_timestamp` one bucket before `bounds.start` and `end_timestamp` at `bounds.end`, both in Unix seconds. A `start_timestamp` below 0 becomes 0, because the venue takes no earlier start. The standard finite ranges send `count_back` plus one (`25`, `169`, `31`), so the snapshot before the start is in the response. `all` keeps `count_back` 1000. Lighter documents `count_back` as a sizing hint for a `start_timestamp` of 0: an explicit range takes precedence, so bounds wider than `range` are not cut. The venue keeps `1h` snapshots for the last 10 days, so a `24h` or `7d` read with an older `end` has no samples. Both deployments (`lighterProvider` and `lighterRhProvider`) share this read.
