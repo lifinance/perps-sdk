@@ -1,5 +1,13 @@
 # @lifi/perps-types
 
+## 33.3.0
+
+### Minor Changes
+
+- [#881](https://github.com/lifinance/perps-sdk/pull/881) [`eabda53`](https://github.com/lifinance/perps-sdk/commit/eabda5329339a48fb9d4640a6b43c62d49be7a02) Thanks [@Kayanski](https://github.com/Kayanski)! - The new required rule `ProviderRuleSet.orders.trigger.positionTpSlIsOneOrder` tells a client that the venue keeps a position's take profit and stop loss as one order, and that a new position TP/SL order replaces both legs. Send every leg to keep in each new position TP/SL order.
+
+- [#884](https://github.com/lifinance/perps-sdk/pull/884) [`6c60f34`](https://github.com/lifinance/perps-sdk/commit/6c60f3459e531fee94b4bb406f1bf1b5bdc3f994) Thanks [@Kayanski](https://github.com/Kayanski)! - Add `Market.limitPriceBand`, how far a limit price may sit from the reference price: a buy at most `buyMaxAbove` above it, a sell at most `sellMaxBelow` below it, as ratios.
+
 ## 33.2.0
 
 ### Minor Changes

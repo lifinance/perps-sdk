@@ -1,5 +1,22 @@
 # @lifi/perps-sdk-provider-extended
 
+## 3.1.0
+
+### Minor Changes
+
+- [#878](https://github.com/lifinance/perps-sdk/pull/878) [`5f26449`](https://github.com/lifinance/perps-sdk/commit/5f26449772fb95d3794c077ce199ff44595d5fa0) Thanks [@Kayanski](https://github.com/Kayanski)! - Add `getPortfolioHistory` to the Extended provider. The 7-day, 30-day and all-time ranges read Extended's daily equity and total PnL charts. Extended has no intraday samples, so a 24-hour read throws `ValidationError`. A bounded read without an opening sample takes it from the next wider preset.
+
+### Patch Changes
+
+- [#879](https://github.com/lifinance/perps-sdk/pull/879) [`9f6443f`](https://github.com/lifinance/perps-sdk/commit/9f6443fba5aa2f484357a71bb586f13188f4908c) Thanks [@Kayanski](https://github.com/Kayanski)! - The Extended order book applies a delta to the snapshot level at the same price, even when the two frames spell the price differently (`46664.000000` and `46664`). Stale levels no longer stay in the book and cross the spread.
+
+- [#883](https://github.com/lifinance/perps-sdk/pull/883) [`043191b`](https://github.com/lifinance/perps-sdk/commit/043191b44dd5820deba701d21b689c651bc18b70) Thanks [@Kayanski](https://github.com/Kayanski)! - An Extended refusal (a 4xx whose body names an Extended error code) now throws an `ExtendedApiError` with a plain message, without the API path or the code: `Invalid price value.` (1141) reads `The limit price is too far from the mark price for Extended. Move it closer to the mark price.` Known order, market and leverage codes also get a matching `PerpsErrorCode`, for example `InsufficientBalance` for 1140 and `ValidationError` for 1141. The path and code stay on `venueCode` and `httpStatus`. A 5xx, or a body without an error code, keeps the diagnostic message.
+
+- [#882](https://github.com/lifinance/perps-sdk/pull/882) [`a2aa12d`](https://github.com/lifinance/perps-sdk/commit/a2aa12d04b32208425d44f6975d74ba343e86787) Thanks [@Kayanski](https://github.com/Kayanski)! - Extended decimals arrive without trailing zeros. Extended pads every decimal to 16 places (`"0.0066100000000000"`); fills, orders, fees, positions, balances and WebSocket frames now carry the canonical spelling (`"0.00661"`).
+
+- Updated dependencies [[`eabda53`](https://github.com/lifinance/perps-sdk/commit/eabda5329339a48fb9d4640a6b43c62d49be7a02), [`6c60f34`](https://github.com/lifinance/perps-sdk/commit/6c60f3459e531fee94b4bb406f1bf1b5bdc3f994)]:
+  - @lifi/perps-types@33.3.0
+
 ## 3.0.0
 
 ### Major Changes
