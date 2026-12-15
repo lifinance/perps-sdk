@@ -1,6 +1,7 @@
 import {
   ACTIVE_ORDER_STATUSES,
   getMarketRegistry,
+  isDecimalString,
   localStorageAdapter,
   type MarketRegistry,
   PerpsError,
@@ -581,10 +582,21 @@ export class ExtendedWsProvider extends WsProviderBase<SubState> {
           )
           continue
         }
+        if (!isDecimalString(row.p)) {
+          wsLog.skippedRow(
+            this.providerKey,
+            'order book level',
+            'p',
+            row.p,
+            frame.m
+          )
+          continue
+        }
+        const key = Number(row.p)
         if (Number(size) === 0) {
-          side.delete(Number(row.p))
+          side.delete(key)
         } else {
-          side.set(Number(row.p), { price: row.p, size })
+          side.set(key, { price: side.get(key)?.price ?? row.p, size })
         }
       }
     }
@@ -839,7 +851,9 @@ interface AccountFrame {
 
 /** Levels of one side, best first (`-1` bids, `1` asks). */
 const toLevels = (side: BookSide, direction: 1 | -1): OrderbookLevel[] =>
-  [...side].sort(([a], [b]) => direction * (a - b)).map(([, level]) => level)
+  [...side]
+    .sort(([a], [b]) => direction * (a - b))
+    .map(([, { price, size }]) => ({ price, size }))
 
 /**
  * Factory for registering the Extended WS provider with `PerpsWsClient`:

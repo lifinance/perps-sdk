@@ -276,11 +276,14 @@ describe('ExtendedWsProvider', () => {
           ...SNAPSHOT,
           b: [
             { q: '1', p: '46664.000000' },
+            { q: '5', p: '9.000000' },
+            { q: '6', p: '10.000000' },
             { q: '2', p: '0.10130' },
           ],
           a: [
             { q: '3', p: '46665.000000' },
             { q: '4', p: '46666.500000' },
+            { q: '7', p: '100000.000000' },
           ],
         })
       )
@@ -300,8 +303,69 @@ describe('ExtendedWsProvider', () => {
       )
 
       expect(lastBook(events)).toMatchObject({
-        bids: [{ price: '0.1013', size: '3' }],
-        asks: [{ price: '46665', size: '4' }],
+        bids: [
+          { price: '10.000000', size: '6' },
+          { price: '9.000000', size: '5' },
+          { price: '0.10130', size: '3' },
+        ],
+        asks: [
+          { price: '46665.000000', size: '4' },
+          { price: '100000.000000', size: '7' },
+        ],
+      })
+    })
+
+    it('skips a level whose price is not a decimal', async () => {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+      const { provider, feed } = await setup()
+      const { events, listener } = collect()
+      await provider.subscribe(
+        { dex: 'extended', channel: 'orderbook', marketId: 'ETH-USD' },
+        listener
+      )
+
+      feed(frame('orderbooks.ETH-USD', 1, 'ORDERBOOKS.SNAPSHOT', SNAPSHOT))
+      feed(
+        frame('orderbooks.ETH-USD', 2, 'ORDERBOOKS.DELTA', {
+          t: 'DELTA',
+          m: 'ETH-USD',
+          b: [
+            { q: '1', p: 'abc', c: '1' },
+            { q: '1', c: '1' },
+          ],
+          a: [],
+        })
+      )
+
+      expect(lastBook(events).bids).toEqual([
+        { price: '1758.8', size: '22.075' },
+        { price: '1758.7', size: '0.462' },
+      ])
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining('`p`'))
+    })
+
+    it('emits copies of the levels it keeps', async () => {
+      const { provider, feed } = await setup()
+      const { events, listener } = collect()
+      await provider.subscribe(
+        { dex: 'extended', channel: 'orderbook', marketId: 'ETH-USD' },
+        listener
+      )
+
+      feed(frame('orderbooks.ETH-USD', 1, 'ORDERBOOKS.SNAPSHOT', SNAPSHOT))
+      lastBook(events).bids[0].size = '999'
+      feed(
+        frame('orderbooks.ETH-USD', 2, 'ORDERBOOKS.DELTA', {
+          t: 'DELTA',
+          m: 'ETH-USD',
+          b: [],
+          a: [],
+        })
+      )
+
+      expect(lastBook(events).bids[0]).toEqual({
+        price: '1758.8',
+        size: '22.075',
       })
     })
 
