@@ -468,6 +468,250 @@ describe('extendedProvider', () => {
     })
   })
 
+  describe('getPortfolioHistory', () => {
+    it('joins the daily equity and cumulative PnL charts of the account', async () => {
+      const venueCalls = stubFetch({
+        '/api/v1/portfolio/charts/equities': {
+          body: venueBody([
+            { date: '2026-12-09', value: '0.042082' },
+            { date: '2026-12-15', value: '0.176983' },
+          ]),
+        },
+        '/api/v1/portfolio/charts/pnl/cumulative': {
+          body: venueBody([
+            { date: '2026-12-09', value: '0' },
+            { date: '2026-12-15', value: '0.134901' },
+          ]),
+        },
+      })
+      const { provider } = await setup()
+
+      const history = await provider.getPortfolioHistory?.({
+        address: ADDRESS,
+        range: '7d',
+      })
+
+      expect(history).toEqual({
+        range: '7d',
+        points: [
+          {
+            timestamp: Date.UTC(2026, 11, 9),
+            accountValue: '0.042082',
+            pnl: '0',
+          },
+          {
+            timestamp: Date.UTC(2026, 11, 15),
+            accountValue: '0.176983',
+            pnl: '0.134901',
+          },
+        ],
+        totalPnl: '0.134901',
+      })
+      expect(venueCalls.map(({ path }) => path).sort()).toEqual([
+        '/api/v1/portfolio/charts/equities?accountId=330870&interval=WEEK',
+        '/api/v1/portfolio/charts/pnl/cumulative?accountId=330870&interval=WEEK&pnlType=TOTAL_PNL',
+      ])
+    })
+
+    describe('a bounded read', () => {
+      const BOUNDS = {
+        start: Date.UTC(2026, 11, 9),
+        end: Date.UTC(2026, 11, 15),
+      }
+      const chart = (dates: string[]) => ({
+        body: venueBody(dates.map((date) => ({ date, value: '1' }))),
+      })
+
+      const REFUSED: Route = {
+        status: 400,
+        body: '{"status":"ERROR","error":{}}',
+      }
+
+      // `stubFetch` routes ignore `interval`, so each preset answers here.
+      // Returns the interval of each chart request, in order.
+      const stubCharts = (
+        byInterval: Record<string, Route | (() => never)>
+      ) => {
+        stubFetch({})
+        const intervals: string[] = []
+        const venueFetch = globalThis.fetch
+        vi.stubGlobal(
+          'fetch',
+          async (input: RequestInfo | URL, init?: RequestInit) => {
+            const url = new URL(String(input))
+            const interval = url.searchParams.get('interval') ?? ''
+            if (!url.pathname.includes('/portfolio/charts/')) {
+              return venueFetch(input, init)
+            }
+            intervals.push(interval)
+            const route = byInterval[interval] ?? chart([])
+            if (typeof route === 'function') {
+              return route()
+            }
+            return new Response(route.body, { status: route.status ?? 200 })
+          }
+        )
+        return intervals
+      }
+
+      const read = async (
+        range: '7d' | '30d' | 'all',
+        signal?: AbortSignal
+      ) => {
+        const { provider, store } = await setup()
+        const history = provider.getPortfolioHistory?.(
+          { address: ADDRESS, range, bounds: BOUNDS },
+          signal === undefined ? undefined : { signal }
+        )
+        return { history, store }
+      }
+
+      it('takes the opening from the next wider preset when the native one has none', async () => {
+        stubCharts({
+          WEEK: chart(['2026-12-10', '2026-12-15']),
+          MONTH: chart(['2026-12-01', '2026-12-10', '2026-12-15']),
+        })
+        const { provider } = await setup()
+
+        const history = await provider.getPortfolioHistory?.({
+          address: ADDRESS,
+          range: '7d',
+          bounds: BOUNDS,
+        })
+
+        expect(history?.range).toBe('7d')
+        expect(history?.opening?.timestamp).toBe(Date.UTC(2026, 11, 1))
+        expect(history?.points.map((p) => p.timestamp)).toEqual([
+          Date.UTC(2026, 11, 10),
+          Date.UTC(2026, 11, 15),
+        ])
+      })
+
+      it('keeps the native samples when a wider read fails', async () => {
+        const venueCalls = stubCharts({
+          WEEK: chart(['2026-12-10']),
+          MONTH: REFUSED,
+          ALL: REFUSED,
+        })
+        const { provider } = await setup()
+
+        const history = await provider.getPortfolioHistory?.({
+          address: ADDRESS,
+          range: '7d',
+          bounds: BOUNDS,
+        })
+
+        expect(history?.opening).toBeUndefined()
+        expect(history?.points.map((p) => p.timestamp)).toEqual([
+          Date.UTC(2026, 11, 10),
+        ])
+        expect(venueCalls).toEqual([
+          'WEEK',
+          'WEEK',
+          'MONTH',
+          'MONTH',
+          'ALL',
+          'ALL',
+        ])
+      })
+
+      it('makes only the native requests when the native preset has an opening', async () => {
+        const intervals = stubCharts({
+          WEEK: chart(['2026-12-08', '2026-12-10']),
+        })
+
+        const { history } = await read('7d')
+
+        expect((await history)?.opening?.timestamp).toBe(Date.UTC(2026, 11, 8))
+        expect(intervals).toEqual(['WEEK', 'WEEK'])
+      })
+
+      it('tries MONTH before ALL', async () => {
+        const intervals = stubCharts({
+          WEEK: chart(['2026-12-10']),
+          MONTH: chart(['2026-12-10']),
+          ALL: chart(['2026-11-24', '2026-12-10']),
+        })
+
+        const { history } = await read('7d')
+
+        expect((await history)?.opening?.timestamp).toBe(Date.UTC(2026, 10, 24))
+        expect(intervals).toEqual([
+          'WEEK',
+          'WEEK',
+          'MONTH',
+          'MONTH',
+          'ALL',
+          'ALL',
+        ])
+      })
+
+      it.each([
+        ['7d', ['WEEK', 'WEEK', 'MONTH', 'MONTH', 'ALL', 'ALL']],
+        ['30d', ['MONTH', 'MONTH', 'ALL', 'ALL']],
+        ['all', ['ALL', 'ALL']],
+      ] as const)('reads %s from its preset, then the wider ones', async (range, expected) => {
+        const intervals = stubCharts({})
+
+        const { history } = await read(range)
+
+        expect((await history)?.points).toEqual([])
+        expect(intervals).toEqual(expected)
+      })
+
+      it('rejects when Extended refuses the API key on a wider read', async () => {
+        stubCharts({
+          WEEK: chart(['2026-12-10']),
+          MONTH: { status: 401, body: '' },
+        })
+
+        const { history, store } = await read('7d')
+
+        await expect(history).rejects.toMatchObject({
+          code: PerpsErrorCode.Unauthorized,
+        })
+        expect(await store.get(ADDRESS)).toBeNull()
+      })
+
+      it('rejects when the caller aborts during a wider read', async () => {
+        const controller = new AbortController()
+        stubCharts({
+          WEEK: chart(['2026-12-10']),
+          MONTH: () => {
+            controller.abort()
+            throw controller.signal.reason
+          },
+        })
+
+        const { history } = await read('7d', controller.signal)
+
+        await expect(history).rejects.toMatchObject({ name: 'AbortError' })
+      })
+
+      it('reads a null chart body as no samples', async () => {
+        stubCharts({
+          WEEK: { body: venueBody(null) },
+          MONTH: { body: venueBody(null) },
+          ALL: { body: venueBody(null) },
+        })
+
+        const { history } = await read('7d')
+
+        expect(await history).toEqual({ range: '7d', points: [] })
+      })
+    })
+
+    it('refuses the 24-hour range without a request to Extended', async () => {
+      const venueCalls = stubFetch({})
+      const { provider } = await setup()
+
+      await expect(
+        provider.getPortfolioHistory?.({ address: ADDRESS, range: '24h' })
+      ).rejects.toMatchObject({ code: PerpsErrorCode.ValidationError })
+      expect(venueCalls).toEqual([])
+    })
+  })
+
   describe('getOrders', () => {
     it('maps open trigger orders and the recorded history, keeping ids above 2^53 exact', async () => {
       stubFetch({

@@ -130,6 +130,19 @@ export type ExtendedForcedTradeType = 'LIQUIDATION' | 'DELEVERAGE'
 /** `type` query filter of `GET /api/v1/user/trades`. @public */
 export type ExtendedTradeQueryType = 'trade' | 'liquidation' | 'deleverage'
 
+/** `interval` query of the `/api/v1/portfolio/charts/*` routes. @public */
+export type ExtendedChartInterval = 'DAY' | 'WEEK' | 'MONTH' | 'YEAR' | 'ALL'
+
+/** `pnlType` query of `GET /api/v1/portfolio/charts/pnl/cumulative`. @public */
+export type ExtendedPnlType = 'TOTAL_PNL' | 'REALISED_PNL'
+
+/** One daily sample of a `/api/v1/portfolio/charts/*` route. @public */
+export interface ExtendedChartPoint {
+  /** Calendar day, `YYYY-MM-DD`. */
+  date: string
+  value: string
+}
+
 /** `GET /api/v1/user/assetOperations`. @public */
 export interface ExtendedAssetOperation {
   id: VenueId

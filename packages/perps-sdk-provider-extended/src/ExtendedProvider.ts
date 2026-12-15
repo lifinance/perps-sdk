@@ -9,6 +9,7 @@ import {
   getBaseFeeTier,
   getMarketRegistry,
   getProviders,
+  isAbortRejection,
   isDecimalStringGreaterThan,
   isSpotCategory,
   localStorageAdapter,
@@ -24,6 +25,7 @@ import {
   type ProviderGetMarketSettingsParams,
   type ProviderGetOrderParams,
   type ProviderGetOrdersParams,
+  type ProviderGetPortfolioHistoryParams,
   type ProviderGetPositionsParams,
   type ProviderGetQuoteParams,
   type ProviderGetWithdrawableBalancesParams,
@@ -63,6 +65,8 @@ import {
   type Order,
   type OrdersResponse,
   PerpsErrorCode,
+  type PortfolioHistoryRange,
+  type PortfolioHistoryResponse,
   type Position,
   type PositionsResponse,
   type Quote,
@@ -91,9 +95,12 @@ import { EXTENDED_MAINNET_STARK_DOMAIN } from './signing/starkMessageHash.js'
 import type {
   ExtendedAssetOperation,
   ExtendedBalance,
+  ExtendedChartInterval,
+  ExtendedChartPoint,
   ExtendedFundingPayment,
   ExtendedLeverage,
   ExtendedOrder,
+  ExtendedPnlType,
   ExtendedPosition,
   ExtendedTrade,
   ExtendedTradeQueryType,
@@ -117,6 +124,7 @@ import {
 } from './utils/mapActivity.js'
 import { mapFill } from './utils/mapFill.js'
 import { mapOrder } from './utils/mapOrder.js'
+import { mapPortfolioHistory } from './utils/mapPortfolioHistory.js'
 import {
   calculateRoe,
   mapPosition,
@@ -153,6 +161,14 @@ const isUnauthorized = (error: unknown): error is ExtendedApiError =>
   error.code === PerpsErrorCode.Unauthorized
 
 const OPEN_ORDERS_CURSOR = 'open:'
+type ChartRange = Exclude<PortfolioHistoryRange, '24h'>
+const CHART_RANGES: readonly ChartRange[] = ['7d', '30d', 'all']
+const CHART_INTERVALS: Record<ChartRange, ExtendedChartInterval> = {
+  '7d': 'WEEK',
+  '30d': 'MONTH',
+  all: 'ALL',
+}
+const TOTAL_PNL: ExtendedPnlType = 'TOTAL_PNL'
 const LIQUIDATION_TRADES: ExtendedTradeQueryType = 'liquidation'
 const DELEVERAGE_TRADES: ExtendedTradeQueryType = 'deleverage'
 
@@ -233,6 +249,7 @@ export const extendedProvider = (
     getMarketRegistry(requireClient(), EXTENDED_PROVIDER_KEY)
 
   const warnDroppedOrder = createWarnOnce()
+  const warnWiderChartReadOnce = createWarnOnce()
 
   const ordersPage = (
     orders: Order[],
@@ -821,6 +838,79 @@ export const extendedProvider = (
               ...(page.cursor === undefined ? {} : { cursor: page.cursor }),
             },
           }
+        }
+      )
+    },
+
+    /** Daily equity and total PnL from Extended's portfolio charts. Extended has no intraday samples, so there is no 24-hour range. */
+    async getPortfolioHistory(
+      params: ProviderGetPortfolioHistoryParams,
+      opts?: SDKRequestOptions
+    ): Promise<PortfolioHistoryResponse> {
+      const { range } = params
+      if (range === '24h') {
+        throw venueError(
+          PerpsErrorCode.ValidationError,
+          'Extended has no 24-hour portfolio history: its charts are daily.'
+        )
+      }
+      return withCredentials(
+        params.address,
+        dataRead('portfolio history read'),
+        async ({ apiKey, accountId }) => {
+          const client = apiClient(opts)
+          const read = async (preset: ChartRange) => {
+            const query = `accountId=${encodeURIComponent(accountId)}&interval=${CHART_INTERVALS[preset]}`
+            const [equities, pnl] = await Promise.all([
+              client.send<ExtendedChartPoint[] | null>(
+                'GET',
+                `/api/v1/portfolio/charts/equities?${query}`,
+                { apiKey }
+              ),
+              client.send<ExtendedChartPoint[] | null>(
+                'GET',
+                `/api/v1/portfolio/charts/pnl/cumulative?${query}&pnlType=${TOTAL_PNL}`,
+                { apiKey }
+              ),
+            ])
+            return mapPortfolioHistory(
+              range,
+              equities ?? [],
+              pnl ?? [],
+              params.bounds
+            )
+          }
+          const native = await read(range)
+          if (params.bounds === undefined || native.opening !== undefined) {
+            return native
+          }
+          for (const preset of CHART_RANGES.slice(
+            CHART_RANGES.indexOf(range) + 1
+          )) {
+            let wider: PortfolioHistoryResponse
+            try {
+              wider = await read(preset)
+            } catch (error) {
+              // The native samples are already usable, so a failed wider read
+              // only costs the opening. A refused key and an abort still reject.
+              if (
+                isUnauthorized(error) ||
+                isAbortRejection(error, opts?.signal) ||
+                !(error instanceof PerpsError)
+              ) {
+                throw error
+              }
+              warnWiderChartReadOnce(
+                preset,
+                `[${EXTENDED_PROVIDER_KEY}] portfolio chart '${preset}' read failed, so it gives no opening sample: ${error.message}`
+              )
+              continue
+            }
+            if (wider.opening !== undefined) {
+              return wider
+            }
+          }
+          return native
         }
       )
     },
