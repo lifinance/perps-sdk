@@ -34,7 +34,11 @@ export const HYPERLIQUID_RULES: ProviderRuleSet = {
   orders: {
     minOrderValueScope: 'all',
     reduceOnlyLimitIsIoc: false,
-    trigger: { modifyChangesType: true, marketSlippagePct: null },
+    trigger: {
+      modifyChangesType: true,
+      positionTpSlIsOneOrder: false,
+      marketSlippagePct: null,
+    },
     twap: { childOrders: null },
   },
   margin: {

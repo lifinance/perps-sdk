@@ -73,7 +73,11 @@ const PROVIDERS = {
         orders: {
           minOrderValueScope: 'all',
           reduceOnlyLimitIsIoc: false,
-          trigger: { modifyChangesType: false, marketSlippagePct: null },
+          trigger: {
+            modifyChangesType: false,
+            positionTpSlIsOneOrder: false,
+            marketSlippagePct: null,
+          },
           twap: { childOrders: null },
         },
         margin: {

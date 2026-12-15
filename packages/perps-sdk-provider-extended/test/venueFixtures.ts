@@ -52,7 +52,11 @@ export const PROVIDER_METADATA: Provider = {
     orders: {
       minOrderValueScope: 'all',
       reduceOnlyLimitIsIoc: false,
-      trigger: { modifyChangesType: false, marketSlippagePct: null },
+      trigger: {
+        modifyChangesType: false,
+        positionTpSlIsOneOrder: true,
+        marketSlippagePct: null,
+      },
       twap: { childOrders: null },
     },
     margin: { modes: [MarginMode.CROSS], leveragePrecision: 0 },
