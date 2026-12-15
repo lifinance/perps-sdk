@@ -95,6 +95,8 @@ import type {
   SetupChecklistItem,
   SetupStaleListener,
   SubmitOnboardingParams,
+  UpdatePositionTpSlParams,
+  UpdatePositionTpSlResponse,
   WithdrawParams,
 } from '../types/api.js'
 import type {
@@ -139,6 +141,10 @@ import {
   readPendingDeposit,
 } from './depositRunRecord.js'
 import { requireProvider as resolveProvider } from './requireProvider.js'
+import {
+  buildPositionTpSlPlan,
+  runPositionTpSlPlan,
+} from './updatePositionTpSl.js'
 
 /** LI.FI integrator of a client built without an `integrator`. */
 const DEFAULT_LIFI_INTEGRATOR = 'perps-sdk'
@@ -2121,6 +2127,40 @@ export class PerpsClient {
     params: ModifyOrdersParams
   ): Promise<ExecuteActionResponse> {
     return this.execute({ ...params, action: ActionType.MODIFY_ORDER, params })
+  }
+
+  /**
+   * Move an open position's take profit and stop loss to the desired legs.
+   * The SDK picks the venue actions from the provider rules: it leaves
+   * unchanged legs alone, modifies or replaces changed ones, and cancels a
+   * replaced or removed order only after the venue accepts the new ones.
+   *
+   * Resolves to a status and every action result. It does not throw on a
+   * venue refusal: read `status`.
+   *
+   * @throws {PerpsError} `ValidationError` when a side holds more than one
+   *   order. `SDKError` when the provider publishes no order rules.
+   * @throws {PerpsExecutionError} When an action throws after an earlier
+   *   action gave results; its `response` holds every known result.
+   * @public
+   */
+  async updatePositionTpSl(
+    params: UpdatePositionTpSlParams
+  ): Promise<UpdatePositionTpSlResponse> {
+    const metadata = await this.getProviderMetadata(params.provider)
+    if (metadata.rules === null) {
+      throw new PerpsError(
+        PerpsErrorCode.SDKError,
+        `Provider '${metadata.key}' publishes no order rules.`
+      )
+    }
+    const plan = buildPositionTpSlPlan(params, {
+      supportsModify: metadata.actions.some(
+        (action) => action.type === ActionType.MODIFY_ORDER
+      ),
+      trigger: metadata.rules.orders.trigger,
+    })
+    return runPositionTpSlPlan(this, params, plan)
   }
 
   /**

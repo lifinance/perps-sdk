@@ -299,12 +299,15 @@ export type {
   PlaceTriggerOrderParams as ClientPlaceTriggerOrderParams,
   PlaceTwapOrderParams as ClientPlaceTwapOrderParams,
   PlanDepositParams,
+  PositionTpSlUpdateStatus,
   ProviderSetup,
   SendAssetActionParams,
   SetupChecklistItem,
   SetupStaleEvent,
   SetupStaleListener,
   SubmitOnboardingParams,
+  UpdatePositionTpSlParams,
+  UpdatePositionTpSlResponse,
   WithdrawParams,
 } from './types/api.js'
 export type {
