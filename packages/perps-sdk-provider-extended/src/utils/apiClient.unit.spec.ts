@@ -1,6 +1,6 @@
 import { PerpsErrorCode } from '@lifi/perps-types'
 import { describe, expect, it, vi } from 'vitest'
-import { createFetchMock, okAnswer } from '../../test/fetchMock.js'
+import { createFetchMock, errorAnswer, okAnswer } from '../../test/fetchMock.js'
 import { ExtendedApiClient, ExtendedApiError } from './apiClient.js'
 
 const L1_HEADERS = {
@@ -138,5 +138,68 @@ describe('ExtendedApiClient 401', () => {
     expect(error).toBeInstanceOf(ExtendedApiError)
     expect(error).toMatchObject({ code: PerpsErrorCode.Unauthorized })
     expect(onRefusedApiKey).toHaveBeenCalledWith('key')
+  })
+})
+
+describe('ExtendedApiClient refusals', () => {
+  const refuse = async (answer: { status: number; body: string }) => {
+    const { fetchImpl } = createFetchMock([answer])
+    const client = new ExtendedApiClient('https://venue.test', { fetchImpl })
+    return client
+      .send('POST', '/api/v1/user/order', { apiKey: 'key' })
+      .catch((caught: unknown) => caught)
+  }
+
+  it('gives a known code a plain message without the path or the code', async () => {
+    const error = await refuse(errorAnswer(400, 1141, 'Invalid price value.'))
+
+    expect(error).toBeInstanceOf(ExtendedApiError)
+    expect(error).toMatchObject({
+      code: PerpsErrorCode.ValidationError,
+      venueCode: 1141,
+      httpStatus: 400,
+      message:
+        'The limit price is too far from the mark price for Extended. Move it closer to the mark price.',
+    })
+  })
+
+  it('classifies a known code by its meaning', async () => {
+    const error = await refuse(
+      errorAnswer(400, 1140, 'New order cost exceeds available balance')
+    )
+
+    expect(error).toMatchObject({
+      code: PerpsErrorCode.InsufficientBalance,
+      message: 'The order costs more than the available balance.',
+    })
+  })
+
+  it("keeps an unknown code's venue message and drops the path and the code", async () => {
+    const error = await refuse(errorAnswer(400, 1999, 'Something new'))
+
+    expect(error).toMatchObject({
+      code: PerpsErrorCode.ExchangeRejected,
+      venueCode: 1999,
+      message: 'Something new',
+    })
+  })
+
+  it('keeps the diagnostic text when the outcome stays open', async () => {
+    const error = await refuse(errorAnswer(500, 1141, 'Invalid price value.'))
+
+    expect(error).toMatchObject({
+      code: PerpsErrorCode.ThirdPartyError,
+      message:
+        'Extended /api/v1/user/order failed (1141): Invalid price value.',
+    })
+  })
+
+  it('keeps the diagnostic text when the body names no error code', async () => {
+    const error = await refuse({ status: 404, body: 'Not Found' })
+
+    expect(error).toMatchObject({
+      code: PerpsErrorCode.ExchangeRejected,
+      message: 'Extended /api/v1/user/order failed (404): Not Found',
+    })
   })
 })

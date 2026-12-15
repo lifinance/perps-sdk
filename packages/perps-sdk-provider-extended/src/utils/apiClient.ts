@@ -11,6 +11,7 @@ import {
   EXTENDED_MAX_PAGE_REQUESTS,
   EXTENDED_USER_AGENT,
 } from '../constants.js'
+import { extendedErrorFromBody } from './extendedErrorCode.js'
 import { parseVenueJson } from './parseVenueJson.js'
 
 /** @internal */
@@ -20,7 +21,8 @@ export type ExtendedHttpMethod = 'GET' | 'POST' | 'PATCH' | 'DELETE'
  * Extended answered with a failure: a non-2xx status or an `ERROR` envelope.
  * `code` is `ExchangeRejected`, `Unauthorized` or `RateLimitExceeded` when
  * Extended refused the request, and `ThirdPartyError` when the outcome stays
- * open (a 5xx, or a 2xx without an `OK` envelope).
+ * open (a 5xx, or a 2xx without an `OK` envelope). A 4xx whose body names an
+ * Extended error code carries a plain message without the path or the code.
  *
  * @public
  */
@@ -365,14 +367,33 @@ function unwrap(
       : previewText === undefined
         ? 'body withheld'
         : bodyPreview(previewText)
+  if (httpStatus < 300 || httpStatus >= 500) {
+    throw new ExtendedApiError(
+      `Extended ${path} failed (${venueCode ?? httpStatus}): ${venueMessage}`,
+      httpStatus,
+      venueCode,
+      PerpsErrorCode.ThirdPartyError
+    )
+  }
+  const statusCode = errorCodeFromStatus(
+    httpStatus,
+    PerpsErrorCode.ExchangeRejected,
+    { 401: PerpsErrorCode.Unauthorized }
+  )
+  // A refusal reads as the venue's sentence; the path and code stay on the error's fields.
+  if (venueCode !== undefined && typeof envelope?.error?.message === 'string') {
+    const known = extendedErrorFromBody(venueCode)
+    throw new ExtendedApiError(
+      known?.message ?? envelope.error.message,
+      httpStatus,
+      venueCode,
+      known?.code ?? statusCode
+    )
+  }
   throw new ExtendedApiError(
     `Extended ${path} failed (${venueCode ?? httpStatus}): ${venueMessage}`,
     httpStatus,
     venueCode,
-    httpStatus < 300 || httpStatus >= 500
-      ? PerpsErrorCode.ThirdPartyError
-      : errorCodeFromStatus(httpStatus, PerpsErrorCode.ExchangeRejected, {
-          401: PerpsErrorCode.Unauthorized,
-        })
+    statusCode
   )
 }
