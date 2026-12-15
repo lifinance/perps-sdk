@@ -99,8 +99,8 @@ interface Envelope {
   subscription?: string
 }
 
-/** Book side by price string; `rank` orders the levels and is never shown. */
-type BookSide = Map<string, { size: string; rank: number }>
+/** Book side by numeric price: snapshots send `46664.000000`, deltas `46664`. */
+type BookSide = Map<number, { price: string; size: string }>
 
 interface AccountState {
   address: Address
@@ -582,9 +582,9 @@ export class ExtendedWsProvider extends WsProviderBase<SubState> {
           continue
         }
         if (Number(size) === 0) {
-          side.delete(row.p)
+          side.delete(Number(row.p))
         } else {
-          side.set(row.p, { size, rank: Number(row.p) })
+          side.set(Number(row.p), { price: row.p, size })
         }
       }
     }
@@ -839,9 +839,7 @@ interface AccountFrame {
 
 /** Levels of one side, best first (`-1` bids, `1` asks). */
 const toLevels = (side: BookSide, direction: 1 | -1): OrderbookLevel[] =>
-  [...side]
-    .sort(([, a], [, b]) => direction * (a.rank - b.rank))
-    .map(([price, { size }]) => ({ price, size }))
+  [...side].sort(([a], [b]) => direction * (a - b)).map(([, level]) => level)
 
 /**
  * Factory for registering the Extended WS provider with `PerpsWsClient`:

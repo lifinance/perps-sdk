@@ -263,6 +263,48 @@ describe('ExtendedWsProvider', () => {
       ])
     })
 
+    it('applies a delta to the snapshot level at the same price, however spelled', async () => {
+      const { provider, feed } = await setup()
+      const { events, listener } = collect()
+      await provider.subscribe(
+        { dex: 'extended', channel: 'orderbook', marketId: 'ETH-USD' },
+        listener
+      )
+
+      feed(
+        frame('orderbooks.ETH-USD', 1, 'ORDERBOOKS.SNAPSHOT', {
+          ...SNAPSHOT,
+          b: [
+            { q: '1', p: '46664.000000' },
+            { q: '2', p: '0.10130' },
+          ],
+          a: [
+            { q: '3', p: '46665.000000' },
+            { q: '4', p: '46666.500000' },
+          ],
+        })
+      )
+      feed(
+        frame('orderbooks.ETH-USD', 2, 'ORDERBOOKS.DELTA', {
+          t: 'DELTA',
+          m: 'ETH-USD',
+          b: [
+            { q: '-1', p: '46664', c: '0' },
+            { q: '1', p: '0.1013', c: '3' },
+          ],
+          a: [
+            { q: '1', p: '46665', c: '4' },
+            { q: '-4', p: '46666.5', c: '0' },
+          ],
+        })
+      )
+
+      expect(lastBook(events)).toMatchObject({
+        bids: [{ price: '0.1013', size: '3' }],
+        asks: [{ price: '46665', size: '4' }],
+      })
+    })
+
     it('ignores a delta that arrives before any snapshot', async () => {
       const { provider, feed } = await setup()
       const { events, listener } = collect()
