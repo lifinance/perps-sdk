@@ -260,8 +260,8 @@ describe('extendedProvider', () => {
       expect(account.collateralBalances).toEqual([
         expect.objectContaining({
           categoryId: 'extended',
-          units: '0.065740',
-          valueUsd: '0.065740',
+          units: '0.06574',
+          valueUsd: '0.06574',
           transferable: '0.06574',
         }),
       ])
@@ -283,19 +283,19 @@ describe('extendedProvider', () => {
         accountCreated: true,
         pooledCollateral: false,
         balance: {
-          balance: '0.065740',
-          equity: '0.065740',
-          availableForTrade: '0.065740',
-          availableForWithdrawal: '0.065740',
-          unrealizedPnl: '0.000000',
+          balance: '0.06574',
+          equity: '0.06574',
+          availableForTrade: '0.06574',
+          availableForWithdrawal: '0.06574',
+          unrealizedPnl: '0',
           initialMargin: '0',
         },
       })
       expect(provider.getAccountSummary(account, account.positions)).toEqual({
-        portfolioValue: '0.065740',
-        availableMargin: '0.065740',
+        portfolioValue: '0.06574',
+        availableMargin: '0.06574',
         marginUsed: '0',
-        unrealizedPnl: '0.000000',
+        unrealizedPnl: '0',
       })
     })
 
@@ -746,9 +746,9 @@ describe('extendedProvider', () => {
         triggerCondition: TriggerCondition.ABOVE,
       })
       expect(orders[3]).toMatchObject({
-        filledSize: '100.0000000000000000',
+        filledSize: '100',
         remainingSize: '0',
-        averagePrice: '0.0250340000000000',
+        averagePrice: '0.025034',
         timeInForce: TimeInForce.IOC,
         reduceOnly: true,
       })
@@ -942,10 +942,10 @@ describe('extendedProvider', () => {
       ['2123002905517625344', '2123002903206629376', 'BUY'],
     ])
     expect(items[0]).toMatchObject({
-      size: '100.0000000000000000',
-      price: '0.0250340000000000',
+      size: '100',
+      price: '0.025034',
       liquidity: 'taker',
-      fee: { amount: '0.0006250000000000', asset: 'USDC' },
+      fee: { amount: '0.000625', asset: 'USDC' },
     })
     expect(items[0].builderFee).toBeUndefined()
     expect(pagination.hasMore).toBe(false)
@@ -1211,7 +1211,7 @@ describe('extendedProvider', () => {
         id: '2123004191999299584',
         type: ActivityType.WITHDRAWAL,
         amount: '19.9',
-        fee: { amount: '0.0109990000000000', asset: 'USDC' },
+        fee: { amount: '0.010999', asset: 'USDC' },
       }),
       expect.objectContaining({
         type: ActivityType.DEPOSIT,
@@ -1732,8 +1732,8 @@ describe('extendedProvider', () => {
         {
           assetId: 'USDC',
           categoryId: 'extended',
-          available: '0.065740',
-          max: '0.065740',
+          available: '0.06574',
+          max: '0.06574',
         },
       ])
     })

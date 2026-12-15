@@ -92,6 +92,22 @@ describe('parseVenueJson', () => {
     ).toEqual({ a: true, b: false, c: null, d: '1\\' })
   })
 
+  it('strips the trailing zeros of decimal strings', () => {
+    expect(
+      parseVenueJson(
+        '{"price":"0.0066100000000000","p":"46653.0000000000000000","fee":"-0.0650410000000000","z":"-0.0000","i":"100","v":"1.10.0","h":"0x10"}'
+      )
+    ).toEqual({
+      price: '0.00661',
+      p: '46653',
+      fee: '-0.065041',
+      z: '0',
+      i: '100',
+      v: '1.10.0',
+      h: '0x10',
+    })
+  })
+
   it('throws on invalid JSON like JSON.parse', () => {
     expect(() => parseVenueJson('{"id":')).toThrow(SyntaxError)
   })

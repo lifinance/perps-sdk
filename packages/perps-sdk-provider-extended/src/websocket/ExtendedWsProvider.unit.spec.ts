@@ -304,13 +304,13 @@ describe('ExtendedWsProvider', () => {
 
       expect(lastBook(events)).toMatchObject({
         bids: [
-          { price: '10.000000', size: '6' },
-          { price: '9.000000', size: '5' },
-          { price: '0.10130', size: '3' },
+          { price: '10', size: '6' },
+          { price: '9', size: '5' },
+          { price: '0.1013', size: '3' },
         ],
         asks: [
-          { price: '46665.000000', size: '4' },
-          { price: '100000.000000', size: '7' },
+          { price: '46665', size: '4' },
+          { price: '100000', size: '7' },
         ],
       })
     })
