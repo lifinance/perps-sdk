@@ -196,8 +196,8 @@ describe('extendedSignActions STARK', () => {
       {
         action: ActionType.PLACE_ORDER,
         status: UserActionStatus.Failed,
-        error: expect.stringContaining('1140'),
-        errorCode: PerpsErrorCode.ExchangeRejected,
+        error: 'The order costs more than the available balance.',
+        errorCode: PerpsErrorCode.InsufficientBalance,
       },
     ])
   })
