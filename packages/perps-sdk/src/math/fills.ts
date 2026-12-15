@@ -3,6 +3,7 @@ import {
   type Fill,
   FillClassification,
   OrderSide,
+  type ProviderRuleSet,
 } from '@lifi/perps-types'
 import {
   absDecimalString,
@@ -18,8 +19,11 @@ import {
   isDecimalStringZero,
 } from '../decimal/compare.js'
 import { isDecimalString } from '../decimal/parse.js'
+import { isSpotCategory } from '../utils/marketCategory.js'
+import { estimateFees } from './order.js'
 import {
   calculateInitialMarginRoe,
+  calculateNotionalValue,
   isPositiveDecimalString,
 } from './position.js'
 
@@ -109,6 +113,70 @@ export function calculateAverageFillPrice(
     priced.map((fill) => multiplyDecimalString(fill.size, fill.price))
   )
   return divideDecimalString(notional, totalSize)
+}
+
+/** Current rules from `/providers`. Rates are fractions of executed notional. @public */
+export interface FillFeeRules {
+  fees: Pick<ProviderRuleSet['fees'], 'builderFeeRate' | 'builderFeeSides'>
+}
+
+/** Display estimates in `Fill.fee.asset` units, not historical charges. @public */
+export interface FillFeeEstimate {
+  estimatedBuilderFee: DecimalString
+  estimatedVenueFeeBeforeRebate: DecimalString
+}
+
+/**
+ * Estimate the fee split for an Ondo fill from its execution and current provider rules.
+ * Return `undefined` for an actual builder fee, unavailable inputs or a negative venue fee.
+ * @public
+ */
+export function estimateFillFeeBreakdown(
+  fill: Fill,
+  rules: FillFeeRules | null | undefined
+): FillFeeEstimate | undefined {
+  const { market, fee, size, price } = fill
+  if (
+    market.providerId !== 'ondo' ||
+    fill.builderFee !== undefined ||
+    !fee ||
+    fee.asset !== market.quoteAsset.displaySymbol ||
+    !isDecimalString(fee.amount) ||
+    !isPositiveDecimalString(price) ||
+    !isDecimalString(size) ||
+    isDecimalStringZero(size)
+  ) {
+    return undefined
+  }
+
+  const type = isSpotCategory(market.categoryId) ? 'spot' : 'perps'
+  const fees = rules?.fees
+  const sides = fees?.builderFeeSides?.[type]
+  if (!fees || !sides) {
+    return undefined
+  }
+  const rate = sides.includes(fill.side) ? fees.builderFeeRate[type] : '0'
+  const rebate = fee.rebate ?? '0'
+  if (
+    !isDecimalString(rate) ||
+    compareDecimalStrings(rate, '0') < 0 ||
+    !isDecimalString(rebate) ||
+    compareDecimalStrings(rebate, '0') < 0
+  ) {
+    return undefined
+  }
+
+  const estimatedBuilderFee = isDecimalStringZero(rate)
+    ? '0'
+    : estimateFees(calculateNotionalValue(size, price), rate)
+  const grossFee = addDecimalString(fee.amount, rebate)
+  const estimatedVenueFeeBeforeRebate = subtractDecimalString(
+    grossFee,
+    estimatedBuilderFee
+  )
+  return compareDecimalStrings(estimatedVenueFeeBeforeRebate, '0') < 0
+    ? undefined
+    : { estimatedBuilderFee, estimatedVenueFeeBeforeRebate }
 }
 
 const CLOSING_CLASSIFICATIONS: ReadonlySet<FillClassification> = new Set([

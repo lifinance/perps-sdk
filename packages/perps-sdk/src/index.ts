@@ -93,11 +93,13 @@ export {
   PerpsExecutionError,
   rethrowWithKnownResults,
 } from './errors/PerpsExecutionError.js'
+export type { FillFeeEstimate, FillFeeRules } from './math/fills.js'
 export {
   buildFill,
   calculateAverageFillPrice,
   calculateFillClosedSize,
   classifyFillFromPosition,
+  estimateFillFeeBreakdown,
   FillClassification,
 } from './math/fills.js'
 export {

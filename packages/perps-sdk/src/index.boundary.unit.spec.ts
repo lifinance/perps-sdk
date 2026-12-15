@@ -343,6 +343,21 @@ const MATH_SAMPLES: Record<string, readonly unknown[]> = {
     { currentSize: '1', currentEntry: '100', addSize: '1', fillPrice: '200' },
   ],
   estimateFees: ['10000', '0.00035'],
+  estimateFillFeeBreakdown: [
+    {
+      market: { ...MARKET, providerId: 'ondo', categoryId: 'ondo' },
+      side: OrderSide.BUY,
+      price: '2000',
+      size: '0.5',
+      fee: { amount: '0.70', asset: 'USDC', rebate: '0.05' },
+    },
+    {
+      fees: {
+        builderFeeRate: { perps: '0.00025', spot: null },
+        builderFeeSides: { perps: [OrderSide.BUY, OrderSide.SELL], spot: [] },
+      },
+    },
+  ],
   estimateLiquidationPrice: [LIQUIDATION_INPUT],
   estimateLiquidationPriceAtMarketRate: [
     { ...MARKET, maintenanceMarginRate: '0.01' },
@@ -383,6 +398,10 @@ const MATH_SAMPLES: Record<string, readonly unknown[]> = {
 const DECIMAL_STRING_FIELDS: Record<string, readonly string[]> = {
   calculateExpectedPnl: ['amount', 'percent'],
   calculateOrderbookWalk: ['baseSize', 'filledNotional', 'vwap'],
+  estimateFillFeeBreakdown: [
+    'estimatedBuilderFee',
+    'estimatedVenueFeeBeforeRebate',
+  ],
 }
 
 const DISPLAY_VERB = /^(calculate|estimate|annualize)/
