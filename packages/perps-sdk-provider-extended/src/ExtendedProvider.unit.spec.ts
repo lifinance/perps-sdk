@@ -468,6 +468,62 @@ describe('extendedProvider', () => {
     })
   })
 
+  describe('getPortfolioHistory', () => {
+    it('joins the daily equity and cumulative PnL charts of the account', async () => {
+      const venueCalls = stubFetch({
+        '/api/v1/portfolio/charts/equities': {
+          body: venueBody([
+            { date: '2026-12-09', value: '0.042082' },
+            { date: '2026-12-15', value: '0.176983' },
+          ]),
+        },
+        '/api/v1/portfolio/charts/pnl/cumulative': {
+          body: venueBody([
+            { date: '2026-12-09', value: '0' },
+            { date: '2026-12-15', value: '0.134901' },
+          ]),
+        },
+      })
+      const { provider } = await setup()
+
+      const history = await provider.getPortfolioHistory?.({
+        address: ADDRESS,
+        range: '7d',
+      })
+
+      expect(history).toEqual({
+        range: '7d',
+        points: [
+          {
+            timestamp: Date.UTC(2026, 11, 9),
+            accountValue: '0.042082',
+            pnl: '0',
+          },
+          {
+            timestamp: Date.UTC(2026, 11, 15),
+            accountValue: '0.176983',
+            pnl: '0.134901',
+          },
+        ],
+        totalPnl: '0.134901',
+      })
+      expect(venueCalls.map(({ path }) => path).sort()).toEqual([
+        '/api/v1/portfolio/charts/equities?accountId=330870&interval=WEEK',
+        '/api/v1/portfolio/charts/pnl/cumulative?accountId=330870&interval=WEEK&pnlType=TOTAL_PNL',
+      ])
+    })
+
+    it('refuses the 24-hour range without a request to Extended', async () => {
+      const venueCalls = stubFetch({})
+      const { provider } = await setup()
+
+      await expect(
+        provider.getPortfolioHistory?.({ address: ADDRESS, range: '24h' })
+      ).rejects.toMatchObject({ code: PerpsErrorCode.ValidationError })
+      expect(venueCalls).toEqual([])
+    })
+  })
+
   describe('getOrders', () => {
     it('maps open trigger orders and the recorded history, keeping ids above 2^53 exact', async () => {
       stubFetch({

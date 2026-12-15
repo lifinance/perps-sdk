@@ -24,6 +24,7 @@ import {
   type ProviderGetMarketSettingsParams,
   type ProviderGetOrderParams,
   type ProviderGetOrdersParams,
+  type ProviderGetPortfolioHistoryParams,
   type ProviderGetPositionsParams,
   type ProviderGetQuoteParams,
   type ProviderGetWithdrawableBalancesParams,
@@ -63,6 +64,8 @@ import {
   type Order,
   type OrdersResponse,
   PerpsErrorCode,
+  type PortfolioHistoryRange,
+  type PortfolioHistoryResponse,
   type Position,
   type PositionsResponse,
   type Quote,
@@ -91,9 +94,12 @@ import { EXTENDED_MAINNET_STARK_DOMAIN } from './signing/starkMessageHash.js'
 import type {
   ExtendedAssetOperation,
   ExtendedBalance,
+  ExtendedChartInterval,
+  ExtendedChartPoint,
   ExtendedFundingPayment,
   ExtendedLeverage,
   ExtendedOrder,
+  ExtendedPnlType,
   ExtendedPosition,
   ExtendedTrade,
   ExtendedTradeQueryType,
@@ -117,6 +123,7 @@ import {
 } from './utils/mapActivity.js'
 import { mapFill } from './utils/mapFill.js'
 import { mapOrder } from './utils/mapOrder.js'
+import { mapPortfolioHistory } from './utils/mapPortfolioHistory.js'
 import {
   calculateRoe,
   mapPosition,
@@ -153,6 +160,11 @@ const isUnauthorized = (error: unknown): error is ExtendedApiError =>
   error.code === PerpsErrorCode.Unauthorized
 
 const OPEN_ORDERS_CURSOR = 'open:'
+const CHART_INTERVALS: Record<
+  Exclude<PortfolioHistoryRange, '24h'>,
+  ExtendedChartInterval
+> = { '7d': 'WEEK', '30d': 'MONTH', all: 'ALL' }
+const TOTAL_PNL: ExtendedPnlType = 'TOTAL_PNL'
 const LIQUIDATION_TRADES: ExtendedTradeQueryType = 'liquidation'
 const DELEVERAGE_TRADES: ExtendedTradeQueryType = 'deleverage'
 
@@ -821,6 +833,46 @@ export const extendedProvider = (
               ...(page.cursor === undefined ? {} : { cursor: page.cursor }),
             },
           }
+        }
+      )
+    },
+
+    /** Daily equity and total PnL from Extended's portfolio charts. Extended has no intraday samples, so there is no 24-hour range. */
+    async getPortfolioHistory(
+      params: ProviderGetPortfolioHistoryParams,
+      opts?: SDKRequestOptions
+    ): Promise<PortfolioHistoryResponse> {
+      const { range } = params
+      if (range === '24h') {
+        throw venueError(
+          PerpsErrorCode.ValidationError,
+          'Extended has no 24-hour portfolio history: its charts are daily.'
+        )
+      }
+      return withCredentials(
+        params.address,
+        dataRead('portfolio history read'),
+        async ({ apiKey, accountId }) => {
+          const client = apiClient(opts)
+          const query = `accountId=${encodeURIComponent(accountId)}&interval=${CHART_INTERVALS[range]}`
+          const [equities, pnl] = await Promise.all([
+            client.send<ExtendedChartPoint[]>(
+              'GET',
+              `/api/v1/portfolio/charts/equities?${query}`,
+              { apiKey }
+            ),
+            client.send<ExtendedChartPoint[]>(
+              'GET',
+              `/api/v1/portfolio/charts/pnl/cumulative?${query}&pnlType=${TOTAL_PNL}`,
+              { apiKey }
+            ),
+          ])
+          return mapPortfolioHistory(
+            range,
+            equities ?? [],
+            pnl ?? [],
+            params.bounds
+          )
         }
       )
     },
