@@ -9,6 +9,7 @@ import {
   getBaseFeeTier,
   getMarketRegistry,
   getProviders,
+  isAbortRejection,
   isDecimalStringGreaterThan,
   isSpotCategory,
   localStorageAdapter,
@@ -160,10 +161,13 @@ const isUnauthorized = (error: unknown): error is ExtendedApiError =>
   error.code === PerpsErrorCode.Unauthorized
 
 const OPEN_ORDERS_CURSOR = 'open:'
-const CHART_INTERVALS: Record<
-  Exclude<PortfolioHistoryRange, '24h'>,
-  ExtendedChartInterval
-> = { '7d': 'WEEK', '30d': 'MONTH', all: 'ALL' }
+type ChartRange = Exclude<PortfolioHistoryRange, '24h'>
+const CHART_RANGES: readonly ChartRange[] = ['7d', '30d', 'all']
+const CHART_INTERVALS: Record<ChartRange, ExtendedChartInterval> = {
+  '7d': 'WEEK',
+  '30d': 'MONTH',
+  all: 'ALL',
+}
 const TOTAL_PNL: ExtendedPnlType = 'TOTAL_PNL'
 const LIQUIDATION_TRADES: ExtendedTradeQueryType = 'liquidation'
 const DELEVERAGE_TRADES: ExtendedTradeQueryType = 'deleverage'
@@ -245,6 +249,7 @@ export const extendedProvider = (
     getMarketRegistry(requireClient(), EXTENDED_PROVIDER_KEY)
 
   const warnDroppedOrder = createWarnOnce()
+  const warnWiderChartReadOnce = createWarnOnce()
 
   const ordersPage = (
     orders: Order[],
@@ -854,25 +859,58 @@ export const extendedProvider = (
         dataRead('portfolio history read'),
         async ({ apiKey, accountId }) => {
           const client = apiClient(opts)
-          const query = `accountId=${encodeURIComponent(accountId)}&interval=${CHART_INTERVALS[range]}`
-          const [equities, pnl] = await Promise.all([
-            client.send<ExtendedChartPoint[]>(
-              'GET',
-              `/api/v1/portfolio/charts/equities?${query}`,
-              { apiKey }
-            ),
-            client.send<ExtendedChartPoint[]>(
-              'GET',
-              `/api/v1/portfolio/charts/pnl/cumulative?${query}&pnlType=${TOTAL_PNL}`,
-              { apiKey }
-            ),
-          ])
-          return mapPortfolioHistory(
-            range,
-            equities ?? [],
-            pnl ?? [],
-            params.bounds
-          )
+          const read = async (preset: ChartRange) => {
+            const query = `accountId=${encodeURIComponent(accountId)}&interval=${CHART_INTERVALS[preset]}`
+            const [equities, pnl] = await Promise.all([
+              client.send<ExtendedChartPoint[] | null>(
+                'GET',
+                `/api/v1/portfolio/charts/equities?${query}`,
+                { apiKey }
+              ),
+              client.send<ExtendedChartPoint[] | null>(
+                'GET',
+                `/api/v1/portfolio/charts/pnl/cumulative?${query}&pnlType=${TOTAL_PNL}`,
+                { apiKey }
+              ),
+            ])
+            return mapPortfolioHistory(
+              range,
+              equities ?? [],
+              pnl ?? [],
+              params.bounds
+            )
+          }
+          const native = await read(range)
+          if (params.bounds === undefined || native.opening !== undefined) {
+            return native
+          }
+          for (const preset of CHART_RANGES.slice(
+            CHART_RANGES.indexOf(range) + 1
+          )) {
+            let wider: PortfolioHistoryResponse
+            try {
+              wider = await read(preset)
+            } catch (error) {
+              // The native samples are already usable, so a failed wider read
+              // only costs the opening. A refused key and an abort still reject.
+              if (
+                isUnauthorized(error) ||
+                isAbortRejection(error, opts?.signal) ||
+                !(error instanceof PerpsError)
+              ) {
+                throw error
+              }
+              warnWiderChartReadOnce(
+                preset,
+                `[${EXTENDED_PROVIDER_KEY}] portfolio chart '${preset}' read failed, so it gives no opening sample: ${error.message}`
+              )
+              continue
+            }
+            if (wider.opening !== undefined) {
+              return wider
+            }
+          }
+          return native
         }
       )
     },
