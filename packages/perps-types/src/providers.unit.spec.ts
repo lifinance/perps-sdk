@@ -52,7 +52,11 @@ const hyperliquidRules: ProviderRuleSet = {
   orders: {
     minOrderValueScope: 'all',
     reduceOnlyLimitIsIoc: false,
-    trigger: { modifyChangesType: true, marketSlippagePct: null },
+    trigger: {
+      modifyChangesType: true,
+      positionTpSlIsOneOrder: false,
+      marketSlippagePct: null,
+    },
     twap: { childOrders: null },
   },
   margin: {
@@ -101,6 +105,7 @@ const lighterRules: ProviderRuleSet = {
     reduceOnlyLimitIsIoc: false,
     trigger: {
       modifyChangesType: false,
+      positionTpSlIsOneOrder: false,
       marketSlippagePct: { min: '1', max: '10', step: '0.01', default: '1' },
     },
     twap: { childOrders: null },
@@ -150,7 +155,11 @@ const ruleSetWithoutOptionalRules: ProviderRuleSet = {
   orders: {
     minOrderValueScope: 'all',
     reduceOnlyLimitIsIoc: false,
-    trigger: { modifyChangesType: false, marketSlippagePct: null },
+    trigger: {
+      modifyChangesType: false,
+      positionTpSlIsOneOrder: false,
+      marketSlippagePct: null,
+    },
     twap: { childOrders: null },
   },
   margin: { modes: [MarginMode.CROSS], leveragePrecision: 0 },

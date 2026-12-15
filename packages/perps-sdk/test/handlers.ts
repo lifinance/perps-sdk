@@ -187,7 +187,11 @@ export const mockProviders: ProvidersResponse = {
         orders: {
           minOrderValueScope: 'all',
           reduceOnlyLimitIsIoc: false,
-          trigger: { modifyChangesType: true, marketSlippagePct: null },
+          trigger: {
+            modifyChangesType: true,
+            positionTpSlIsOneOrder: false,
+            marketSlippagePct: null,
+          },
           twap: { childOrders: null },
         },
         margin: {
@@ -322,6 +326,7 @@ export const mockProviders: ProvidersResponse = {
           reduceOnlyLimitIsIoc: false,
           trigger: {
             modifyChangesType: false,
+            positionTpSlIsOneOrder: false,
             marketSlippagePct: {
               min: '1',
               max: '10',

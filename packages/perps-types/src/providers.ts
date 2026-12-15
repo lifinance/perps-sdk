@@ -210,6 +210,12 @@ export interface ProviderRuleSet {
       /** A modify can change a trigger order between `MARKET` and `LIMIT`. */
       modifyChangesType: boolean
       /**
+       * The venue keeps a position's take profit and stop loss as one order,
+       * and a new position TP/SL order replaces it with both legs. False
+       * means each leg is its own order.
+       */
+      positionTpSlIsOneOrder: boolean
+      /**
        * Slippage input range of a trigger market order, in percent (`'1'` is
        * 1%). `null` when a market trigger leg takes no slippage-adjusted
        * `limitPrice`.
