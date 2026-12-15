@@ -28,6 +28,19 @@ export interface ProviderMarketRef {
 }
 
 /**
+ * Limits of a limit price around the reference price, as plain decimal ratios
+ * of it (e.g. `'0.15'` for 15%). See {@link BaseMarket.limitPriceBand}.
+ *
+ * @public
+ */
+export interface LimitPriceBand {
+  /** A limit buy may sit at most this ratio above the reference price. */
+  buyMaxAbove: DecimalString
+  /** A limit sell may sit at most this ratio below the reference price. */
+  sellMaxBelow: DecimalString
+}
+
+/**
  * Shared market metadata for perpetual and spot instruments.
  *
  * @public
@@ -82,6 +95,14 @@ export interface BaseMarket {
    * string. Absent means that a reduce-only order uses `minOrderValueUsd`.
    */
   minReduceOrderValueUsd?: DecimalString
+  /**
+   * How far a limit price may sit from the reference price (the mark price on
+   * a perpetual market), as ratios of it. A limit buy must be at most
+   * `reference × (1 + buyMaxAbove)` and a limit sell at least
+   * `reference × (1 − sellMaxBelow)`. The venue may accept a small tolerance
+   * beyond it. Absent means the venue sets no band.
+   */
+  limitPriceBand?: LimitPriceBand
   /**
    * Listings that must never share a group with this market. One declaration
    * excludes the pair in both directions. The pair never shares a group, even
