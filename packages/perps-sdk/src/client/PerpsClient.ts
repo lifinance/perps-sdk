@@ -1114,9 +1114,9 @@ export class PerpsClient {
   }
 
   /**
-   * The user's current venue-side settings for a perps market — the margin
-   * mode and leverage the next order on it will use. Resolves the venue value
-   * or throws.
+   * Read the margin mode and leverage for the account's next order on a perps market.
+   * When `isDefault` is `true`, the venue stores no setting for this account and market.
+   * The returned values are then the market defaults.
    *
    * @throws {PerpsError} When the provider plugin is not registered,
    *   `ValidationError` for a spot market, or any other `PerpsError` when the

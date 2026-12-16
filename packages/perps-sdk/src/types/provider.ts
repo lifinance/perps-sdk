@@ -583,9 +583,9 @@ export interface PerpsProviderPlugin {
   remarkPosition(position: Position, markPrice: DecimalString): Position
 
   /**
-   * The user's current venue-side settings for one perps market — the margin
-   * mode and leverage the next order on it will use. Resolves the venue value
-   * or throws.
+   * Return the margin mode and leverage for the account's next order on a perps market.
+   * Set `isDefault` to `true` only if the venue stores no setting for this account and market.
+   * In that case, return the market defaults. A stored setting can match the defaults.
    *
    * @throws {PerpsError} `ValidationError` for a spot market; any other
    *   `PerpsError` when the venue read fails or carries no usable value.

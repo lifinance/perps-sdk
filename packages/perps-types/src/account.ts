@@ -273,8 +273,8 @@ export interface MarginHealth {
 }
 
 /**
- * The user's complete venue-side settings for one perps market: the margin
- * mode and request-compatible leverage the next order on it will use.
+ * Margin mode and request-compatible leverage for the account's next order on a perps market.
+ * Market defaults do not confirm that the venue stores these settings.
  * @public
  */
 export interface MarketSettings {
@@ -284,6 +284,12 @@ export interface MarketSettings {
   displayLeverage?: DecimalString
   /** Initial margin fraction in basis points as an integer decimal string. Lighter supplies it; other providers omit it. */
   initialMarginFractionBps?: DecimalString
+  /**
+   * `true` means the venue stores no setting for this account and market.
+   * `marginMode` and `leverage` then hold the market defaults.
+   * If absent, the venue stores a setting or the provider does not report this distinction.
+   */
+  isDefault?: boolean
 }
 
 /**
