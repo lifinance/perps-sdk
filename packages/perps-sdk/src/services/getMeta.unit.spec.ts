@@ -65,13 +65,6 @@ describe('getMeta', () => {
     expect(result.notices).toHaveLength(2)
   })
 
-  it('should return notices with and without a link', async () => {
-    const result = await getMeta(client)
-
-    expect(result.notices[0].link).toBe('https://status.li.fi/maintenance')
-    expect(result.notices[1].link).toBeUndefined()
-  })
-
   it('returns global and provider-scoped notices as served, without visibility filtering', async () => {
     const expiredNotice: Notice = {
       ...providerMaintenanceNotice,

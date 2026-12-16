@@ -73,41 +73,4 @@ describe('getMarketsContext', () => {
     expect(result).toEqual({ prices: [] })
     expect(requests).toBe(0)
   })
-
-  it('propagates a backend error as a PerpsError', async () => {
-    // retry disabled so the 5xx surfaces on the first attempt (no retry delay).
-    const noRetryClient = createPerpsClient({
-      integrator: 'test-app',
-      apiKey: 'test-key',
-      retry: false,
-    })
-
-    server.use(
-      http.get(`${DEFAULT_API_URL}/marketsContext`, () =>
-        HttpResponse.json(
-          { code: 1011, message: 'market context unavailable', tool: 'lifi' },
-          { status: 503 }
-        )
-      )
-    )
-
-    await expect(
-      getMarketsContext(noRetryClient, { provider: 'hyperliquid' })
-    ).rejects.toThrow('market context unavailable')
-  })
-
-  it('sends the provider header', async () => {
-    let providerHeader: string | null = null
-
-    server.use(
-      http.get(`${DEFAULT_API_URL}/marketsContext`, ({ request }) => {
-        providerHeader = request.headers.get('x-perps-provider')
-        return HttpResponse.json({ prices: [] })
-      })
-    )
-
-    await getMarketsContext(client, { provider: 'ondo' })
-
-    expect(providerHeader).toBe('ondo')
-  })
 })

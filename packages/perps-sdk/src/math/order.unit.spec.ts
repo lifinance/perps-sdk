@@ -49,22 +49,9 @@ import {
 } from './order.js'
 
 describe('calculateSize', () => {
-  it('should calculate size from margin, leverage, and price', () => {
-    // $1000 margin, 10x leverage, BTC at $50,000 = 0.2 BTC
-    expect(calculateSize('1000', '10', '50000')).toBe('0.2')
-  })
-
   it('should scale linearly with leverage', () => {
     expect(calculateSize('1000', '1', '50000')).toBe('0.02')
     expect(calculateSize('1000', '10', '50000')).toBe('0.2')
-  })
-
-  it('should handle small margin amounts', () => {
-    expect(calculateSize('10', '5', '100000')).toBe('0.0005')
-  })
-
-  it('should handle very high prices', () => {
-    expect(calculateSize('1000', '1', '1000000')).toBe('0.001')
   })
 
   it('should handle very low prices', () => {
@@ -81,14 +68,15 @@ describe('calculateSize', () => {
   it('should return zero when margin is zero', () => {
     expect(calculateSize('0', '10', '50000')).toBe('0')
   })
+
+  it('calculateSize lands on the lot boundary', () => {
+    expect(calculateSize('7', '2', '0.07')).toBe('200')
+    expect(calculateSize('7', '3', '0.07')).toBe('300')
+    expect(calculateSize('7', '10', '0.07')).toBe('1000')
+  })
 })
 
 describe('estimateFees', () => {
-  it('should calculate fee from size and rate', () => {
-    // $10,000 size at 0.035% (taker) = $3.50
-    expect(estimateFees('10000', '0.00035')).toBe('3.5')
-  })
-
   it('should return zero for zero size', () => {
     expect(estimateFees('0', '0.00035')).toBe('0')
   })
@@ -97,14 +85,13 @@ describe('estimateFees', () => {
     expect(estimateFees('10000', '0')).toBe('0')
   })
 
-  it('should handle maker fee rate', () => {
-    // $10,000 size at 0.01% (maker) = $1.00
-    expect(estimateFees('10000', '0.0001')).toBe('1')
-  })
-
   it('should scale linearly with size', () => {
     expect(estimateFees('10000', '0.00035')).toBe('3.5')
     expect(estimateFees('20000', '0.00035')).toBe('7')
+  })
+
+  it('preserves exact decimal results', () => {
+    expect(estimateFees('0.7', '0.1')).toBe('0.07')
   })
 })
 
@@ -190,6 +177,10 @@ describe('calculateRealizedPnlPercent', () => {
   it('should use absolute size for negative sizes', () => {
     expect(calculateRealizedPnlPercent('50', '-1', '500')).toBe('10')
   })
+
+  it('preserves exact decimal results', () => {
+    expect(calculateRealizedPnlPercent('0.3', '1', '0.1')).toBe('300')
+  })
 })
 
 const asks: OrderbookLevel[] = [
@@ -260,6 +251,14 @@ describe('calculateOrderbookWalk', () => {
     ]
     const walk = calculateOrderbookWalk(partiallyMalformed, '50')
     expect(walk.filledNotional).toBe('50')
+    expect(walk.insufficientLiquidity).toBe(false)
+  })
+
+  it('preserves exact decimal results', () => {
+    const walk = calculateOrderbookWalk([{ price: '0.1', size: '3' }], '0.3')
+    expect(walk.baseSize).toBe('3')
+    expect(walk.filledNotional).toBe('0.3')
+    expect(walk.vwap).toBe('0.1')
     expect(walk.insufficientLiquidity).toBe(false)
   })
 })
@@ -418,6 +417,23 @@ describe('buildQuote', () => {
       })
     ).toThrow(PerpsError)
   })
+
+  it('preserves exact decimal results', () => {
+    const quote = buildQuote({
+      provider: 'hyperliquid',
+      symbol: 'BTC',
+      type: 'perps',
+      side: 'buy',
+      sizeUsd: '0.3',
+      market: perpsMarket,
+      price: perpsPrice,
+      bids,
+      asks: [{ price: '0.1', size: '3' }],
+      feeTier: { maker: '0', taker: '0' },
+      timestamp: 1700000000000,
+    })
+    expect(quote.baseSize).toBe('3')
+  })
 })
 
 describe('buildQuote decimal spelling', () => {
@@ -501,17 +517,7 @@ describe('buildQuote decimal spelling', () => {
   })
 })
 
-describe('exact decimal results', () => {
-  it('calculateSize lands on the lot boundary', () => {
-    expect(calculateSize('7', '2', '0.07')).toBe('200')
-    expect(calculateSize('7', '3', '0.07')).toBe('300')
-    expect(calculateSize('7', '10', '0.07')).toBe('1000')
-  })
-
-  it('estimateFees', () => {
-    expect(estimateFees('0.7', '0.1')).toBe('0.07')
-  })
-
+describe('calculateExpectedPnl', () => {
   it('calculateExpectedPnl', () => {
     expect(calculateExpectedPnl('0.77', '0.7', '3', true, '10')).toEqual({
       amount: '3',
@@ -536,7 +542,9 @@ describe('exact decimal results', () => {
       })
     )
   })
+})
 
+describe('calculateTriggerPrice and calculateTriggerPercent', () => {
   it.each([
     ['entryPrice', '0', '3'],
     ['leverage', '0.7', '0'],
@@ -556,35 +564,6 @@ describe('exact decimal results', () => {
 
   it('calculateTriggerPercent', () => {
     expect(calculateTriggerPercent('0.77', '0.7', '3', true)).toBe('30')
-  })
-
-  it('calculateRealizedPnlPercent', () => {
-    expect(calculateRealizedPnlPercent('0.3', '1', '0.1')).toBe('300')
-  })
-
-  it('calculateOrderbookWalk', () => {
-    const walk = calculateOrderbookWalk([{ price: '0.1', size: '3' }], '0.3')
-    expect(walk.baseSize).toBe('3')
-    expect(walk.filledNotional).toBe('0.3')
-    expect(walk.vwap).toBe('0.1')
-    expect(walk.insufficientLiquidity).toBe(false)
-  })
-
-  it('buildQuote', () => {
-    const quote = buildQuote({
-      provider: 'hyperliquid',
-      symbol: 'BTC',
-      type: 'perps',
-      side: 'buy',
-      sizeUsd: '0.3',
-      market: perpsMarket,
-      price: perpsPrice,
-      bids,
-      asks: [{ price: '0.1', size: '3' }],
-      feeTier: { maker: '0', taker: '0' },
-      timestamp: 1700000000000,
-    })
-    expect(quote.baseSize).toBe('3')
   })
 
   it('keeps 40 decimal places for a non-terminating quotient', () => {

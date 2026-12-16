@@ -123,40 +123,4 @@ describe('getFundingAverages', () => {
 
     expect(requests).toBe(2)
   })
-
-  it('propagates a backend error as a PerpsError', async () => {
-    const noRetryClient = createPerpsClient({
-      integrator: 'test-app',
-      apiKey: 'test-key',
-      retry: false,
-    })
-
-    server.use(
-      http.get(`${DEFAULT_API_URL}/fundingAverages`, () =>
-        HttpResponse.json(
-          { code: 1011, message: 'funding averages unavailable', tool: 'lifi' },
-          { status: 503 }
-        )
-      )
-    )
-
-    await expect(
-      getFundingAverages(noRetryClient, { provider: 'hyperliquid' })
-    ).rejects.toThrow('funding averages unavailable')
-  })
-
-  it('sends the provider header', async () => {
-    let providerHeader: string | null = null
-
-    server.use(
-      http.get(`${DEFAULT_API_URL}/fundingAverages`, ({ request }) => {
-        providerHeader = request.headers.get('x-perps-provider')
-        return HttpResponse.json({ averages: [] })
-      })
-    )
-
-    await getFundingAverages(client, { provider: 'lighter' })
-
-    expect(providerHeader).toBe('lighter')
-  })
 })

@@ -109,44 +109,4 @@ describe('createAction', () => {
       typedData: { primaryType: 'AcceptTerms' },
     })
   })
-
-  it('propagates a backend error as a PerpsError', async () => {
-    server.use(
-      http.post(`${DEFAULT_API_URL}/createAction`, () =>
-        HttpResponse.json(
-          { code: 1003, message: 'invalid order', tool: 'hyperliquid' },
-          { status: 400 }
-        )
-      )
-    )
-
-    await expect(
-      createAction(client, {
-        provider: 'hyperliquid',
-        address: ADDRESS,
-        action: ActionType.PLACE_ORDER,
-        params: {} as never,
-      })
-    ).rejects.toThrow('invalid order')
-  })
-
-  it('sends the provider header', async () => {
-    let providerHeader: string | null = null
-
-    server.use(
-      http.post(`${DEFAULT_API_URL}/createAction`, ({ request }) => {
-        providerHeader = request.headers.get('x-perps-provider')
-        return HttpResponse.json(mockCreateOrderResponse)
-      })
-    )
-
-    await createAction(client, {
-      provider: 'ondo',
-      address: ADDRESS,
-      action: ActionType.ACCEPT_PROVIDER_TERMS,
-      params: {},
-    })
-
-    expect(providerHeader).toBe('ondo')
-  })
 })

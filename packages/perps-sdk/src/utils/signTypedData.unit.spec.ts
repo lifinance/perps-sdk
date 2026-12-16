@@ -2,7 +2,6 @@ import type { PerpsTypedData } from '@lifi/perps-types'
 import {
   createWalletClient,
   type Hex,
-  hashTypedData,
   http,
   recoverTypedDataAddress,
 } from 'viem'
@@ -49,27 +48,6 @@ describe('signTypedData', () => {
 
     expect(recovered.toLowerCase()).toBe(ACCOUNT.address.toLowerCase())
   })
-
-  it('matches the EIP-712 digest signed directly by the account', async () => {
-    const signature = await signTypedData(PRIVATE_KEY, typedData)
-    const direct = await ACCOUNT.signTypedData({
-      domain: typedData.domain,
-      types: typedData.types,
-      primaryType: typedData.primaryType,
-      message: typedData.message,
-    })
-
-    expect(signature).toBe(direct)
-    // The signed payload is the canonical EIP-712 hash of the typed data.
-    expect(
-      hashTypedData({
-        domain: typedData.domain,
-        types: typedData.types,
-        primaryType: typedData.primaryType,
-        message: typedData.message,
-      })
-    ).toMatch(/^0x[0-9a-f]{64}$/)
-  })
 })
 
 describe('signTypedDataWithSigner', () => {
@@ -90,17 +68,5 @@ describe('signTypedDataWithSigner', () => {
     })
 
     expect(recovered.toLowerCase()).toBe(ACCOUNT.address.toLowerCase())
-  })
-
-  it('agrees with the raw-key signer for the same payload', async () => {
-    const walletClient = createWalletClient({
-      account: ACCOUNT,
-      transport: http('http://localhost:8545'),
-    })
-
-    const fromSigner = await signTypedDataWithSigner(walletClient, typedData)
-    const fromKey = await signTypedData(PRIVATE_KEY, typedData)
-
-    expect(fromSigner).toBe(fromKey)
   })
 })

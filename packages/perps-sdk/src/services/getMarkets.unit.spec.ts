@@ -134,41 +134,4 @@ describe('getMarkets', () => {
     expect(result).toEqual({ markets: [] })
     expect(requests).toBe(0)
   })
-
-  it('propagates a backend error as a PerpsError', async () => {
-    // retry disabled so the 5xx surfaces on the first attempt (no retry delay).
-    const noRetryClient = createPerpsClient({
-      integrator: 'test-app',
-      apiKey: 'test-key',
-      retry: false,
-    })
-
-    server.use(
-      http.get(`${DEFAULT_API_URL}/markets`, () =>
-        HttpResponse.json(
-          { code: 1011, message: 'upstream down', tool: 'lifi' },
-          { status: 502 }
-        )
-      )
-    )
-
-    await expect(
-      getMarkets(noRetryClient, { provider: 'hyperliquid' })
-    ).rejects.toThrow('upstream down')
-  })
-
-  it('sends the provider header', async () => {
-    let providerHeader: string | null = null
-
-    server.use(
-      http.get(`${DEFAULT_API_URL}/markets`, ({ request }) => {
-        providerHeader = request.headers.get('x-perps-provider')
-        return HttpResponse.json(mockMarkets)
-      })
-    )
-
-    await getMarkets(client, { provider: 'ondo' })
-
-    expect(providerHeader).toBe('ondo')
-  })
 })

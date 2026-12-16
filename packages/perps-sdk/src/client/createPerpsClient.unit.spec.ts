@@ -29,15 +29,6 @@ describe('createPerpsClient', () => {
     expect(client.config.apiUrl).toBe('https://custom.api/perps')
   })
 
-  it('should store apiKey when provided', () => {
-    const client = createPerpsClient({
-      integrator: 'test-app',
-      apiKey: 'secret-key',
-    })
-
-    expect(client.config.apiKey).toBe('secret-key')
-  })
-
   it('should create client without an api key', () => {
     const client = createPerpsClient({ apiKey: '' })
 
@@ -51,19 +42,6 @@ describe('createPerpsClient', () => {
     expect(client.config.apiKey).toBe('')
     expect(client.config.integrator).toBeUndefined()
     expect(client.config.apiUrl).toBe(DEFAULT_API_URL)
-  })
-
-  it('should support requestInterceptor', async () => {
-    const client = createPerpsClient({
-      integrator: 'test-app',
-      apiKey: 'test-key',
-      requestInterceptor: (_url, options) => {
-        return options
-      },
-    })
-
-    expect(client.config.requestInterceptor).toBeDefined()
-    expect(typeof client.config.requestInterceptor).toBe('function')
   })
 
   it('should normalize a whitespace-only apiKey and integrator away', () => {

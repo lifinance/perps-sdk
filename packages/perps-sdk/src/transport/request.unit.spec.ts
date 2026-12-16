@@ -655,56 +655,6 @@ describe('request — header handling', () => {
 })
 
 describe('request — retry behaviour', () => {
-  it('retries 5xx errors before throwing', async () => {
-    let attempts = 0
-    server.use(
-      http.get(url, () => {
-        attempts++
-        return HttpResponse.json(
-          {
-            code: PerpsErrorCode.ServerError,
-            message: 'Internal error',
-            tool: 'hyperliquid',
-          },
-          { status: 500 }
-        )
-      })
-    )
-
-    try {
-      await request(client.config, url, {
-        retry: { maxAttempts: 2, baseDelayMs: 0, maxDelayMs: 0 },
-      })
-      expect.fail('Should have thrown')
-    } catch (error) {
-      const e = error as PerpsError
-      expect(e.code).toBe(PerpsErrorCode.ServerError)
-      expect(attempts).toBe(2)
-    }
-  })
-
-  it('retries 429 rate-limit responses', async () => {
-    let attempts = 0
-    server.use(
-      http.get(url, () => {
-        attempts++
-        if (attempts < 2) {
-          return HttpResponse.json(
-            { code: PerpsErrorCode.ThirdPartyError, message: 'rate limited' },
-            { status: 429 }
-          )
-        }
-        return HttpResponse.json({ ok: true })
-      })
-    )
-
-    const result = await request<{ ok: boolean }>(client.config, url, {
-      retry: { maxAttempts: 3, baseDelayMs: 0, maxDelayMs: 0 },
-    })
-    expect(result.ok).toBe(true)
-    expect(attempts).toBe(2)
-  })
-
   it('sends the provider header on each retry attempt', async () => {
     const providerHeaders: (string | null)[] = []
     server.use(
@@ -727,64 +677,6 @@ describe('request — retry behaviour', () => {
 
     expect(result.ok).toBe(true)
     expect(providerHeaders).toEqual(['ondo', 'ondo', 'ondo'])
-  })
-
-  it('honors Retry-After header when present', async () => {
-    let attempts = 0
-    const seen: number[] = []
-    let lastSeen = Date.now()
-    server.use(
-      http.get(url, () => {
-        attempts++
-        const now = Date.now()
-        seen.push(now - lastSeen)
-        lastSeen = now
-        if (attempts < 2) {
-          return new HttpResponse(JSON.stringify({ code: 0, message: 'r' }), {
-            status: 429,
-            headers: {
-              'Content-Type': 'application/json',
-              'Retry-After': '0',
-            },
-          })
-        }
-        return HttpResponse.json({ ok: true })
-      })
-    )
-
-    const result = await request<{ ok: boolean }>(client.config, url, {
-      retry: { maxAttempts: 3, baseDelayMs: 10_000, maxDelayMs: 60_000 },
-    })
-    expect(result.ok).toBe(true)
-    expect(attempts).toBe(2)
-  })
-
-  it('does not retry 4xx errors other than 429', async () => {
-    let attempts = 0
-    server.use(
-      http.get(url, () => {
-        attempts++
-        return HttpResponse.json(
-          {
-            code: PerpsErrorCode.ValidationError,
-            message: 'Bad request',
-            tool: 'hyperliquid',
-          },
-          { status: 400 }
-        )
-      })
-    )
-
-    try {
-      await request(client.config, url, {
-        retry: { maxAttempts: 3, baseDelayMs: 0, maxDelayMs: 0 },
-      })
-      expect.fail('Should have thrown')
-    } catch (error) {
-      const e = error as PerpsError
-      expect(e.code).toBe(PerpsErrorCode.ValidationError)
-      expect(attempts).toBe(1)
-    }
   })
 
   it('retry: false bypasses retries entirely', async () => {

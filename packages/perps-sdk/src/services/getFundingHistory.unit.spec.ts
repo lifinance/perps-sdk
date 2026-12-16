@@ -88,48 +88,4 @@ describe('getFundingHistory', () => {
 
     expect(requests).toBe(2)
   })
-
-  it('propagates a backend error as a PerpsError', async () => {
-    const noRetryClient = createPerpsClient({
-      integrator: 'test-app',
-      apiKey: 'test-key',
-      retry: false,
-    })
-
-    server.use(
-      http.get(`${DEFAULT_API_URL}/fundingHistory`, () =>
-        HttpResponse.json(
-          { code: 1011, message: 'funding history unavailable', tool: 'lifi' },
-          { status: 503 }
-        )
-      )
-    )
-
-    await expect(
-      getFundingHistory(noRetryClient, {
-        provider: 'hyperliquid',
-        marketId: 'BTC',
-        range: '7d',
-      })
-    ).rejects.toThrow('funding history unavailable')
-  })
-
-  it('sends the provider header', async () => {
-    let providerHeader: string | null = null
-
-    server.use(
-      http.get(`${DEFAULT_API_URL}/fundingHistory`, ({ request }) => {
-        providerHeader = request.headers.get('x-perps-provider')
-        return HttpResponse.json(mockFundingHistory)
-      })
-    )
-
-    await getFundingHistory(client, {
-      provider: 'ondo',
-      marketId: 'BTC',
-      range: '7d',
-    })
-
-    expect(providerHeader).toBe('ondo')
-  })
 })

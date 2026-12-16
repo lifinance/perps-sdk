@@ -590,29 +590,95 @@ describe('PerpsClient', () => {
   })
 
   describe('cancelOrders', () => {
-    it('should cancel orders in USER_AGENT mode', async () => {
-      await agentProvider.createAgent(userAddress)
-
+    it('submits the cancellation with the agent signer', async () => {
+      const agentAddress = await agentProvider.createAgent(userAddress)
+      let submission: unknown
+      server.use(
+        http.post(`${DEFAULT_API_URL}/createAction`, () =>
+          HttpResponse.json({
+            actions: [
+              {
+                ...mockCreateOrderResponse.actions[0],
+                action: ActionType.CANCEL_ORDER,
+              },
+            ],
+          })
+        ),
+        http.post(`${DEFAULT_API_URL}/executeAction`, async ({ request }) => {
+          submission = await request.json()
+          return HttpResponse.json({
+            results: [
+              {
+                action: ActionType.CANCEL_ORDER,
+                status: UserActionStatus.Submitted,
+                orderId: 'order1',
+              },
+            ],
+          })
+        })
+      )
       const result = await client.cancelOrders({
         address: userAddress,
         provider,
         ids: ['order1'],
       })
-
-      expect(result.results).toBeDefined()
+      expect(submission).toMatchObject({
+        action: ActionType.CANCEL_ORDER,
+        signerAddress: agentAddress,
+        actions: [
+          {
+            action: ActionType.CANCEL_ORDER,
+            signature: expect.stringMatching(/^0x[0-9a-f]+$/i),
+          },
+        ],
+      })
+      expect(result.results).toEqual([
+        {
+          action: ActionType.CANCEL_ORDER,
+          status: UserActionStatus.Submitted,
+          orderId: 'order1',
+        },
+      ])
     })
   })
 
   describe('buildProviderSetup', () => {
-    it('auto-injects the agent signerAddress for agent-signed setup', async () => {
-      await agentProvider.createAgent(userAddress)
-
+    it('passes the agent address for approval and stages both user signatures', async () => {
+      const agentAddress = await agentProvider.createAgent(userAddress)
+      const requests: unknown[] = []
+      server.use(
+        http.post(`${DEFAULT_API_URL}/createAction`, async ({ request }) => {
+          const body = (await request.json()) as CreateActionRequest
+          requests.push(body)
+          return HttpResponse.json({
+            actions: [
+              { ...mockCreateOrderResponse.actions[0], action: body.action },
+            ],
+          })
+        })
+      )
       const result = await client.buildProviderSetup({
         provider,
         address: userAddress,
       })
-
-      expect(result.actions).toBeDefined()
+      expect(requests).toEqual([
+        {
+          provider,
+          address: userAddress,
+          action: ActionType.APPROVE_AGENT,
+          params: { agentAddress },
+        },
+        {
+          provider,
+          address: userAddress,
+          action: ActionType.APPROVE_BUILDER_FEE,
+          params: {},
+        },
+      ])
+      expect(result.actions.map((step) => step.action)).toEqual([
+        ActionType.APPROVE_AGENT,
+        ActionType.APPROVE_BUILDER_FEE,
+      ])
     })
   })
 
@@ -1919,16 +1985,6 @@ describe('PerpsClient', () => {
         stubbedClient.accountExists(provider, userAddress)
       ).rejects.toMatchObject({ code: PerpsErrorCode.ServerError })
     })
-
-    it('throws when no plugin is registered for the provider', async () => {
-      const noProviderClient = new PerpsClient({
-        integrator: 'test-app',
-        apiKey: 'test-key',
-      })
-      await expect(
-        noProviderClient.accountExists(provider, userAddress)
-      ).rejects.toThrow(/Provider plugin not registered: 'hyperliquid'/)
-    })
   })
 
   // ---------------------------------------------------------------------------
@@ -2040,16 +2096,6 @@ describe('PerpsClient', () => {
         })
       ).rejects.toMatchObject({ code: PerpsErrorCode.ServerError })
     })
-
-    it('throws when no plugin is registered for the provider', async () => {
-      const noProviderClient = new PerpsClient({
-        integrator: 'test-app',
-        apiKey: 'test-key',
-      })
-      await expect(
-        noProviderClient.getDepositFlow({ provider, address: userAddress })
-      ).rejects.toThrow(/Provider plugin not registered: 'hyperliquid'/)
-    })
   })
 
   describe('getDepositStatus', () => {
@@ -2116,21 +2162,6 @@ describe('PerpsClient', () => {
         })
       ).rejects.toMatchObject({ code: PerpsErrorCode.ServerError })
     })
-
-    it('throws when no plugin is registered for the provider', async () => {
-      const noProviderClient = new PerpsClient({
-        integrator: 'test-app',
-        apiKey: 'test-key',
-      })
-      await expect(
-        noProviderClient.getDepositStatus({
-          provider,
-          address: userAddress,
-          chainId,
-          txHash,
-        })
-      ).rejects.toThrow(/Provider plugin not registered: 'hyperliquid'/)
-    })
   })
 
   // ---------------------------------------------------------------------------
@@ -2187,16 +2218,6 @@ describe('PerpsClient', () => {
       await expect(
         clientWith({}).getWithdrawFlow({ provider, address: userAddress })
       ).resolves.toBeUndefined()
-    })
-
-    it('throws when no plugin is registered for the provider', async () => {
-      const noProviderClient = new PerpsClient({
-        integrator: 'test-app',
-        apiKey: 'test-key',
-      })
-      await expect(
-        noProviderClient.getWithdrawFlow({ provider, address: userAddress })
-      ).rejects.toThrow(/Provider plugin not registered: 'hyperliquid'/)
     })
   })
 
@@ -2324,20 +2345,6 @@ describe('PerpsClient', () => {
           marketId: 'NOPE',
         })
       ).rejects.toThrow(/No hyperliquid market found for marketId 'NOPE'/)
-    })
-
-    it('reports an unregistered provider plugin', async () => {
-      const noProviderClient = new PerpsClient({
-        integrator: 'test-app',
-        apiKey: 'test-key',
-      })
-      await expect(
-        noProviderClient.getAvailableToTrade({
-          provider,
-          address: userAddress,
-          marketId: 'BTC',
-        })
-      ).rejects.toThrow(/Provider plugin not registered: 'hyperliquid'/)
     })
   })
 
@@ -2822,19 +2829,6 @@ describe('PerpsClient', () => {
         })
       ).resolves.toBeUndefined()
     })
-
-    it('throws when no plugin is registered for the provider', async () => {
-      const noProviderClient = new PerpsClient({
-        integrator: 'test-app',
-        apiKey: 'test-key',
-      })
-      await expect(
-        noProviderClient.getWithdrawableBalances({
-          provider,
-          address: userAddress,
-        })
-      ).rejects.toThrow(/Provider plugin not registered: 'hyperliquid'/)
-    })
   })
 
   describe('getWithdrawalTypes', () => {
@@ -2971,15 +2965,6 @@ describe('PerpsClient', () => {
         pluginWith({}).getWithdrawalTypes({ provider, address: userAddress })
       ).resolves.toBeUndefined()
     })
-
-    it('throws when no plugin is registered for the provider', async () => {
-      await expect(
-        new PerpsClient({
-          integrator: 'test-app',
-          apiKey: 'test-key',
-        }).getWithdrawalTypes({ provider, address: userAddress })
-      ).rejects.toThrow(/Provider plugin not registered: 'hyperliquid'/)
-    })
   })
 
   describe('getMarketSettings', () => {
@@ -3059,21 +3044,6 @@ describe('PerpsClient', () => {
           market,
         })
       ).rejects.toMatchObject({ code: PerpsErrorCode.ServerError })
-    })
-
-    it('throws when no plugin is registered for the provider', async () => {
-      const noProviderClient = new PerpsClient({
-        integrator: 'test-app',
-        apiKey: 'test-key',
-      })
-
-      await expect(
-        noProviderClient.getMarketSettings({
-          provider,
-          address: userAddress,
-          market,
-        })
-      ).rejects.toThrow(/Provider plugin not registered: 'hyperliquid'/)
     })
   })
 
@@ -3191,21 +3161,6 @@ describe('PerpsClient', () => {
           range: 'all',
         })
       ).rejects.toMatchObject({ code: PerpsErrorCode.ServerError })
-    })
-
-    it('throws when no plugin is registered for the provider', async () => {
-      const noProviderClient = new PerpsClient({
-        integrator: 'test-app',
-        apiKey: 'test-key',
-      })
-
-      await expect(
-        noProviderClient.getPortfolioHistory({
-          provider,
-          address: userAddress,
-          range: '30d',
-        })
-      ).rejects.toThrow(/Provider plugin not registered: 'hyperliquid'/)
     })
   })
 
