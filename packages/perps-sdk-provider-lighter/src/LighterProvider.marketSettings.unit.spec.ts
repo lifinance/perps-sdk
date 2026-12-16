@@ -456,24 +456,44 @@ describe('LighterProvider — getMarketSettings', () => {
     })
   })
 
+  it('distinguishes a stored setting from an identical market default', async () => {
+    accountResponse = () =>
+      respond(
+        withPositions([
+          { ...LIVE_CROSS_BTC_ROW, initial_margin_fraction: '5.00' },
+        ])
+      )
+
+    await expect(settingsFor('1')).resolves.toStrictEqual({
+      marginMode: MarginMode.CROSS,
+      leverage: '20',
+      displayLeverage: '20',
+      initialMarginFractionBps: '500',
+    })
+  })
+
   it("resolves the backend market's default leverage with cross margin for a market without a row", async () => {
     await expect(settingsFor('1')).resolves.toEqual({
       marginMode: MarginMode.CROSS,
       leverage: '20',
       displayLeverage: '20',
       initialMarginFractionBps: '500',
+      isDefault: true,
     })
     expect(orderBookDetailsRequests()).toHaveLength(0)
   })
 
-  it('resolves the market default with cross margin when the row IMF is not positive', async () => {
+  it.each([
+    '0',
+    '-1',
+  ])('resolves the market default with cross margin for a row IMF of %s', async (imf) => {
     accountResponse = () =>
       respond(
         withPositions([
           {
             ...LIVE_CROSS_BTC_ROW,
             margin_mode: 1,
-            initial_margin_fraction: '0',
+            initial_margin_fraction: imf,
           },
         ])
       )
@@ -483,6 +503,7 @@ describe('LighterProvider — getMarketSettings', () => {
       leverage: '20',
       displayLeverage: '20',
       initialMarginFractionBps: '500',
+      isDefault: true,
     })
     expect(orderBookDetailsRequests()).toHaveLength(0)
   })
@@ -495,11 +516,15 @@ describe('LighterProvider — getMarketSettings', () => {
       leverage: '20',
       displayLeverage: '20',
       initialMarginFractionBps: '500',
+      isDefault: true,
     })
     expect(orderBookDetailsRequests()).toHaveLength(0)
   })
 
-  it('resolves the market default with isolated margin on an isolated-only market when the row IMF is not positive', async () => {
+  it.each([
+    '0',
+    '-1',
+  ])('resolves the isolated-only market default for a row IMF of %s', async (imf) => {
     backendMarkets = [{ ...BTC_MARKET, onlyIsolated: true }]
     accountResponse = () =>
       respond(
@@ -507,7 +532,7 @@ describe('LighterProvider — getMarketSettings', () => {
           {
             ...LIVE_CROSS_BTC_ROW,
             margin_mode: 1,
-            initial_margin_fraction: '0',
+            initial_margin_fraction: imf,
           },
         ])
       )
@@ -517,6 +542,7 @@ describe('LighterProvider — getMarketSettings', () => {
       leverage: '20',
       displayLeverage: '20',
       initialMarginFractionBps: '500',
+      isDefault: true,
     })
     expect(orderBookDetailsRequests()).toHaveLength(0)
   })
@@ -540,6 +566,7 @@ describe('LighterProvider — getMarketSettings', () => {
       leverage: '20',
       displayLeverage: '20',
       initialMarginFractionBps: '500',
+      isDefault: true,
     })
     expect(orderBookDetailsRequests()).toHaveLength(0)
   })
@@ -554,6 +581,7 @@ describe('LighterProvider — getMarketSettings', () => {
       leverage: '20',
       displayLeverage: '20',
       initialMarginFractionBps: '500',
+      isDefault: true,
     })
     expect(orderBookDetailsRequests()).toHaveLength(0)
   })

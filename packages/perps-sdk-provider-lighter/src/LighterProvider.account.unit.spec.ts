@@ -405,6 +405,7 @@ describe('LighterProvider — data-read account-access contract', () => {
   const EMPTY = { resolves: [] }
   const VENUE_DEFAULT = {
     resolves: {
+      isDefault: true,
       marginMode: MarginMode.CROSS,
       leverage: String(DEFAULT_LEVERAGE),
     },
@@ -506,8 +507,7 @@ describe('LighterProvider — data-read account-access contract', () => {
         empty: { resolves: { marketId: '0' } },
       },
     ],
-    // A wallet with no account trades at the venue default, as one with no
-    // position row on the market does.
+    // A wallet without an account has no saved setting, just like an account without a market row.
     [
       'getMarketSettings',
       (p) =>
