@@ -703,6 +703,12 @@ describe('exhaustive narrowing across ActivityItem', () => {
 })
 
 describe('MarketSettings', () => {
+  it('lets callers distinguish market defaults without requiring providers to report them', () => {
+    expectTypeOf<Pick<MarketSettings, 'isDefault'>>().toEqualTypeOf<{
+      isDefault?: boolean
+    }>()
+  })
+
   it('requires margin mode and leverage as a complete pair', () => {
     const complete: MarketSettings = {
       marginMode: MarginMode.ISOLATED,

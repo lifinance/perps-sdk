@@ -2999,7 +2999,7 @@ describe('PerpsClient', () => {
       })
 
     it('delegates the address and complete market identity', async () => {
-      const settings = { marginMode: MarginMode.CROSS, leverage: 20 }
+      const settings = { marginMode: MarginMode.CROSS, leverage: '20' }
       const getMarketSettings = vi.fn(async () => settings)
 
       await expect(
@@ -3018,7 +3018,7 @@ describe('PerpsClient', () => {
     it('delegates the request options to the plugin read', async () => {
       const getMarketSettings = vi.fn(async () => ({
         marginMode: MarginMode.CROSS,
-        leverage: 20,
+        leverage: '20',
       }))
       const options = {
         signal: new AbortController().signal,

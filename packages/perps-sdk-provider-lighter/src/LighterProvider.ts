@@ -1023,6 +1023,7 @@ export const createLighterProvider = (
     const orderLeverage = numberToDecimalString(market.defaultLeverage)
     const initialMarginFractionBps = calculateLeverageImf(orderLeverage)
     return {
+      isDefault: true,
       marginMode: market.onlyIsolated ? MarginMode.ISOLATED : MarginMode.CROSS,
       leverage: orderLeverage,
       displayLeverage: roundDecimalString(
