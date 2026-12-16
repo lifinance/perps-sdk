@@ -3868,6 +3868,7 @@ describe('LighterProvider — data-read account-access contract', () => {
         empty: { resolves: { marketId: '0' } },
       },
     ],
+    // A wallet without an account has no saved setting, just like an account without a market row.
     [
       'getMarketSettings',
       (p) =>
@@ -7689,7 +7690,10 @@ describe('LighterProvider — getMarketSettings', () => {
     expect(orderBookDetailsRequests()).toHaveLength(0)
   })
 
-  it('resolves the market default with isolated margin on an isolated-only market when the row IMF is not positive', async () => {
+  it.each([
+    '0',
+    '-1',
+  ])('resolves the isolated-only market default for a row IMF of %s', async (imf) => {
     backendMarkets = [{ ...BTC_MARKET, onlyIsolated: true }]
     accountResponse = () =>
       respond(
@@ -7697,7 +7701,7 @@ describe('LighterProvider — getMarketSettings', () => {
           {
             ...LIVE_CROSS_BTC_ROW,
             margin_mode: 1,
-            initial_margin_fraction: '0',
+            initial_margin_fraction: imf,
           },
         ])
       )

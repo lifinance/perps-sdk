@@ -212,14 +212,20 @@ WebSocket order updates contain `{ orders, terminated }`, including terminal ord
 `Position.initialMarginFractionBps` retains the exact integer basis-point IMF as a decimal string.
 For example, a 15x request stores IMF `'667'`. The account percent is `'6.67'`, and the position display leverage is `'15'`.
 
-`getMarketSettings` returns `isDefault: true` when Lighter stores no setting for the account and market.
-In this case, `marginMode` and `leverage` hold the market defaults.
-A stored setting omits `isDefault`, even when the values match the defaults.
+`getMarketSettings` returns `isDefault: true` and the market defaults for `marginMode` and `leverage` in three cases:
 
-`getMarketSettings` returns three leverage values:
-- `leverage`: the existing two-decimal, request-compatible value for `UPDATE_LEVERAGE`.
-- `displayLeverage`: the one-decimal value calculated directly from the IMF.
-- `initialMarginFractionBps`: the exact integer IMF.
+- The address has no Lighter account.
+- The account has no position row for this market.
+- The row has a zero or negative `initial_margin_fraction`.
+
+A positive `initial_margin_fraction` indicates a stored setting.
+The provider then omits `isDefault`, even when the values match the defaults.
+
+`getMarketSettings` returns three distinct values:
+
+- `leverage`: the request-compatible value for `UPDATE_LEVERAGE`. The provider rounds stored leverage to two decimal places.
+- `displayLeverage`: the leverage that the provider rounds to one decimal place directly from the IMF.
+- `initialMarginFractionBps`: the exact initial margin fraction (IMF) in basis points, as an integer string.
 
 Call `provider.isLeverageEqual(requested, reportedSettings)` to compare the request with the native setting.
 The comparison does not impose a decimal-place limit on the requested leverage.

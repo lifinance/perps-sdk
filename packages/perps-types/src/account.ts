@@ -273,7 +273,8 @@ export interface MarginHealth {
 }
 
 /**
- * Margin mode and request-compatible leverage for one account and perps market.
+ * Margin mode and request-compatible leverage for the account's next order on a perps market.
+ * Market defaults do not confirm that the venue stores these settings.
  * @public
  */
 export interface MarketSettings {
