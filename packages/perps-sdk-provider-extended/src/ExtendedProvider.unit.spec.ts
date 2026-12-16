@@ -9,6 +9,7 @@ import {
   ActivityType,
   LiquidationMethod,
   MarginMode,
+  type Market,
   OrderStatus,
   OrderType,
   PerpsErrorCode,
@@ -23,7 +24,7 @@ import {
 } from '@lifi/perps-types'
 import { createWalletClient, http } from 'viem'
 import { privateKeyToAccount } from 'viem/accounts'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, assert, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   registrationCases,
   signingKey,
@@ -76,7 +77,8 @@ type Route = { status?: number; body: string }
 
 function stubFetch(
   venue: Record<string, Route>,
-  metadata: Provider = PROVIDER_METADATA
+  metadata: Provider = PROVIDER_METADATA,
+  markets: Market[] = MARKETS_RESPONSE.markets
 ) {
   const venueCalls: { path: string; apiKey: string | null }[] = []
   const fetchMock = vi.fn(
@@ -103,7 +105,12 @@ function stubFetch(
         )
       }
       if (url.startsWith(`${BACKEND}/markets`)) {
-        return new Response(JSON.stringify(MARKETS_RESPONSE))
+        const marketId = new URL(url).searchParams.get('marketIds')
+        return Response.json({
+          markets: marketId
+            ? markets.filter(({ id }) => id === marketId)
+            : markets,
+        })
       }
       if (url.startsWith(`${BACKEND}/providers`)) {
         return new Response(JSON.stringify({ providers: [metadata] }))
@@ -184,6 +191,41 @@ describe('extendedProvider', () => {
   })
 
   describe('getFeeTierForMarket', () => {
+    it('selects the public rate by market and keeps the account default', async () => {
+      const metadata = structuredClone(PROVIDER_METADATA)
+      assert(metadata.rules)
+      metadata.rules.fees.schedule.tiers[0].takerByFeeGroup = { RWA: '0.00015' }
+      const [btc] = MARKETS_RESPONSE.markets
+      const calls = stubFetch({}, metadata, [
+        btc,
+        {
+          ...btc,
+          id: 'SHOP-USD',
+          baseAsset: { ...btc.baseAsset, id: 'SHOP', displaySymbol: 'SHOP' },
+          feeGroup: 'RWA',
+        },
+      ])
+      const { provider } = await setup(null)
+      const defaultTier = { maker: '0', taker: '0.00035' }
+
+      await expect(
+        provider.getFeeTierForMarket?.({
+          address: ADDRESS,
+          market: { marketId: 'SHOP-USD', categoryId: 'extended' },
+        })
+      ).resolves.toEqual({ maker: '0', taker: '0.00015' })
+      await expect(
+        provider.getFeeTierForMarket?.({
+          address: ADDRESS,
+          market: { marketId: 'BTC-USD', categoryId: 'extended' },
+        })
+      ).resolves.toEqual(defaultTier)
+      expect((await provider.getAccount({ address: ADDRESS })).feeTier).toEqual(
+        defaultTier
+      )
+      expect(calls).toEqual([])
+    })
+
     it('returns the public base tier without venue credentials', async () => {
       const calls = stubFetch({})
       const { provider } = await setup(null)

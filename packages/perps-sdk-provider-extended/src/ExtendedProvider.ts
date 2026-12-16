@@ -7,6 +7,7 @@ import {
   type DepositFlow,
   estimateLiquidationPriceAtMarketRate,
   getBaseFeeTier,
+  getMarket,
   getMarketRegistry,
   getProviders,
   isAbortRejection,
@@ -493,15 +494,27 @@ export const extendedProvider = (
       )
     },
 
-    getFeeTierForMarket(
+    async getFeeTierForMarket(
       { market }: ProviderGetFeeTierForMarketParams,
       opts?: SDKRequestOptions
     ): Promise<FeeTier> {
-      return getBaseFeeTier(
-        requireClient(),
+      const client = requireClient()
+      if (isSpotCategory(market.categoryId)) {
+        return getBaseFeeTier(client, EXTENDED_PROVIDER_KEY, 'spot', opts)
+      }
+      const [{ providers }, { feeGroup }] = await Promise.all([
+        getProviders(client, opts),
+        getMarket(
+          client,
+          { provider: EXTENDED_PROVIDER_KEY, marketId: market.marketId },
+          opts
+        ),
+      ])
+      return resolveBaseFeeTier(
+        providers,
         EXTENDED_PROVIDER_KEY,
-        isSpotCategory(market.categoryId) ? 'spot' : 'perps',
-        opts
+        'perps',
+        feeGroup
       )
     },
 

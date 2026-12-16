@@ -104,6 +104,20 @@ const installMarketAndBook = (markets: Market[], book: OrderbookResponse) => {
 const FEE = { maker: '0.00015', taker: '0.00045' }
 
 describe('resolveQuote', () => {
+  it('keeps an explicit zero fee for a market with a fee group', async () => {
+    installMarketAndBook([{ ...BTC_PERP, feeGroup: 'promo' }], BOOK)
+    const feeTier = { maker: '0', taker: '0' }
+
+    await expect(
+      resolveQuote(
+        client,
+        'hyperliquid',
+        { symbol: 'BTC', side: 'buy', size: '201', type: 'perps' },
+        feeTier
+      )
+    ).resolves.toMatchObject({ feeTier, feeUsd: '0' })
+  })
+
   it('resolves a perps symbol, walks the asks for a buy, and applies the taker fee', async () => {
     installMarketAndBook([BTC_PERP, BTC_SPOT], BOOK)
 

@@ -233,6 +233,7 @@ export {
   getBaseFeeTier,
   getProviders,
   resolveBaseFeeTier,
+  resolveTakerRate,
 } from './services/getProviders.js'
 export type { GetQuoteParams } from './services/getQuote.js'
 export { getQuote } from './services/getQuote.js'

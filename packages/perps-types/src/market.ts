@@ -52,6 +52,8 @@ export interface BaseMarket {
   isDelisted?: boolean
   /** References a {@link ProviderCategory} by id. */
   categoryId: string
+  /** Provider-defined key in `VenueFeeScheduleTier.takerByFeeGroup`, independent of account routing. */
+  feeGroup?: string
   baseAsset: Asset
   quoteAsset: Asset
   /** Maximum fractional precision accepted for order sizes. */

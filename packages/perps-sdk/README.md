@@ -634,7 +634,15 @@ Pass the market's `marketId` and `categoryId`. The rates exclude builder fees.
 If the plugin omits this read, the client returns `undefined`, not the account fee tier.
 
 Public REST and WebSocket quotes use the base tier from `/providers`.
-Extended and Ondo account snapshots also use the published perps base tier.
+Extended also uses this tier for `getFeeTierForMarket`.
+To select a rate from any public tier, call
+`resolveTakerRate(tier, tradeType, market.feeGroup)`.
+The optional `Market.feeGroup` selects a rate from `tier.takerByFeeGroup`.
+A missing group or rate selects `tier.taker[tradeType]`.
+A zero rate applies. A `null` default excludes the trade type, even for a group with a rate.
+The fee group does not affect `Market.categoryId` or account routing.
+
+Extended and Ondo account snapshots use the public perps base tier without a fee group.
 These reads reject with `SDKError` if the required base tier is unavailable.
 The SDK does not estimate a rate for a provider with `rules: null`.
 
