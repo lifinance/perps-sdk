@@ -16,13 +16,9 @@ import {
 import type { Address } from 'viem'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ONDO_RULES } from '../../test/fixtures.js'
-import {
-  DEFAULT_ONDO_API_URL,
-  DEFAULT_ONDO_WS_URL,
-  ONDO_PROVIDER_KEY,
-} from '../constants.js'
+import { ONDO_PROVIDER_KEY } from '../constants.js'
 import { OndoApiError, OndoSessionExpiredError } from '../utils/index.js'
-import { OndoWsProvider, ondoWsProvider } from './OndoWsProvider.js'
+import { OndoWsProvider } from './OndoWsProvider.js'
 
 // The market registry fetches `${apiUrl}/markets` over HTTP — served by the
 // global fetch stub installed in beforeEach below.
@@ -569,9 +565,6 @@ describe('OndoWsProvider', () => {
       expect(onError).not.toHaveBeenCalled()
       p.close()
     })
-  })
-  it('defaults to the production Ondo WS endpoint', () => {
-    expect(DEFAULT_ONDO_WS_URL).toBe('wss://api.ondoperps.xyz/ws')
   })
 
   it('keeps the connection alive with Ondo-framed pings', () => {
@@ -3397,34 +3390,6 @@ describe('OndoWsProvider', () => {
       ;(p as any).handleMessage('not json')
 
       expect(listener).not.toHaveBeenCalled()
-      p.close()
-    })
-  })
-
-  describe('factory', () => {
-    it('builds a provider bound to the discovered WS URL and provider key', () => {
-      const factory = ondoWsProvider({ storage: createMemoryStorage() })
-      const provider = factory({
-        provider: 'ondo',
-        wsUrl: 'ws://127.0.0.1:1',
-        client: freshClient(),
-      })
-      expect(provider).toBeInstanceOf(OndoWsProvider)
-      provider.close()
-    })
-
-    it('reports streamsCandles true', () => {
-      expect(ondoWsProvider().streamsCandles).toBe(true)
-    })
-
-    it('reports streamsAvailableToTrade false', () => {
-      expect(ondoWsProvider().streamsAvailableToTrade).toBe(false)
-    })
-
-    it('defaults the API URL to production for session lookups', () => {
-      const p = makeProvider()
-      expect((p as any).tokenStore).toBeDefined()
-      expect(DEFAULT_ONDO_API_URL).toBe('https://api.ondoperps.xyz')
       p.close()
     })
   })

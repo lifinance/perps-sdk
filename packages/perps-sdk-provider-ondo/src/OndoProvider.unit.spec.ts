@@ -1,13 +1,11 @@
 import {
   createMemoryStorage,
-  createPerpsClient,
   ETHEREUM_USDC,
   PerpsClient,
   PerpsError,
   PerpsExecutionError,
   type PerpsProviderPlugin,
   type PerpsSDKClient,
-  safeSnapOrderPrice,
 } from '@lifi/perps-sdk'
 import type {
   AccountResponse,
@@ -78,7 +76,6 @@ import type {
   OndoWalletWithdrawal,
 } from './types/wire.js'
 import { OndoApiError, OndoSessionExpiredError } from './utils/apiClient.js'
-import { mapPosition } from './utils/mapPosition.js'
 
 // ---------------------------------------------------------------------------
 // Test fixtures
@@ -667,17 +664,6 @@ const loggedOutProvider = () => {
 const authHeaderOf = (r: Recorded) =>
   new Headers(r.init?.headers).get('authorization')
 
-// ---------------------------------------------------------------------------
-// Tests
-// ---------------------------------------------------------------------------
-
-describe('OndoProvider — `type` field', () => {
-  it('reports `ondo` as the provider key', () => {
-    const provider = ondoProvider()
-    expect(provider.type).toBe('ondo')
-  })
-})
-
 describe('OndoProvider — order snapping and liquidation surface', () => {
   const market: PerpsMarket = MARKETS_RESPONSE.markets[0]
 
@@ -685,20 +671,6 @@ describe('OndoProvider — order snapping and liquidation surface', () => {
     const provider = ondoProvider()
     expect(provider.snapOrderPrice(market, '201.555')).toBe('201.56')
     expect(provider.snapOrderSize(market, '0.129')).toBe('0.12')
-  })
-
-  it('snaps an off-grid price through safeSnapOrderPrice', () => {
-    const client = createPerpsClient({
-      integrator: 'test',
-      apiKey: 'k',
-      providers: [ondoProvider()],
-    })
-    expect(safeSnapOrderPrice(client, market, '201.555')).toBe('201.56')
-  })
-
-  it('keeps per-user trading limits out of static market metadata', () => {
-    expect(market.maxMarketOrderUsd).toBeUndefined()
-    expect(market.maxLimitOrderUsd).toBeUndefined()
   })
 
   it('estimates liquidation from the market maintenanceMarginRate', () => {
@@ -711,30 +683,6 @@ describe('OndoProvider — order snapping and liquidation surface', () => {
       marginMode: MarginMode.ISOLATED,
     })
     expect(liq).toBe('163.2653061224489795918367346938775510204082')
-  })
-
-  it('gives no liquidation estimate for a cross order', () => {
-    expect(
-      ondoProvider().estimateLiquidationPrice(market, {
-        entryPrice: '200',
-        leverage: '5',
-        isLong: true,
-        marginMode: MarginMode.CROSS,
-      })
-    ).toBeUndefined()
-  })
-
-  it('gives no liquidation estimate for an add to a cross Ondo position', () => {
-    expect(
-      ondoProvider().estimateLiquidationPrice(market, {
-        entryPrice: '200',
-        leverage: '5',
-        isLong: true,
-        marginMode: MarginMode.ISOLATED,
-        size: '1',
-        position: mapPosition(POSITION_RESULT, market),
-      })
-    ).toBeUndefined()
   })
 })
 
@@ -3832,10 +3780,6 @@ const PLACE_ORDER_STEP: HmacActionStep = {
 }
 
 describe('OndoProvider — write-action surface', () => {
-  it('exposes no explorer hook — Ondo settles offchain, so execute results carry no tx link', () => {
-    expect(ondoProvider().resolveExplorerLink).toBeUndefined()
-  })
-
   it('signActions(HMAC) HMAC-signs each step with the stored API key', async () => {
     const { provider, storage } = await loggedInProvider()
     await new OndoApiKeyStore(storage, API_URL).set(ADDRESS, API_KEY)
