@@ -1,5 +1,11 @@
 # @lifi/perps-types
 
+## 33.4.0
+
+### Minor Changes
+
+- [#886](https://github.com/lifinance/perps-sdk/pull/886) [`91f3209`](https://github.com/lifinance/perps-sdk/commit/91f32092941fbff497eabd27f7981b1e5c9d7044) Thanks [@aaronmboyd](https://github.com/aaronmboyd)! - Lighter returns `MarketSettings.isDefault: true` when the account has no saved setting and `marginMode` and `leverage` hold the market defaults.
+
 ## 33.3.0
 
 ### Minor Changes
