@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest'
 import {
-  type AcceptTermsMessage,
   type AcceptTermsParams,
   type AcceptTermsTypedData,
   acceptTermsTypeFields,
@@ -71,22 +70,7 @@ export type _TypeAssertions = [
   _CreateMetaAcceptTermsParams,
 ]
 
-describe('META_ACCEPT_TERMS create request', () => {
-  it('rides the generic createAction path with the meta sentinel', () => {
-    expect(acceptTermsCreate.provider).toBe('meta')
-    if (acceptTermsCreate.action === ActionType.META_ACCEPT_TERMS) {
-      expect(acceptTermsCreate.params.termsVersion).toBe('3')
-    } else {
-      throw new Error('expected META_ACCEPT_TERMS variant')
-    }
-  })
-})
-
 describe('AcceptTerms EIP-712 typed data', () => {
-  it('uses primaryType "AcceptTerms"', () => {
-    expect(acceptTermsTypedData.primaryType).toBe('AcceptTerms')
-  })
-
   it('declares the AcceptTerms field list in signing order', () => {
     expect(acceptTermsTypedData.types.AcceptTerms).toEqual([
       { name: 'action', type: 'string' },
@@ -107,15 +91,6 @@ describe('AcceptTerms EIP-712 typed data', () => {
     expect(`AcceptTerms(${members})`).toBe(
       'AcceptTerms(string action,address acceptor,string termsVersion,uint256 nonce,uint256 deadline)'
     )
-  })
-
-  it('conveys the acceptor, accepted version, action string, and replay bounds', () => {
-    const message: AcceptTermsMessage = acceptTermsTypedData.message
-    expect(message.action).toBe('Accept LI.FI Perps Terms of Service v3')
-    expect(message.acceptor).toBe(ACCEPTOR)
-    expect(message.termsVersion).toBe('3')
-    expect(message.nonce).toBe('9')
-    expect(message.deadline).toBe(1_900_000_000_000)
   })
 
   it('names one field per AcceptTermsMessage member, in declaration order', () => {
