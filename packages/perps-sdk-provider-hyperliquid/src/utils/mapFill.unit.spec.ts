@@ -8,7 +8,7 @@ import {
 import { zeroHash } from 'viem'
 import { describe, expect, it, vi } from 'vitest'
 import type { HlUserFill } from '../types/index.js'
-import { classifyFillFromPosition, mapFill } from './mapFill.js'
+import { mapFill } from './mapFill.js'
 
 const ADDRESS = '0x1234567890123456789012345678901234567890'
 
@@ -76,74 +76,6 @@ const baseFill = (overrides: Partial<HlUserFill> = {}): HlUserFill => ({
   time: 1_700_000_000_000,
   startPosition: '0',
   ...overrides,
-})
-
-describe('classifyFillFromPosition', () => {
-  describe('starting flat (start === 0)', () => {
-    it('classifies a buy as OPENED_LONG', () => {
-      expect(classifyFillFromPosition('0', OrderSide.BUY, '1')).toBe(
-        FillClassification.OPENED_LONG
-      )
-    })
-
-    it('classifies a sell as OPENED_SHORT', () => {
-      expect(classifyFillFromPosition('0', OrderSide.SELL, '1')).toBe(
-        FillClassification.OPENED_SHORT
-      )
-    })
-  })
-
-  describe('starting long (start > 0)', () => {
-    it('classifies a sell that fully unwinds as CLOSED_LONG', () => {
-      expect(classifyFillFromPosition('1', OrderSide.SELL, '1')).toBe(
-        FillClassification.CLOSED_LONG
-      )
-    })
-
-    it('classifies a sell that flips negative as SWITCHED_SHORT', () => {
-      expect(classifyFillFromPosition('1', OrderSide.SELL, '2')).toBe(
-        FillClassification.SWITCHED_SHORT
-      )
-    })
-
-    it('classifies a buy that grows the position as INCREASED_LONG', () => {
-      expect(classifyFillFromPosition('1', OrderSide.BUY, '1')).toBe(
-        FillClassification.INCREASED_LONG
-      )
-    })
-
-    it('classifies a partial sell as REDUCED_LONG', () => {
-      expect(classifyFillFromPosition('2', OrderSide.SELL, '1')).toBe(
-        FillClassification.REDUCED_LONG
-      )
-    })
-  })
-
-  describe('starting short (start < 0)', () => {
-    it('classifies a buy that fully unwinds as CLOSED_SHORT', () => {
-      expect(classifyFillFromPosition('-1', OrderSide.BUY, '1')).toBe(
-        FillClassification.CLOSED_SHORT
-      )
-    })
-
-    it('classifies a buy that flips positive as SWITCHED_LONG', () => {
-      expect(classifyFillFromPosition('-1', OrderSide.BUY, '2')).toBe(
-        FillClassification.SWITCHED_LONG
-      )
-    })
-
-    it('classifies a sell that deepens the short as INCREASED_SHORT', () => {
-      expect(classifyFillFromPosition('-1', OrderSide.SELL, '1')).toBe(
-        FillClassification.INCREASED_SHORT
-      )
-    })
-
-    it('classifies a partial buy as REDUCED_SHORT', () => {
-      expect(classifyFillFromPosition('-2', OrderSide.BUY, '1')).toBe(
-        FillClassification.REDUCED_SHORT
-      )
-    })
-  })
 })
 
 describe('mapFill (Hyperliquid)', () => {

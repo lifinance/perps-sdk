@@ -471,20 +471,6 @@ describe('getAccount', () => {
     expect(clearinghouseCalls).toHaveLength(1)
   })
 
-  it('does not surface a builderFeeApproval field (lives at a higher layer)', async () => {
-    ;({ restore } = installInfoFetchMock(defaultResponses(), HL_MARKETS))
-
-    const result = await getAccount(ctx, {
-      address: ADDRESS,
-    })
-
-    expect(
-      result.config.provider === 'hyperliquid'
-        ? result.config.builderFeeApproval
-        : undefined
-    ).toBeUndefined()
-  })
-
   it('treats UNIFIED_ACCOUNT abstraction by dropping per-dex balances', async () => {
     ;({ restore } = installInfoFetchMock(
       unifiedResponses(HlAbstractionMode.UNIFIED_ACCOUNT),

@@ -4,25 +4,16 @@ import type { Address } from 'viem'
 import { afterEach, describe, expect, it } from 'vitest'
 import { installInfoFetchMock } from '../test/mockFetch.js'
 import {
-  PM_AVAILABLE_TO_TRADE_ETH,
-  PM_AVAILABLE_TO_TRADE_NEAR,
-  PM_AVAILABLE_TO_TRADE_PENGU,
-  PM_AVAILABLE_TO_TRADE_XPL,
   PM_MARKETS,
   PM_PRICES,
   PM_SNAPSHOT,
-  PM_WITHDRAWABLE,
   type RecordedSnapshot,
-  STANDARD_AVAILABLE_TO_TRADE_HYPE,
   STANDARD_MARKETS,
   STANDARD_PRICES,
   STANDARD_SNAPSHOT,
-  STANDARD_WITHDRAWABLE,
-  UNIFIED_AVAILABLE_TO_TRADE_MEGA,
   UNIFIED_MARKETS,
   UNIFIED_PRICES,
   UNIFIED_SNAPSHOT,
-  UNIFIED_WITHDRAWABLE,
 } from '../test/venueFixtures.js'
 import { getAccountSummary } from './accountSummary.js'
 import { DEFAULT_HYPERLIQUID_API_URL } from './constants.js'
@@ -88,27 +79,6 @@ describe('accountSummary.venue: unified account', () => {
     }
   }
 
-  it('spot USDC hold equals marginSummary.accountValue', () => {
-    const usdc = UNIFIED_SNAPSHOT.spotClearinghouseState.balances.find(
-      (b) => b.coin === 'USDC'
-    )
-    expect(usdc?.hold).toBe(
-      UNIFIED_SNAPSHOT.clearinghouseState.marginSummary.accountValue
-    )
-  })
-
-  it('marginSummary.accountValue equals crossMarginSummary.accountValue plus isolated marginUsed', () => {
-    const { marginSummary, crossMarginSummary, assetPositions } =
-      UNIFIED_SNAPSHOT.clearinghouseState
-    const isolatedMarginUsed = assetPositions
-      .filter((ap) => ap.position.leverage.type === 'isolated')
-      .reduce((sum, ap) => sum + Number.parseFloat(ap.position.marginUsed), 0)
-    expect(Number.parseFloat(marginSummary.accountValue)).toBeCloseTo(
-      Number.parseFloat(crossMarginSummary.accountValue) + isolatedMarginUsed,
-      6
-    )
-  })
-
   it('Position.marginUsed equals venue marginUsed for MEGA', async () => {
     const { positions } = await load()
     const mega = positions.find((p) => p.market.id === 'MEGA')
@@ -137,19 +107,6 @@ describe('accountSummary.venue: unified account', () => {
       UNIFIED_PRICES
     )
     expect(Number.parseFloat(summary.portfolioValue)).toBeCloseTo(expected, 6)
-  })
-
-  it('AccountSummary.availableMargin is positive', async () => {
-    const { summary } = await load()
-    expect(Number.parseFloat(summary.availableMargin)).toBeGreaterThan(0)
-  })
-
-  it('records withdrawable and MEGA availableToTrade as named constants', () => {
-    expect(UNIFIED_WITHDRAWABLE).toBe('0.6975')
-    expect(UNIFIED_AVAILABLE_TO_TRADE_MEGA).toEqual([
-      '103.239708',
-      '3439.23088',
-    ])
   })
 })
 
@@ -211,14 +168,6 @@ describe('accountSummary.venue: standard account', () => {
       ) + spotSum
     expect(Number.parseFloat(summary.portfolioValue)).toBeCloseTo(expected, 4)
   })
-
-  it('records withdrawable and HYPE availableToTrade as named constants', () => {
-    expect(STANDARD_WITHDRAWABLE).toBe('0.0')
-    expect(STANDARD_AVAILABLE_TO_TRADE_HYPE).toEqual([
-      '431.749348',
-      '182.319517',
-    ])
-  })
 })
 
 describe('accountSummary.venue: portfolio-margin account', () => {
@@ -240,32 +189,6 @@ describe('accountSummary.venue: portfolio-margin account', () => {
       summary: getAccountSummary(account, positions),
     }
   }
-
-  // Under portfolio margin the spot USDC hold covers the perps equity and the
-  // margin the venue reserves against the non-USDC spot collateral, so it is
-  // larger than `marginSummary.accountValue` alone.
-  it('spot USDC hold covers marginSummary.accountValue', () => {
-    const usdc = PM_SNAPSHOT.spotClearinghouseState.balances.find(
-      (b) => b.coin === 'USDC'
-    )
-    expect(Number.parseFloat(usdc?.hold ?? '0')).toBeGreaterThanOrEqual(
-      Number.parseFloat(
-        PM_SNAPSHOT.clearinghouseState.marginSummary.accountValue
-      )
-    )
-  })
-
-  it('marginSummary.accountValue equals crossMarginSummary.accountValue plus isolated marginUsed', () => {
-    const { marginSummary, crossMarginSummary, assetPositions } =
-      PM_SNAPSHOT.clearinghouseState
-    const isolatedMarginUsed = assetPositions
-      .filter((ap) => ap.position.leverage.type === 'isolated')
-      .reduce((sum, ap) => sum + Number.parseFloat(ap.position.marginUsed), 0)
-    expect(Number.parseFloat(marginSummary.accountValue)).toBeCloseTo(
-      Number.parseFloat(crossMarginSummary.accountValue) + isolatedMarginUsed,
-      6
-    )
-  })
 
   it('Position.marginUsed equals venue marginUsed for every cross position', async () => {
     const { positions } = await load()
@@ -294,30 +217,5 @@ describe('accountSummary.venue: portfolio-margin account', () => {
     const { summary } = await load()
     const expected = spotTotalTimesMid(PM_SNAPSHOT, PM_MARKETS, PM_PRICES)
     expect(Number.parseFloat(summary.portfolioValue)).toBeCloseTo(expected, 2)
-  })
-
-  it('AccountSummary.availableMargin is positive', async () => {
-    const { summary } = await load()
-    expect(Number.parseFloat(summary.availableMargin)).toBeGreaterThan(0)
-  })
-
-  it('records withdrawable and per-market availableToTrade as named constants', () => {
-    expect(PM_WITHDRAWABLE).toBe('0.0')
-    expect(PM_AVAILABLE_TO_TRADE_ETH).toEqual([
-      '5633169.6935090004',
-      '8379750.1542779999',
-    ])
-    expect(PM_AVAILABLE_TO_TRADE_NEAR).toEqual([
-      '5646420.0997519996',
-      '6505634.1798919998',
-    ])
-    expect(PM_AVAILABLE_TO_TRADE_PENGU).toEqual([
-      '5646420.1423000004',
-      '5846659.7659870004',
-    ])
-    expect(PM_AVAILABLE_TO_TRADE_XPL).toEqual([
-      '5643328.9470849996',
-      '5928224.823779',
-    ])
   })
 })

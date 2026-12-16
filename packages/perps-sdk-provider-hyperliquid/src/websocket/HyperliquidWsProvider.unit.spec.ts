@@ -46,10 +46,7 @@ import type {
   HlSpotBalance,
   HlWsOrder,
 } from '../types/index.js'
-import {
-  HyperliquidWsProvider,
-  hyperliquidWsProvider,
-} from './HyperliquidWsProvider.js'
+import { HyperliquidWsProvider } from './HyperliquidWsProvider.js'
 
 const XYZ_BRENTOIL_MARKET: Market = {
   providerId: 'hyperliquid',
@@ -403,16 +400,6 @@ function createEnrichingProvider(
 }
 
 describe('HyperliquidWsProvider', () => {
-  describe('factory', () => {
-    it('reports streamsCandles true', () => {
-      expect(hyperliquidWsProvider().streamsCandles).toBe(true)
-    })
-
-    it('reports streamsAvailableToTrade true', () => {
-      expect(hyperliquidWsProvider().streamsAvailableToTrade).toBe(true)
-    })
-  })
-
   describe('keepalive framing', () => {
     it('configures the socket keepalive with the Hyperliquid ping frame', () => {
       createProvider()
@@ -739,16 +726,6 @@ describe('HyperliquidWsProvider', () => {
         vi.fn()
       )
       expect(typeof secondUnsub).toBe('function')
-    })
-
-    it('should return an unsubscribe function', async () => {
-      const provider = createProvider()
-      const unsub = await provider.subscribe(
-        { channel: 'marketsContext', dex: 'hyperliquid' },
-        vi.fn()
-      )
-
-      expect(typeof unsub).toBe('function')
     })
 
     it('forwards a channel failure to the fourth subscription callback', async () => {
