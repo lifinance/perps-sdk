@@ -1067,6 +1067,44 @@ describe('LighterProvider — standard auth token after a key rotation', () => {
     expect(limitsCalls).toHaveLength(2)
     expect(authHeader(limitsCalls[0])).toBe(authHeader(limitsCalls[1]))
   })
+
+  it('signs the standard token in the API-key slot and account the stored record names', async () => {
+    const storage = createMemoryStorage()
+    const storedKey = { ...STORED_API_KEY, apiKeyIndex: 9 }
+    await storage.set(
+      apiKeyStorageKey(LIGHTER_PROVIDER_KEY, ADDRESS),
+      JSON.stringify(storedKey)
+    )
+    overrideFetch((url) => {
+      if (url.includes('/api/v1/tokens/create')) {
+        return new Response('tokens/create unavailable', { status: 503 })
+      }
+      if (url.includes('/api/v1/apikeys')) {
+        return respond({
+          code: 0,
+          api_keys: [
+            {
+              account_index: storedKey.accountIndex,
+              api_key_index: storedKey.apiKeyIndex,
+              nonce: 1,
+              public_key: storedKey.apiKeyPublicKey,
+            },
+          ],
+        })
+      }
+      return undefined
+    })
+
+    const provider = lighterProvider({ storage })
+    provider.bind(STUB_CLIENT)
+
+    await provider.getAccount({ address: ADDRESS })
+
+    expect(wasm.authTokenCalls).toBe(1)
+    expect(wasm.createClientCalls).toMatchObject([
+      { apiKeyIndex: 9, accountIndex: storedKey.accountIndex },
+    ])
+  })
 })
 
 describe('LighterProvider — reads without an auth token', () => {

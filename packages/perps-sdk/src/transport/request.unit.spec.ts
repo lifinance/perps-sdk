@@ -679,6 +679,28 @@ describe('request — retry behaviour', () => {
     expect(providerHeaders).toEqual(['ondo', 'ondo', 'ondo'])
   })
 
+  it('retries 429 rate-limit responses', async () => {
+    let attempts = 0
+    server.use(
+      http.get(url, () => {
+        attempts++
+        if (attempts < 2) {
+          return HttpResponse.json(
+            { code: PerpsErrorCode.ThirdPartyError, message: 'rate limited' },
+            { status: 429 }
+          )
+        }
+        return HttpResponse.json({ ok: true })
+      })
+    )
+
+    const result = await request<{ ok: boolean }>(client.config, url, {
+      retry: { maxAttempts: 3, baseDelayMs: 0, maxDelayMs: 0 },
+    })
+    expect(result.ok).toBe(true)
+    expect(attempts).toBe(2)
+  })
+
   it('retry: false bypasses retries entirely', async () => {
     let attempts = 0
     server.use(
