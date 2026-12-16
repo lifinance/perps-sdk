@@ -1,5 +1,5 @@
 import type { StarkMessage } from '@lifi/perps-types'
-import { describe, expect, it } from 'vitest'
+import { describe, expectTypeOf, it } from 'vitest'
 import type {
   ExtendedStarkMessage,
   ExtendedStarkOrderFields,
@@ -24,19 +24,15 @@ describe('ExtendedStarkMessage', () => {
       signaturePath: ['settlement', 'signature'],
       fields,
     }
-    const wire: StarkMessage = message
-
-    expect(wire.fields.positionId).toBe('430876')
+    expectTypeOf(message).toExtend<StarkMessage>()
   })
 
   it('binds the fields to the message type', () => {
     // @ts-expect-error order fields are not withdrawal fields
-    const bad: ExtendedStarkMessage = {
+    const _bad: ExtendedStarkMessage = {
       type: 'withdrawal',
       signaturePath: ['settlement', 'signature'],
       fields,
     }
-
-    expect(bad.type).toBe('withdrawal')
   })
 })
