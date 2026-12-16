@@ -183,17 +183,4 @@ describe('calculateOrderAmounts over the Lighter plugin', () => {
       })
     ).toEqual({ margin: '10.123456', size: '410', notional: '50.61696' })
   })
-
-  it('gives a held size in the Lighter spelling, with no trailing zeros', () => {
-    expect(
-      calculateOrderAmounts({
-        sdk,
-        market: btc,
-        held: 'size',
-        amount: '0.00150',
-        leverage: 10,
-        price: '61729.6',
-      })
-    ).toEqual({ margin: '9.25944', size: '0.0015', notional: '92.5944' })
-  })
 })

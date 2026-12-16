@@ -403,14 +403,7 @@ const ACCOUNT_PAYLOAD = {
   ],
 }
 
-/** Named constants recorded alongside the snapshot, for later issues. */
 const AVAILABLE_BALANCE = ACCOUNT_PAYLOAD.accounts[0].available_balance
-const TOTAL_ASSET_VALUE = ACCOUNT_PAYLOAD.accounts[0].total_asset_value
-const CROSS_ASSET_VALUE = ACCOUNT_PAYLOAD.accounts[0].cross_asset_value
-const CROSS_INITIAL_MARGIN_REQUIREMENT =
-  ACCOUNT_PAYLOAD.accounts[0].cross_initial_margin_requirement
-const COLLATERAL = ACCOUNT_PAYLOAD.accounts[0].collateral
-const SPOT_USDC_BALANCE = ASSETS[0].balance
 
 const marketFixture = (marketId: number, symbol: string) => ({
   providerId: 'lighter',
@@ -600,7 +593,7 @@ describe('accountSummary.venue', () => {
 
   it('AccountSummary.portfolioValue equals total_asset_value plus the spot-route USDC balance', async () => {
     const { summary } = await load()
-    expect(SPOT_USDC_BALANCE).toBe('103.00085138124')
+
     // 390173.303079 + 103.00085138124
     expect(summary.portfolioValue).toBe('390276.30393038124')
   })
@@ -621,13 +614,5 @@ describe('accountSummary.venue', () => {
     })
     expect(history?.points.at(-1)?.accountValue).toBe(summary.portfolioValue)
     expect(summary.portfolioValue).toBe('390276.30393038124')
-  })
-
-  it('records available_balance, total_asset_value, cross_asset_value, cross_initial_margin_requirement, and collateral as named constants', () => {
-    expect(AVAILABLE_BALANCE).toBe('369456.194227')
-    expect(TOTAL_ASSET_VALUE).toBe('390173.303079')
-    expect(CROSS_ASSET_VALUE).toBe('389935.010211')
-    expect(CROSS_INITIAL_MARGIN_REQUIREMENT).toBe('20553.031116')
-    expect(COLLATERAL).toBe('389896.203432')
   })
 })

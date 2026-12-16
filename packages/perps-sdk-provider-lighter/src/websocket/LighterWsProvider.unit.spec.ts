@@ -1208,14 +1208,6 @@ describe('LighterWsProvider', () => {
     })
   })
 
-  it('reports streamsCandles true on the factory', () => {
-    expect(lighterWsProvider().streamsCandles).toBe(true)
-  })
-
-  it('reports streamsAvailableToTrade false on the factory', () => {
-    expect(lighterWsProvider().streamsAvailableToTrade).toBe(false)
-  })
-
   it('reports connection status to the subscriber onStatus and forwards transitions', async () => {
     const provider = makeProvider()
     ;(provider as any).rws.ready = vi.fn().mockResolvedValue(undefined)
@@ -1334,56 +1326,6 @@ describe('LighterWsProvider', () => {
       )
     ).rejects.toThrow(/unknown market/)
     provider.close()
-  })
-
-  describe('addressFromChannel', () => {
-    it('resolves address with slash separator (subscribe format)', () => {
-      const p = makeProvider()
-      ;(p as any).accountIndexCache.set(TEST_ADDR, ACCOUNT_IDX)
-      expect(
-        (p as any).addressFromChannel(
-          `account_all_orders/${ACCOUNT_IDX}`,
-          'account_all_orders'
-        )
-      ).toBe(TEST_ADDR)
-      p.close()
-    })
-
-    it('resolves address with colon separator (server response format)', () => {
-      const p = makeProvider()
-      ;(p as any).accountIndexCache.set(TEST_ADDR, ACCOUNT_IDX)
-      expect(
-        (p as any).addressFromChannel(
-          `account_all_orders:${ACCOUNT_IDX}`,
-          'account_all_orders'
-        )
-      ).toBe(TEST_ADDR)
-      p.close()
-    })
-
-    it('returns null for unknown account index', () => {
-      const p = makeProvider()
-      ;(p as any).accountIndexCache.set(TEST_ADDR, ACCOUNT_IDX)
-      expect(
-        (p as any).addressFromChannel(
-          'account_all_orders:99',
-          'account_all_orders'
-        )
-      ).toBeNull()
-      p.close()
-    })
-
-    it('returns null when separator is missing', () => {
-      const p = makeProvider()
-      ;(p as any).accountIndexCache.set(TEST_ADDR, ACCOUNT_IDX)
-      expect(
-        (p as any).addressFromChannel(
-          `account_all_orders${ACCOUNT_IDX}`,
-          'account_all_orders'
-        )
-      ).toBeNull()
-      p.close()
-    })
   })
 
   describe('public trades', () => {

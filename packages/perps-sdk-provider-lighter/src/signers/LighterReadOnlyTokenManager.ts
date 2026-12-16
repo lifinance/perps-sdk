@@ -204,8 +204,6 @@ export interface ApproveReadOnlyTokenResult {
   >
 }
 
-const SECONDS_PER_DAY = 86_400
-
 const isLighterReadOnlyToken = (
   value: unknown
 ): value is LighterReadOnlyToken => {
@@ -328,28 +326,6 @@ export class LighterReadOnlyTokenManager {
     }
     this.cache.set(key, parsed)
     return parsed
-  }
-
-  /**
-   * `true` when a stored token exists AND its `expiry` falls within
-   * `thresholdDays` of now. `false` when no token exists, when the token is
-   * already expired (caller should treat that as "no token"), or when it
-   * has more than `thresholdDays` of life left.
-   */
-  async isReadOnlyTokenExpiringSoon(
-    address: Address,
-    accountIndex: number,
-    thresholdDays = 30
-  ): Promise<boolean> {
-    const token = await this.readStoredToken(address, accountIndex)
-    if (!token) {
-      return false
-    }
-    const remainingSeconds = token.expiry - Math.floor(this.now() / 1000)
-    if (remainingSeconds <= 0) {
-      return false
-    }
-    return remainingSeconds <= thresholdDays * SECONDS_PER_DAY
   }
 
   /**

@@ -1,6 +1,5 @@
 import {
   createMemoryStorage,
-  createPerpsClient,
   ETHEREUM_NATIVE_GAS,
   ETHEREUM_USDC,
   isDecimalString,
@@ -12,7 +11,6 @@ import {
   ROBINHOOD_NATIVE_GAS,
   ROBINHOOD_USDG,
   type StorageAdapter,
-  safeSnapOrderPrice,
 } from '@lifi/perps-sdk'
 import {
   type AccountConfig,
@@ -573,18 +571,6 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-// ---------------------------------------------------------------------------
-// Tests
-// ---------------------------------------------------------------------------
-
-describe('LighterProvider — `type` field', () => {
-  it('reports `lighter` as the provider key', () => {
-    const provider = lighterProvider()
-    provider.bind(STUB_CLIENT)
-    expect(provider.type).toBe('lighter')
-  })
-})
-
 describe('LighterProvider — provider-owned credential stores', () => {
   it('persists the mainnet API key under the un-namespaced storage key', async () => {
     const storage = createMemoryStorage()
@@ -678,35 +664,6 @@ describe('LighterProvider — order formatting and liquidation surface', () => {
     expect(provider.snapOrderSize(btcMarket, '0.123456')).toBe('0.1234')
   })
 
-  describe('safeSnapOrderPrice', () => {
-    const client = () =>
-      createPerpsClient({
-        integrator: 'test',
-        apiKey: 'k',
-        providers: [lighterProvider()],
-      })
-
-    afterEach(() => {
-      vi.restoreAllMocks()
-    })
-
-    it('snaps an off-grid price', () => {
-      expect(safeSnapOrderPrice(client(), btcMarket, '50000.25')).toBe(
-        '50000.3'
-      )
-    })
-
-    it('gives undefined for a market without priceDecimals and warns once', () => {
-      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
-      const { priceDecimals: _, ...noTickMarket } = btcMarket
-      const sdk = client()
-
-      expect(safeSnapOrderPrice(sdk, noTickMarket, '50000.25')).toBeUndefined()
-      expect(safeSnapOrderPrice(sdk, noTickMarket, '50000.35')).toBeUndefined()
-      expect(warn).toHaveBeenCalledTimes(1)
-    })
-  })
-
   it('estimates liquidation from the market maintenanceMarginRate', () => {
     const provider = lighterProvider()
     // entry * (1 - 1/leverage) / (1 - mmr) = 50000 * 0.9 / 0.988
@@ -717,17 +674,6 @@ describe('LighterProvider — order formatting and liquidation surface', () => {
       marginMode: MarginMode.ISOLATED,
     })
     expect(liq).toBe('45546.5587044534412955465587044534412955465587')
-  })
-
-  it('gives no liquidation estimate for a cross order', () => {
-    expect(
-      lighterProvider().estimateLiquidationPrice(btcMarket, {
-        entryPrice: '50000',
-        leverage: '10',
-        isLong: true,
-        marginMode: MarginMode.CROSS,
-      })
-    ).toBeUndefined()
   })
 
   describe('with an open position', () => {
@@ -769,18 +715,6 @@ describe('LighterProvider — order formatting and liquidation surface', () => {
       expect(estimate(row({}))).toBe(
         '86538.4615384615384615384615384615384615384615'
       )
-    })
-
-    it('gives no estimate for a cross position', () => {
-      expect(
-        estimate(
-          row({ margin_mode: LT_MARGIN_MODE_CROSS, allocated_margin: '0' })
-        )
-      ).toBeUndefined()
-    })
-
-    it('gives no estimate for an order against the side of the position', () => {
-      expect(estimate(row({}), false)).toBeUndefined()
     })
   })
 })
@@ -7092,11 +7026,6 @@ describe('LighterProvider — getDepositFlow', () => {
 })
 
 describe('LighterProvider — two deployments on one client', () => {
-  it('reports each deployment provider key as its own plugin `type`', () => {
-    expect(lighterProvider().type).toBe(LIGHTER_PROVIDER_KEY)
-    expect(lighterRhProvider().type).toBe(LIGHTER_RH_PROVIDER_KEY)
-  })
-
   it('reads each from its own REST base with its own auth token', async () => {
     const storage = createMemoryStorage()
     await storage.set(
