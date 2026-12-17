@@ -1039,7 +1039,7 @@ describe('getAccount', () => {
               token: 150,
               total: '100',
               hold: '0',
-              entryNtl: '0',
+              entryNtl: '5000',
             },
             {
               coin: 'UBTC',
@@ -1104,6 +1104,8 @@ describe('getAccount', () => {
         units: '100',
         valueUsd: '4000',
         price: '40',
+        unrealizedPnl: '-1000',
+        returnOnEquity: '-20',
         transferable: '100',
       },
       {
