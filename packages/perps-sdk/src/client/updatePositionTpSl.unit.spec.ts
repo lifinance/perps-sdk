@@ -8,15 +8,18 @@ import {
   PerpsErrorCode,
   type Position,
   PositionSide,
+  type ProvidersResponse,
   TimeInForce,
   TriggerCondition,
   type TriggerOrder,
   UserActionStatus,
 } from '@lifi/perps-types'
+import { HttpResponse, http } from 'msw'
 import { describe, expect, it, vi } from 'vitest'
-import { mockPositions } from '../../test/handlers.js'
+import { mockPositions, mockProviders, server } from '../../test/handlers.js'
 import { PerpsError } from '../errors/PerpsError.js'
 import { PerpsExecutionError } from '../errors/PerpsExecutionError.js'
+import { DEFAULT_API_URL } from './createPerpsClient.js'
 import { PerpsClient } from './PerpsClient.js'
 import {
   buildPositionTpSlPlan,
@@ -779,5 +782,30 @@ describe('PerpsClient.updatePositionTpSl', () => {
       })
     )
     expect(placeTriggerOrder).not.toHaveBeenCalled()
+  })
+
+  it('rejects a provider that publishes no order rules before it sends an action', async () => {
+    const [hyperliquid] = mockProviders.providers
+    server.use(
+      http.get(`${DEFAULT_API_URL}/providers`, () =>
+        HttpResponse.json({
+          providers: [{ ...hyperliquid, rules: null }],
+        } satisfies ProvidersResponse)
+      )
+    )
+    const client = new PerpsClient({})
+    const modifyOrders = vi.spyOn(client, 'modifyOrders')
+
+    await expect(
+      client.updatePositionTpSl({
+        provider: 'hyperliquid',
+        address: ADDRESS,
+        position: POSITION,
+        orders: [TAKE_PROFIT, STOP_LOSS],
+        ...UNCHANGED,
+        takeProfit: null,
+      })
+    ).rejects.toMatchObject({ code: PerpsErrorCode.SDKError })
+    expect(modifyOrders).not.toHaveBeenCalled()
   })
 })
