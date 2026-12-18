@@ -62,10 +62,10 @@
     "test:unit": "vitest --run .unit.spec.ts --passWithNoTests"
   },
   "devDependencies": {
-    "@vitest/coverage-v8": "^5.1.0",
+    "@vitest/coverage-v8": "^5.1.2",
     "tsrs": "7.1.0-rc.2",
     "typescript": "~6.0.3",
-    "vitest": "^5.1.0"
+    "vitest": "^5.1.2"
   },
   "publishConfig": {
     "access": "public"

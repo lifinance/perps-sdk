@@ -88,12 +88,12 @@
     "@lifi/sdk": "4.12.1",
     "@lifi/sdk-provider-ethereum": "4.2.12",
     "@types/big.js": "^7.0.0",
-    "@vitest/coverage-v8": "^5.1.0",
+    "@vitest/coverage-v8": "^5.1.2",
     "msw": "^2.7.0",
     "tsrs": "7.1.0-rc.2",
     "typescript": "~6.0.3",
     "viem": "^2.58.7",
-    "vitest": "^5.1.0"
+    "vitest": "^5.1.2"
   },
   "publishConfig": {
     "access": "public"
