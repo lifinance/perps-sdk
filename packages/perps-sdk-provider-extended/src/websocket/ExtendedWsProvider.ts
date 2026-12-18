@@ -727,7 +727,7 @@ export class ExtendedWsProvider extends WsProviderBase<SubState> {
           account.positions.clear()
         }
         for (const position of frame.positions ?? []) {
-          if (Number(position.size) === 0) {
+          if (position.status === 'CLOSED' || Number(position.size) === 0) {
             account.positions.delete(position.market)
           } else {
             account.positions.set(position.market, position)

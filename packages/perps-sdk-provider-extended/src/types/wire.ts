@@ -32,6 +32,8 @@ export interface ExtendedBalance {
 export interface ExtendedPosition {
   id: VenueId
   market: string
+  /** The stream reports a close as `CLOSED` and keeps the last size. */
+  status?: 'OPENED' | 'CLOSED'
   side: 'LONG' | 'SHORT'
   leverage: string
   size: string

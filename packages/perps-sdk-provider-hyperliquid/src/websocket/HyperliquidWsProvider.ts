@@ -1705,7 +1705,8 @@ export class HyperliquidWsProvider extends WsProviderBase<object> {
             this.assetRegistry?.get(String(balance.token))
           ),
           total,
-          priceById
+          priceById,
+          balance.entryNtl
         ),
         locked: balance.hold,
         transferable:

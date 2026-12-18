@@ -194,6 +194,13 @@ export interface Balance {
    * `PerpsClient.getWithdrawableBalances` for that.
    */
   transferable?: DecimalString
+  /**
+   * Unrealized PnL in USD: `valueUsd` minus the venue's cost basis. Absent
+   * when the venue gives no positive cost basis or the asset has no `price`.
+   */
+  unrealizedPnl?: DecimalString
+  /** Percent (`'10'` is 10%): `unrealizedPnl ÷ cost basis × 100`, without display rounding. Absent with `unrealizedPnl`. */
+  returnOnEquity?: DecimalString
 }
 
 /**

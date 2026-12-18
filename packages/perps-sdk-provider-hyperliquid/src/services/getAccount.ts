@@ -131,7 +131,8 @@ const buildBalances = (
           ...spotBalance(
             spotAssetFromToken(b, assetRegistry.get(String(b.token))),
             total,
-            priceById
+            priceById,
+            b.entryNtl
           ),
           transferable: calculateTransferable(
             subtractDecimalString(total, hold),

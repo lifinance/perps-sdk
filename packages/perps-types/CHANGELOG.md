@@ -1,5 +1,17 @@
 # @lifi/perps-types
 
+## 33.5.0
+
+### Minor Changes
+
+- [#873](https://github.com/lifinance/perps-sdk/pull/873) [`377f6aa`](https://github.com/lifinance/perps-sdk/commit/377f6aac52bb0bb88d71825c0dff2a7e892730ae) Thanks [@mmioana](https://github.com/mmioana)! - Add the optional `unrealizedPnl` and `returnOnEquity` fields to `Balance`. Hyperliquid fills them on priced spot balances from the `entryNtl` cost basis, in the account read and in the `spotBalances` stream. A balance without a positive cost basis has neither field.
+
+## 33.4.0
+
+### Minor Changes
+
+- [#886](https://github.com/lifinance/perps-sdk/pull/886) [`91f3209`](https://github.com/lifinance/perps-sdk/commit/91f32092941fbff497eabd27f7981b1e5c9d7044) Thanks [@aaronmboyd](https://github.com/aaronmboyd)! - Lighter returns `MarketSettings.isDefault: true` when the account has no saved setting and `marginMode` and `leverage` hold the market defaults.
+
 ## 33.3.0
 
 ### Minor Changes
