@@ -3,6 +3,7 @@ import {
   PerpsErrorCode,
   type ProviderCategory,
   type ProvidersResponse,
+  type VenueFeeScheduleTier,
 } from '@lifi/perps-types'
 import { HttpResponse, http } from 'msw'
 import { assert, describe, expect, it } from 'vitest'
@@ -11,7 +12,42 @@ import {
   createPerpsClient,
   DEFAULT_API_URL,
 } from '../client/createPerpsClient.js'
-import { getBaseFeeTier, getProviders } from './getProviders.js'
+import {
+  getBaseFeeTier,
+  getProviders,
+  resolveTakerRate,
+} from './getProviders.js'
+
+describe('resolveTakerRate', () => {
+  const tier: VenueFeeScheduleTier = {
+    id: '2',
+    label: 'Tier 2',
+    threshold: '>$5M',
+    endsAt: null,
+    note: null,
+    taker: { perps: '0.00030', spot: null },
+    takerByFeeGroup: { RWA: '0.00012', promo: '0' },
+  }
+
+  it('applies the selected tier and preserves an explicit zero', () => {
+    expect(resolveTakerRate(tier, 'perps', 'RWA')).toBe('0.00012')
+    expect(resolveTakerRate(tier, 'perps', 'promo')).toBe('0')
+    expect(resolveTakerRate(tier, 'spot', 'RWA')).toBeNull()
+  })
+
+  it.each([
+    undefined,
+    'Crypto',
+    'constructor',
+  ])('keeps the trade type rate for group %s', (group) => {
+    expect(resolveTakerRate(tier, 'perps', group)).toBe('0.00030')
+  })
+
+  it('uses the trade type rate for a tier without group rates', () => {
+    const { takerByFeeGroup: _groups, ...defaults } = tier
+    expect(resolveTakerRate(defaults, 'perps', 'RWA')).toBe('0.00030')
+  })
+})
 
 describe('getProviders', () => {
   const client = createPerpsClient({
@@ -121,6 +157,23 @@ describe('getProviders', () => {
       code: PerpsErrorCode.SDKError,
       tool: key,
     })
+  })
+
+  it('uses the trade type rate when the backend sends a null group rate', async () => {
+    const provider = structuredClone(mockProviders.providers[0])
+    assert(provider.rules)
+    const tier = provider.rules.fees.schedule.tiers[0]
+    tier.taker.perps = '0.00035'
+    Object.assign(tier, { takerByFeeGroup: { RWA: null } })
+    server.use(
+      http.get(`${DEFAULT_API_URL}/providers`, () =>
+        HttpResponse.json({ providers: [provider] })
+      )
+    )
+
+    await expect(
+      getBaseFeeTier(client, provider.key, 'perps', { feeGroup: 'RWA' })
+    ).resolves.toMatchObject({ taker: '0.00035' })
   })
 
   it('uses the full range list only when the backend omits the portfolio rule', async () => {

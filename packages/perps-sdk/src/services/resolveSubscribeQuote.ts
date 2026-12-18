@@ -66,7 +66,10 @@ export async function resolveSubscribeQuote(
   // keeps it live so streamed impact/funding track the moving market.
   const [context, baseFeeTier] = await Promise.all([
     resolveQuotePrice(client, provider, market.id),
-    feeTier ?? getBaseFeeTier(client, provider, params.type),
+    feeTier ??
+      getBaseFeeTier(client, provider, params.type, {
+        feeGroup: market.feeGroup,
+      }),
   ])
   let latestContext = context
 

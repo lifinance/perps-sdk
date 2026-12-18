@@ -8,13 +8,14 @@ import type {
 } from '@lifi/perps-types'
 import { PerpsErrorCode, PositionMarginAdjustment } from '@lifi/perps-types'
 import { HttpResponse, http } from 'msw'
-import { afterEach, describe, expect, it, vi } from 'vitest'
-import { server } from '../../test/handlers.js'
+import { afterEach, assert, describe, expect, it, vi } from 'vitest'
+import { mockProviders, server } from '../../test/handlers.js'
 import {
   createPerpsClient,
   DEFAULT_API_URL,
 } from '../client/createPerpsClient.js'
 import type { SubscriptionListener } from '../websocket/types.js'
+import { resolveQuote } from './resolveQuote.js'
 import {
   QUOTE_THROTTLE_MS,
   resolveSubscribeQuote,
@@ -130,6 +131,83 @@ describe('resolveSubscribeQuote', () => {
   afterEach(() => {
     vi.useRealTimers()
     vi.restoreAllMocks()
+  })
+
+  it.each([
+    { symbol: 'SHOP', feeGroup: 'RWA', taker: '0.00015', feeUsd: '1.5' },
+    { symbol: 'BTC', feeGroup: undefined, taker: '0.00035', feeUsd: '3.5' },
+  ])('quotes the same $10,000 fee for $symbol over REST and WebSocket', async ({
+    symbol,
+    feeGroup,
+    taker,
+    feeUsd,
+  }) => {
+    const provider = structuredClone(mockProviders.providers[0])
+    provider.key = 'extended'
+    assert(provider.rules)
+    const schedule = provider.rules.fees.schedule
+    schedule.baseMaker = '0'
+    schedule.tiers[0].taker = { perps: '0.00035', spot: null }
+    schedule.tiers[0].takerByFeeGroup = { RWA: '0.00015' }
+    const marketId = `${symbol}-USD`
+    const market: PerpsMarket = {
+      ...BTC_PERP,
+      providerId: provider.key,
+      categoryId: provider.key,
+      id: marketId,
+      feeGroup,
+      baseAsset: {
+        providerId: provider.key,
+        id: symbol,
+        displaySymbol: symbol,
+        logoURI: '',
+      },
+      quoteAsset: { ...BTC_PERP.quoteAsset, providerId: provider.key },
+    }
+    const book = {
+      ...BOOK,
+      provider: provider.key,
+      marketId,
+      asks: [{ price: '100', size: '100' }],
+    }
+    const price = { provider: provider.key, marketId, markPrice: '100' }
+    server.use(
+      http.get(`${DEFAULT_API_URL}/providers`, () =>
+        HttpResponse.json({ providers: [provider] })
+      ),
+      http.get(`${DEFAULT_API_URL}/markets`, () =>
+        HttpResponse.json({ markets: [market] })
+      ),
+      http.get(`${DEFAULT_API_URL}/marketsContext`, () =>
+        HttpResponse.json({ prices: [price] })
+      ),
+      http.get(`${DEFAULT_API_URL}/orderbook`, () => HttpResponse.json(book))
+    )
+
+    const params = { ...PARAMS, symbol, size: '10000' }
+    const expected = { marketId, feeTier: { maker: '0', taker }, feeUsd }
+    await expect(
+      resolveQuote(client, provider.key, params, undefined)
+    ).resolves.toMatchObject(expected)
+
+    const onQuote = vi.fn()
+    const unsubscribe = await resolveSubscribeQuote(
+      client,
+      provider.key,
+      {
+        async subscribe(sub, listener) {
+          if (sub.channel === 'orderbook') {
+            listener(bookEvent(book))
+          }
+          return vi.fn<() => void>()
+        },
+      },
+      params,
+      undefined,
+      onQuote
+    )
+    expect(onQuote).toHaveBeenCalledWith(expect.objectContaining(expected))
+    unsubscribe()
   })
 
   it('subscribes to the orderbook and marketContext channels of the resolved market', async () => {

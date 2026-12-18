@@ -654,7 +654,16 @@ type _TransferRulesKeysRequired = Expect<
 >
 type _VenueFeeScheduleKeysRequired = Expect<AllKeysRequired<VenueFeeSchedule>>
 type _VenueFeeScheduleTierKeysRequired = Expect<
-  AllKeysRequired<VenueFeeScheduleTier>
+  Equals<
+    RequiredKeys<VenueFeeScheduleTier>,
+    Exclude<keyof VenueFeeScheduleTier, 'takerByFeeGroup'>
+  >
+>
+type _VenueFeeScheduleTierGroups = Expect<
+  Equals<
+    Pick<VenueFeeScheduleTier, 'takerByFeeGroup'>,
+    { takerByFeeGroup?: Record<string, DecimalString> }
+  >
 >
 type _MinOrderValueScopeShape = Expect<
   Equals<ProviderRuleSet['orders']['minOrderValueScope'], 'all' | 'resting'>
@@ -922,6 +931,7 @@ export type _TypeAssertions = [
   _TransferRulesKeysRequired,
   _VenueFeeScheduleKeysRequired,
   _VenueFeeScheduleTierKeysRequired,
+  _VenueFeeScheduleTierGroups,
   _MinOrderValueScopeShape,
   _TriggerMarketSlippageShape,
   _TwapChildOrdersShape,

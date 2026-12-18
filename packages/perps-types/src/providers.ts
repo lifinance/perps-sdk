@@ -179,6 +179,8 @@ export interface VenueFeeScheduleTier {
   endsAt: number | null
   /** Taker fee fraction. `null` means that the tier does not apply to the trade type. */
   taker: Record<TradeType, DecimalString | null>
+  /** Decimal fractions keyed by `Market.feeGroup`. A group cannot override a `null` trade type. */
+  takerByFeeGroup?: Record<string, DecimalString>
 }
 
 /**

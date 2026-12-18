@@ -38,7 +38,11 @@ export async function resolveQuote(
   const [{ bids, asks }, price, baseFeeTier] = await Promise.all([
     getOrderbook(client, { provider, marketId: market.id }, options),
     resolveQuotePrice(client, provider, market.id, options),
-    feeTier ?? getBaseFeeTier(client, provider, params.type, options),
+    feeTier ??
+      getBaseFeeTier(client, provider, params.type, {
+        ...options,
+        feeGroup: market.feeGroup,
+      }),
   ])
 
   return buildQuote({

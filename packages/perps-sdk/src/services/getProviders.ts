@@ -5,6 +5,7 @@ import {
   type Provider,
   type ProvidersResponse,
   type TradeType,
+  type VenueFeeScheduleTier,
 } from '@lifi/perps-types'
 import { PerpsError } from '../errors/PerpsError.js'
 import { request } from '../transport/request.js'
@@ -50,21 +51,42 @@ export async function getBaseFeeTier(
   client: PerpsSDKClient,
   provider: string,
   type: TradeType,
-  options?: SDKRequestOptions
+  options?: SDKRequestOptions & { feeGroup?: string }
 ): Promise<FeeTier> {
   const { providers } = await getProviders(client, options)
-  return resolveBaseFeeTier(providers, provider, type)
+  return resolveBaseFeeTier(providers, provider, type, options?.feeGroup)
+}
+
+/** A null default excludes the trade type even when the market group has a rate. @public */
+export function resolveTakerRate(
+  tier: VenueFeeScheduleTier,
+  type: TradeType,
+  feeGroup?: string
+): FeeTier['taker'] | null {
+  const rate = tier.taker[type]
+  const groups = tier.takerByFeeGroup
+  if (
+    rate !== null &&
+    feeGroup !== undefined &&
+    groups !== undefined &&
+    Object.hasOwn(groups, feeGroup)
+  ) {
+    return groups[feeGroup] ?? rate
+  }
+  return rate
 }
 
 /** Selects the base tier from provider metadata without another request. @public */
 export function resolveBaseFeeTier(
   providers: readonly Provider[],
   provider: string,
-  type: TradeType
+  type: TradeType,
+  feeGroup?: string
 ): FeeTier {
   const entry = providers.find(({ key }) => key === provider)
   const schedule = entry?.rules?.fees.schedule
-  const taker = schedule?.tiers[0]?.taker[type]
+  const tier = schedule?.tiers[0]
+  const taker = tier && resolveTakerRate(tier, type, feeGroup)
   if (schedule === undefined || taker == null) {
     const error = new PerpsError(
       PerpsErrorCode.SDKError,

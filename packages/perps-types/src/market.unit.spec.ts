@@ -172,6 +172,13 @@ describe('MarketContext', () => {
 })
 
 describe('BaseMarket', () => {
+  it('accepts a fee group without a change to the account category', () => {
+    expectTypeOf<Pick<Market, 'categoryId' | 'feeGroup'>>().toEqualTypeOf<{
+      categoryId: string
+      feeGroup?: string
+    }>()
+  })
+
   it('survives a JSON roundtrip', () => {
     const base: BaseMarket = perpsMarket
     const parsed = JSON.parse(JSON.stringify(base)) as BaseMarket
