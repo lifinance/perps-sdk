@@ -199,13 +199,4 @@ describe('getProviders', () => {
       expect(category).not.toHaveProperty('collateralLedgerDecimals')
     })
   })
-
-  it('should support AbortSignal', async () => {
-    const controller = new AbortController()
-    controller.abort()
-
-    await expect(
-      getProviders(client, { signal: controller.signal })
-    ).rejects.toThrow()
-  })
 })

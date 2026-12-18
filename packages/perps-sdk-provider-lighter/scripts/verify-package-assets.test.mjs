@@ -12,6 +12,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
+import './lib/validate-url.test.mjs'
 
 const packageRoot = dirname(dirname(fileURLToPath(import.meta.url)))
 

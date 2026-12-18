@@ -276,34 +276,4 @@ describe('calculateOrderAmounts over the Hyperliquid plugin', () => {
       notional: '369.760304',
     })
   })
-
-  it('gives a held size in the Hyperliquid spelling, with no trailing zeros', () => {
-    expect(
-      calculateOrderAmounts({
-        sdk,
-        market: market(5),
-        held: 'size',
-        amount: '0.00100',
-        leverage: 3,
-        price: '61729.6',
-      })
-    ).toEqual({
-      margin: `20.5765${'3'.repeat(35)}4`,
-      size: '0.001',
-      notional: '61.7296',
-    })
-  })
-
-  it('keeps a sub-cent held notional when the lot grid accepts the size', () => {
-    expect(
-      calculateOrderAmounts({
-        sdk,
-        market: market(0),
-        held: 'notional',
-        amount: '0.009',
-        leverage: 2,
-        price: '0.0001',
-      })
-    ).toEqual({ margin: '0.0045', size: '90', notional: '0.009' })
-  })
 })

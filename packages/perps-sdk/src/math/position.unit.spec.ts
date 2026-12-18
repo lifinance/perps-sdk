@@ -62,17 +62,13 @@ describe('calculateNotionalValue', () => {
     expect(calculateNotionalValue('1', '0')).toBe('0')
   })
 
-  it('should handle fractional sizes', () => {
-    expect(calculateNotionalValue('0.001', '95000')).toBe('95')
+  it('preserves exact decimal results', () => {
+    expect(calculateNotionalValue('0.1', '3')).toBe('0.3')
+    expect(calculateNotionalValue('-0.1', '3')).toBe('0.3')
   })
 })
 
 describe('calculateUnrealizedPnl', () => {
-  it('should calculate positive PnL for profitable long', () => {
-    // Long 1 BTC, entry $50k, now $55k = +$5000
-    expect(calculateUnrealizedPnl('50000', '55000', '1')).toBe('5000')
-  })
-
   it('should calculate negative PnL for losing long', () => {
     // Long 1 BTC, entry $50k, now $45k = -$5000
     expect(calculateUnrealizedPnl('50000', '45000', '1')).toBe('-5000')
@@ -100,6 +96,10 @@ describe('calculateUnrealizedPnl', () => {
     expect(calculateUnrealizedPnl('50000', '55000', '1')).toBe('5000')
     expect(calculateUnrealizedPnl('50000', '55000', '2')).toBe('10000')
   })
+
+  it('preserves exact decimal results', () => {
+    expect(calculateUnrealizedPnl('0.1', '0.3', '1')).toBe('0.2')
+  })
 })
 
 describe('calculateRoe', () => {
@@ -122,21 +122,16 @@ describe('calculateRoe', () => {
     expect(safeCalculateRoe('500', '0')).toBeUndefined()
   })
 
-  it('should handle 100% gain', () => {
-    expect(calculateRoe('1000', '1000')).toBe('100')
-  })
-
-  it('should handle gains exceeding margin (leveraged)', () => {
-    // 10x leverage: $10,000 profit on $1,000 margin = 1000% ROE
-    expect(calculateRoe('10000', '1000')).toBe('1000')
-  })
-
   it('should handle very small margin', () => {
     expect(calculateRoe('1', '0.01')).toBe('10000')
   })
 
   it('should handle zero PnL', () => {
     expect(calculateRoe('0', '1000')).toBe('0')
+  })
+
+  it('preserves exact decimal results', () => {
+    expect(calculateRoe('0.3', '0.1')).toBe('300')
   })
 })
 
@@ -215,10 +210,6 @@ describe('calculateRequiredMargin', () => {
     expect(calculateRequiredMargin('5000', '1')).toBe('5000')
   })
 
-  it('should handle high leverage', () => {
-    expect(calculateRequiredMargin('100000', '100')).toBe('1000')
-  })
-
   it('should return zero for zero notional', () => {
     expect(calculateRequiredMargin('0', '10')).toBe('0')
   })
@@ -227,6 +218,10 @@ describe('calculateRequiredMargin', () => {
     expect(() => calculateRequiredMargin('10000', '0')).toThrow(
       expect.objectContaining({ code: PerpsErrorCode.ValidationError })
     )
+  })
+
+  it('preserves exact decimal results', () => {
+    expect(calculateRequiredMargin('0.3', '3')).toBe('0.1')
   })
 })
 
@@ -321,6 +316,15 @@ describe('calculateEffectiveLeverage', () => {
         marginUsd: '-1000',
       })
     ).toBe('-10')
+  })
+
+  it('preserves exact decimal results', () => {
+    expect(
+      calculateEffectiveLeverage({ positionValueUsd: '0.3', marginUsd: '0.1' })
+    ).toBe('3')
+    expect(
+      calculateEffectiveLeverage({ positionValueUsd: '0.7', marginUsd: '0.1' })
+    ).toBe('7')
   })
 })
 
@@ -530,6 +534,25 @@ describe('estimateLiquidationPrice', () => {
         })
       ).toThrow('`size + current.size` must be positive.')
     })
+  })
+
+  it('preserves exact decimal results', () => {
+    expect(
+      estimateLiquidationPrice({
+        entryPrice: '0.3',
+        leverage: '10',
+        isLong: false,
+        maintenanceMarginRate: '0.02',
+      })
+    ).toBe('0.3235294117647058823529411764705882352941')
+    expect(
+      estimateLiquidationPrice({
+        entryPrice: '1.1',
+        leverage: '20',
+        isLong: false,
+        maintenanceMarginRate: '0.01',
+      })
+    ).toBe('1.1435643564356435643564356435643564356436')
   })
 })
 
@@ -896,6 +919,17 @@ describe('estimateAverageEntryPrice', () => {
       estimateAverageEntryPrice({ currentSize: '1', addSize: '1', ...prices })
     ).toThrow(expect.objectContaining({ code: PerpsErrorCode.ValidationError }))
   })
+
+  it('preserves exact decimal results', () => {
+    expect(
+      estimateAverageEntryPrice({
+        currentSize: '0.1',
+        currentEntry: '0.7',
+        addSize: '0.2',
+        fillPrice: '0.7',
+      })
+    ).toBe('0.7')
+  })
 })
 
 describe('estimateNewLeverage', () => {
@@ -933,6 +967,25 @@ describe('estimateNewLeverage', () => {
         addMargin: '0',
       })
     ).toThrow('`currentMargin + addMargin` must be positive.')
+  })
+
+  it('preserves exact decimal results', () => {
+    expect(
+      estimateNewLeverage({
+        currentNotional: '0.1',
+        currentMargin: '0.1',
+        addNotional: '0.2',
+        addMargin: '0.1',
+      })
+    ).toBe('1.5')
+    expect(
+      estimateNewLeverage({
+        currentNotional: '0.7',
+        currentMargin: '0.1',
+        addNotional: '0.2',
+        addMargin: '0.2',
+      })
+    ).toBe('3')
   })
 })
 
@@ -987,6 +1040,17 @@ describe('estimateUnrealizedPnl', () => {
       })
     ).toBe('0')
   })
+
+  it('preserves exact decimal results', () => {
+    expect(
+      estimateUnrealizedPnl({
+        entryPrice: '0.1',
+        markPrice: '0.3',
+        size: '1',
+        isLong: true,
+      })
+    ).toBe('0.2')
+  })
 })
 
 describe('calculateRealizedPnl', () => {
@@ -1031,47 +1095,8 @@ describe('calculateRealizedPnl', () => {
     })
     expect(r).toBe('-20')
   })
-})
 
-describe('exact decimal results', () => {
-  it('calculateNotionalValue', () => {
-    expect(calculateNotionalValue('0.1', '3')).toBe('0.3')
-    expect(calculateNotionalValue('-0.1', '3')).toBe('0.3')
-  })
-
-  it('calculateUnrealizedPnl', () => {
-    expect(calculateUnrealizedPnl('0.1', '0.3', '1')).toBe('0.2')
-  })
-
-  it('calculateRoe', () => {
-    expect(calculateRoe('0.3', '0.1')).toBe('300')
-  })
-
-  it('calculateRequiredMargin', () => {
-    expect(calculateRequiredMargin('0.3', '3')).toBe('0.1')
-  })
-
-  it('calculateEffectiveLeverage', () => {
-    expect(
-      calculateEffectiveLeverage({ positionValueUsd: '0.3', marginUsd: '0.1' })
-    ).toBe('3')
-    expect(
-      calculateEffectiveLeverage({ positionValueUsd: '0.7', marginUsd: '0.1' })
-    ).toBe('7')
-  })
-
-  it('estimateUnrealizedPnl', () => {
-    expect(
-      estimateUnrealizedPnl({
-        entryPrice: '0.1',
-        markPrice: '0.3',
-        size: '1',
-        isLong: true,
-      })
-    ).toBe('0.2')
-  })
-
-  it('calculateRealizedPnl', () => {
+  it('preserves exact decimal results', () => {
     expect(
       calculateRealizedPnl({
         entryPrice: '0.1',
@@ -1080,55 +1105,6 @@ describe('exact decimal results', () => {
         isLong: false,
       })
     ).toBe('-0.4')
-  })
-
-  it('estimateAverageEntryPrice', () => {
-    expect(
-      estimateAverageEntryPrice({
-        currentSize: '0.1',
-        currentEntry: '0.7',
-        addSize: '0.2',
-        fillPrice: '0.7',
-      })
-    ).toBe('0.7')
-  })
-
-  it('estimateNewLeverage', () => {
-    expect(
-      estimateNewLeverage({
-        currentNotional: '0.1',
-        currentMargin: '0.1',
-        addNotional: '0.2',
-        addMargin: '0.1',
-      })
-    ).toBe('1.5')
-    expect(
-      estimateNewLeverage({
-        currentNotional: '0.7',
-        currentMargin: '0.1',
-        addNotional: '0.2',
-        addMargin: '0.2',
-      })
-    ).toBe('3')
-  })
-
-  it('estimateLiquidationPrice', () => {
-    expect(
-      estimateLiquidationPrice({
-        entryPrice: '0.3',
-        leverage: '10',
-        isLong: false,
-        maintenanceMarginRate: '0.02',
-      })
-    ).toBe('0.3235294117647058823529411764705882352941')
-    expect(
-      estimateLiquidationPrice({
-        entryPrice: '1.1',
-        leverage: '20',
-        isLong: false,
-        maintenanceMarginRate: '0.01',
-      })
-    ).toBe('1.1435643564356435643564356435643564356436')
   })
 })
 

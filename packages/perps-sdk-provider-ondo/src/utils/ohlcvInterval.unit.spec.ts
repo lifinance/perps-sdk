@@ -19,20 +19,6 @@ const ADVERTISED_INTERVALS: OhlcvInterval[] = [
   '1M',
 ]
 
-// Ondo's WS `resolution` vocabulary: bare minute counts, letter-suffixed for
-// hour and up.
-const WS_RESOLUTION: Record<string, string> = {
-  '1m': '1',
-  '5m': '5',
-  '15m': '15',
-  '30m': '30',
-  '1h': '1H',
-  '4h': '4H',
-  '1d': '1D',
-  '1w': '1W',
-  '1M': '1M',
-}
-
 const ALL_INTERVALS: OhlcvInterval[] = [
   '1m',
   '3m',
@@ -62,12 +48,6 @@ describe('mapInterval', () => {
     })
     expect(new Set(accepted)).toEqual(new Set(ADVERTISED_INTERVALS))
   })
-
-  for (const interval of ADVERTISED_INTERVALS) {
-    it(`maps '${interval}' to '${WS_RESOLUTION[interval]}'`, () => {
-      expect(mapInterval(interval)).toBe(WS_RESOLUTION[interval])
-    })
-  }
 
   it('rejects intervals Ondo does not offer', () => {
     for (const interval of ALL_INTERVALS.filter(

@@ -9,6 +9,8 @@ import {
   OndoSessionExpiredError,
 } from './apiClient.js'
 
+import { ondoErrorFromBody } from './ondoErrorCode.js'
+
 const BASE_URL = 'https://api.ondoperps-sandbox.xyz'
 
 const AUTH_TOKEN_FIXTURE: OndoAuthToken = {
@@ -770,5 +772,16 @@ describe('OndoApiClient', () => {
       await expect(call(client)).rejects.toBe(reason)
       expect(fetchImpl).toHaveBeenCalledTimes(1)
     })
+  })
+})
+
+describe('ondoErrorFromBody', () => {
+  it.each([
+    undefined,
+    'post_only_has_match',
+    'api_key_not_found',
+    'INSUFFICIENT_MARGIN',
+  ])('returns undefined for %s', (errorCode) => {
+    expect(ondoErrorFromBody(errorCode)).toBeUndefined()
   })
 })

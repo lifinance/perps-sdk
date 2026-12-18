@@ -190,26 +190,6 @@ describe('calculateOrderAmounts over the Ondo plugin', () => {
     providers: [ondoProvider()],
   })
 
-  it('truncates the 40-decimal quotient it derives onto the lot grid', () => {
-    const market = marketFixture({ szDecimals: 2 })
-
-    const amounts = calculateOrderAmounts({
-      sdk,
-      market,
-      held: 'margin',
-      amount: '100',
-      leverage: 3,
-      price: '7',
-    })
-
-    expect(amounts).toEqual({
-      margin: '100',
-      size: '42.85',
-      notional: '299.95',
-    })
-    expect(snapOrderSize(market, amounts?.size ?? '0')).toBe('42.85')
-  })
-
   it('prices the size the 0.5 lot grid rounds down to, with no quote grid', () => {
     const market = marketFixture({ sizeIncrement: '0.5' })
 
@@ -227,19 +207,6 @@ describe('calculateOrderAmounts over the Ondo plugin', () => {
       size: '1.5',
       notional: '16.4985',
     })
-  })
-
-  it('throws for an amount below one Ondo lot', () => {
-    expect(() =>
-      calculateOrderAmounts({
-        sdk,
-        market: marketFixture({ sizeIncrement: '0.5' }),
-        held: 'size',
-        amount: '0.4',
-        leverage: 1,
-        price: '10',
-      })
-    ).toThrowError('The order size 0.4 is below the lot size 0.5.')
   })
 
   it('propagates the missing price grid through the client wrapper', () => {

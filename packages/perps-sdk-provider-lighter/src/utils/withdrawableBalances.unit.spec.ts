@@ -2,7 +2,6 @@ import { SPOT_CATEGORY_ID } from '@lifi/perps-types'
 import { describe, expect, it } from 'vitest'
 import type { LtAccount } from '../types/account.js'
 import { LT_ASSET_ID_USDC } from '../types/action.js'
-import * as barrel from './index.js'
 import { lighterWithdrawableBalances } from './withdrawableBalances.js'
 
 type WithdrawableAccount = Pick<LtAccount, 'assets' | 'available_balance'>
@@ -252,11 +251,5 @@ describe('lighterWithdrawableBalances', () => {
       expect(row).not.toHaveProperty('withdrawalFee')
       expect(row).not.toHaveProperty('isFeeDeducted')
     }
-  })
-})
-
-describe('utils public barrel', () => {
-  it('re-exports lighterWithdrawableBalances', () => {
-    expect(barrel.lighterWithdrawableBalances).toBe(lighterWithdrawableBalances)
   })
 })

@@ -43,6 +43,12 @@
           }
         }
       },
+      "nursery": {
+        "noExcessiveLinesPerFile": {
+          "level": "error",
+          "options": { "maxLines": 1000, "skipBlankLines": false }
+        }
+      },
       "performance": {
         "noBarrelFile": "error",
         "noReExportAll": "error"
@@ -77,6 +83,33 @@
     }
   },
   "overrides": [
+    {
+      "includes": ["**/*.spec.ts"],
+      "linter": {
+        "rules": {
+          "nursery": {
+            "noExcessiveLinesPerFile": {
+              "level": "error",
+              "options": { "maxLines": 2000, "skipBlankLines": false }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": [
+        "packages/perps-sdk/src/client/PerpsClient.ts",
+        "packages/perps-sdk-provider-extended/src/ExtendedProvider.ts",
+        "packages/perps-sdk-provider-hyperliquid/src/websocket/HyperliquidWsProvider.ts",
+        "packages/perps-sdk-provider-lighter/src/LighterProvider.ts",
+        "packages/perps-sdk-provider-lighter/src/websocket/LighterWsProvider.ts",
+        "packages/perps-sdk-provider-ondo/src/OndoProvider.ts",
+        "packages/perps-sdk-provider-ondo/src/websocket/OndoWsProvider.ts"
+      ],
+      "linter": {
+        "rules": { "nursery": { "noExcessiveLinesPerFile": "off" } }
+      }
+    },
     {
       "includes": ["**/*.spec.ts", "**/*.handlers.ts"],
       "linter": {

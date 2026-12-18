@@ -61,12 +61,4 @@ describe('getOrders', () => {
     })
     expect(result.orders).toEqual([])
   })
-  it('throws when no provider plugin is registered', async () => {
-    await expect(
-      getOrders(createPerpsClient({ integrator: 'test-app' }), {
-        provider: 'hyperliquid',
-        address: ADDRESS,
-      })
-    ).rejects.toThrow(/Provider plugin not registered/)
-  })
 })

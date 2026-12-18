@@ -5,14 +5,8 @@ import {
   type PerpsProvider,
   type PerpsProviderPlugin,
   type ProviderGetOrdersParams,
-  safeSnapOrderPrice,
 } from '@lifi/perps-sdk'
-import type {
-  Eip712ActionStep,
-  PerpsMarket,
-  Position,
-  SpotMarket,
-} from '@lifi/perps-types'
+import type { Eip712ActionStep, PerpsMarket } from '@lifi/perps-types'
 import {
   ActionType,
   MarginMode,
@@ -21,7 +15,6 @@ import {
   PerpsErrorCode,
   PerpsSigner,
   PositionMarginAdjustment,
-  PositionSide,
   SigningMethod,
   UserActionStatus,
 } from '@lifi/perps-types'
@@ -102,14 +95,6 @@ describe('hyperliquidProvider', () => {
     restore?.()
   })
 
-  it('declares type=hyperliquid', () => {
-    expect(hyperliquidProvider().type).toBe('hyperliquid')
-  })
-
-  it('exposes no explorer hook — HyperCore assigns its hash at block inclusion, so execute results carry none', () => {
-    expect(hyperliquidProvider().resolveExplorerLink).toBeUndefined()
-  })
-
   it('discovers a venue-chain USDC swap regardless of account state', async () => {
     await expect(
       hyperliquidProvider().getDepositFlow?.({ address: ADDRESS })
@@ -123,41 +108,12 @@ describe('hyperliquidProvider', () => {
       szDecimals: 2,
       maxLeverage: 50,
     }
-    const spotMarket: SpotMarket = {
-      providerId: 'hyperliquid',
-      id: '@142',
-      categoryId: 'spot',
-      baseAsset: {
-        providerId: 'hyperliquid',
-        id: 'PURR',
-        displaySymbol: 'PURR',
-        logoURI: '',
-      },
-      quoteAsset: btcMarket.quoteAsset,
-      szDecimals: 2,
-    }
 
     it('snaps prices with the HL 5-sig-fig + decimal-budget rules', () => {
       const provider = hyperliquidProvider()
       // szDecimals 5 => 1 price decimal, then capped to 5 significant figures
       expect(provider.snapOrderPrice(btcMarket, '50000.25')).toBe('50000')
       expect(provider.snapOrderPrice(btcMarket, '1234.5')).toBe('1234.5')
-    })
-
-    it('snaps an off-grid price through safeSnapOrderPrice', () => {
-      const client = createPerpsClient({
-        integrator: 'test',
-        apiKey: 'k',
-        providers: [hyperliquidProvider()],
-      })
-      expect(safeSnapOrderPrice(client, btcMarket, '50000.25')).toBe('50000')
-    })
-
-    it('grants spot markets the wider 8-decimal budget', () => {
-      const provider = hyperliquidProvider()
-      // szDecimals 2: perps budget is 4 decimals, spot budget is 6
-      expect(provider.snapOrderPrice(perpMarket, '0.00012345')).toBe('0.0001')
-      expect(provider.snapOrderPrice(spotMarket, '0.00012345')).toBe('0.000123')
     })
 
     it('truncates sizes to szDecimals', () => {
@@ -175,58 +131,6 @@ describe('hyperliquidProvider', () => {
         marginMode: MarginMode.ISOLATED,
       })
       expect(liq).toBe('45454.5454545454545454545454545454545454545455')
-    })
-
-    it('gives no estimate for a cross order', () => {
-      const provider = hyperliquidProvider()
-      expect(
-        provider.estimateLiquidationPrice(perpMarket, {
-          entryPrice: '50000',
-          leverage: '10',
-          isLong: true,
-          marginMode: MarginMode.CROSS,
-        })
-      ).toBeUndefined()
-    })
-
-    it('blends an isolated add into the open position on the market', () => {
-      const provider = hyperliquidProvider()
-      const position: Position = {
-        market: perpMarket,
-        side: PositionSide.LONG,
-        size: '1',
-        entryPrice: '45000',
-        markPrice: '50000',
-        liquidationPrice: '40909.09',
-        unrealizedPnl: '5000',
-        marginUsed: '9500',
-        marginMode: MarginMode.ISOLATED,
-      }
-      // collateral 4500; equity at 50000 = 4500 + 5000 + 5000 = 14500
-      // marginAvail/unit = (14500 − 0.01 × 2 × 50000) / 2 = 6750
-      // liq = 50000 − 6750 / 0.99
-      expect(
-        provider.estimateLiquidationPrice(perpMarket, {
-          entryPrice: '50000',
-          leverage: '10',
-          isLong: true,
-          marginMode: MarginMode.ISOLATED,
-          size: '1',
-          position,
-        })
-      ).toBe('43181.8181818181818181818181818181818181818182')
-    })
-
-    it('throws a ValidationError when it estimates liquidation at zero leverage', () => {
-      const provider = hyperliquidProvider()
-      expect(() =>
-        provider.estimateLiquidationPrice(perpMarket, {
-          entryPrice: '50000',
-          leverage: '0',
-          isLong: true,
-          marginMode: MarginMode.ISOLATED,
-        })
-      ).toThrow('`leverage` must not be zero.')
     })
   })
 

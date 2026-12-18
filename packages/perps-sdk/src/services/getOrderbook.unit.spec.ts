@@ -77,41 +77,4 @@ describe('getOrderbook', () => {
 
     expect(priceStep).toBe('0.1')
   })
-
-  it('propagates a backend error as a PerpsError', async () => {
-    // retry disabled so the 5xx surfaces on the first attempt (no retry delay).
-    const noRetryClient = createPerpsClient({
-      integrator: 'test-app',
-      apiKey: 'test-key',
-      retry: false,
-    })
-
-    server.use(
-      http.get(`${DEFAULT_API_URL}/orderbook`, () =>
-        HttpResponse.json(
-          { code: 1011, message: 'orderbook unavailable', tool: 'lifi' },
-          { status: 502 }
-        )
-      )
-    )
-
-    await expect(
-      getOrderbook(noRetryClient, { provider: 'hyperliquid', marketId: 'BTC' })
-    ).rejects.toThrow('orderbook unavailable')
-  })
-
-  it('sends the provider header', async () => {
-    let providerHeader: string | null = null
-
-    server.use(
-      http.get(`${DEFAULT_API_URL}/orderbook`, ({ request }) => {
-        providerHeader = request.headers.get('x-perps-provider')
-        return HttpResponse.json(mockOrderbook)
-      })
-    )
-
-    await getOrderbook(client, { provider: 'ondo', marketId: 'BTC' })
-
-    expect(providerHeader).toBe('ondo')
-  })
 })

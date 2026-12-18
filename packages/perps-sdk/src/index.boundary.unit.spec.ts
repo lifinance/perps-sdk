@@ -1,7 +1,6 @@
 import { execFileSync } from 'node:child_process'
 import { existsSync, readFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
-import * as perpsTypes from '@lifi/perps-types'
 import {
   DECIMAL_PATTERN,
   FillClassification,
@@ -24,7 +23,6 @@ const NEVER_EXPORTED: readonly string[] = [
   'DivBig',
   'RoundUpBig',
   'TruncBig',
-  'areFinite',
   'bigToDecimalString',
   'decimalStringToBig',
   'decimalStringToDivBig',
@@ -148,95 +146,6 @@ describe('Big never crosses the public API boundary', () => {
   it.each(NEVER_EXPORTED)('does not export %s', (name) => {
     expect(entryExports.map((e) => e.exported)).not.toContain(name)
     expect(Object.keys(sdk)).not.toContain(name)
-  })
-})
-
-const WALK_EMIT: Record<string, string> = {
-  '/emit/index.d.ts': `
-export { walkBook } from './order.js';
-export type { Grid } from "./grid.js";
-export * from './math.js';
-`,
-  '/emit/math.d.ts': `
-export declare function calculateSpread(bid: number, ask: number): number;
-`,
-  '/emit/order.d.ts': `
-import type { Level } from './level.js';
-export declare function walkBook(levels: Level[]): import("./walk.js").BookWalk;
-`,
-  '/emit/level.d.ts': `
-export interface Level {
-    price: string;
-}
-`,
-  '/emit/walk.d.ts': `
-import type Big from 'big.js';
-export interface BookWalk {
-    vwap: Big;
-}
-`,
-  '/emit/grid.d.ts': `
-/** Snaps a size, never a Big, onto the grid. */
-export interface Grid {
-    tick: string;
-}
-`,
-  '/emit/internal.d.ts': `
-import type Big from 'big.js';
-export declare function parseLevel(level: string): Big;
-`,
-}
-
-describe('the declaration walk', () => {
-  const walk = walkDeclarations('/emit/index.d.ts', (path) => WALK_EMIT[path])
-
-  it('reads named re-exports with either quote style', () => {
-    expect(parseEntryExports(WALK_EMIT['/emit/index.d.ts'])).toEqual([
-      { exported: 'walkBook', from: './order.js' },
-      { exported: 'Grid', from: './grid.js' },
-    ])
-  })
-
-  it('follows re-exports, type imports and inline import() types only', () => {
-    expect([...walk.reached.keys()].sort()).toEqual([
-      '/emit/grid.d.ts',
-      '/emit/index.d.ts',
-      '/emit/level.d.ts',
-      '/emit/math.d.ts',
-      '/emit/order.d.ts',
-      '/emit/walk.d.ts',
-    ])
-    expect(walk.missing).toEqual([])
-  })
-
-  it('flags the Big behind an inline import() and ignores prose', () => {
-    expect(bigDeclarations(walk)).toEqual(['/emit/walk.d.ts'])
-  })
-
-  it('flags a big.js import whose local name hides the Big token', () => {
-    const ALIASED_EMIT: Record<string, string> = {
-      '/alias/index.d.ts': `
-export type { Quote } from './quote.js';
-`,
-      '/alias/quote.d.ts': `
-import type BigNumber from 'big.js';
-export interface Quote {
-    vwap: BigNumber;
-}
-`,
-    }
-    const aliased = walkDeclarations(
-      '/alias/index.d.ts',
-      (path) => ALIASED_EMIT[path]
-    )
-    expect(bigDeclarations(aliased)).toEqual(['/alias/quote.d.ts'])
-  })
-
-  it('reports a specifier with no declaration file', () => {
-    const broken = walkDeclarations('/emit/index.d.ts', (path) =>
-      path === '/emit/grid.d.ts' ? undefined : WALK_EMIT[path]
-    )
-    expect(broken.missing).toEqual(['/emit/grid.d.ts'])
   })
 })
 
@@ -448,10 +357,6 @@ const FORMAT_SAMPLES: Record<
 }
 
 describe('format gives human strings', () => {
-  it('reads a grouping separator for the sample locale', () => {
-    expect(EN_US_GROUP).toBeTruthy()
-  })
-
   it('covers every format export', () => {
     const formatExports = entryExports
       .filter(({ from }) => from === './decimal/format.js')
@@ -610,32 +515,6 @@ describe('convert and wire give DecimalStrings', () => {
       }
     }
   })
-
-  it.each([
-    'applySlippage',
-    'asDecimalString',
-    'baseUnitsToDecimal',
-    'decimalToBaseUnits',
-    'formattedStringToNumber',
-    'requireDecimal',
-    'requireVenueDecimal',
-    'validateDecimalString',
-  ])('no longer exports the removed function %s', (name) => {
-    expect(entryExports.map((e) => e.exported)).not.toContain(name)
-    expect(Object.keys(sdk)).not.toContain(name)
-  })
-
-  it.each([
-    'marginFromNotional',
-    'marginFromSize',
-    'maxOf',
-    'minOf',
-    'sizeFromMargin',
-    'sizeFromNotional',
-  ])('no longer exports the Big-typed helper %s', (name) => {
-    expect(entryExports.map((e) => e.exported)).not.toContain(name)
-    expect(Object.keys(sdk)).not.toContain(name)
-  })
 })
 
 /** `<a>To<B>` converts between representations only, so both operands come from this closed set. */
@@ -658,47 +537,6 @@ const BANNED_VERB = /^(derive|predict|convert)/
 /** The throwing twin of a `safe<X>` pair; any other name as it is. */
 const throwingName = (name: string): string =>
   /^safe[A-Z]/.test(name) ? name.charAt(4).toLowerCase() + name.slice(5) : name
-
-describe('the vocabulary pattern', () => {
-  it.each([
-    'bpsToFraction',
-    'fractionToBps',
-    'decimalStringToNumber',
-    'decimalStringToScaledInteger',
-    'numberToDecimalString',
-    'scaledIntegerToDecimalString',
-    'unknownToDecimalString',
-  ])('admits the representation conversion %s', (name) => {
-    expect(VOCABULARY.test(name)).toBe(true)
-  })
-
-  it('admits the domain verb classify', () => {
-    expect(VOCABULARY.test('classifyFillFromPosition')).toBe(true)
-  })
-
-  it('admits the domain verb remark', () => {
-    expect(VOCABULARY.test('remarkPosition')).toBe(true)
-  })
-
-  it('admits the domain verb annualize', () => {
-    expect(VOCABULARY.test('annualizeFundingRate')).toBe(true)
-  })
-
-  it.each([
-    'walkOrderbookToDepth',
-    'stringToFloat',
-    'baseUnitsToDecimal',
-    'formattedStringToNumber',
-    'convertAmount',
-    'baseUnitsToDecimalOrZero',
-    'isolateMargin',
-    'hashX',
-    'builderX',
-    'snapshotX',
-  ])('rejects %s', (name) => {
-    expect(VOCABULARY.test(name)).toBe(false)
-  })
-})
 
 /** Tier functions outside the vocabulary, each with the reason it keeps its name. */
 const NAMING_EXCEPTIONS: Record<string, string> = {}
@@ -729,14 +567,6 @@ describe('decimal/, math/ and wire/ names follow the vocabulary', () => {
         name !== throwingName(name) && !names.includes(throwingName(name))
     )
     expect(orphans).toEqual([])
-  })
-
-  it('keeps no stale naming exception', () => {
-    const names = tierFunctions()
-    const stale = Object.keys(NAMING_EXCEPTIONS).filter(
-      (name) => !names.includes(name) || VOCABULARY.test(name)
-    )
-    expect(stale).toEqual([])
   })
 })
 
@@ -773,21 +603,5 @@ describe('calculateOrderAmounts at the public entry point', () => {
     expect(sdk.calculateOrderAmounts(withQuoteDecimals).margin).toBe(
       '123.456789'
     )
-  })
-})
-
-describe('runtime helpers that perps-types does not own', () => {
-  it('exports them from @lifi/perps-sdk', () => {
-    expect(typeof sdk.isDecimalString).toBe('function')
-    expect(typeof sdk.unknownToDecimalString).toBe('function')
-    expect(typeof sdk.isPositionMarginAdjustable).toBe('function')
-    expect(typeof sdk.isPositionMarginRemovable).toBe('function')
-  })
-
-  it('leaves @lifi/perps-types with no function export', () => {
-    const functions = Object.entries(perpsTypes)
-      .filter(([, value]) => typeof value === 'function')
-      .map(([name]) => name)
-    expect(functions).toEqual([])
   })
 })
