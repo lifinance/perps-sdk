@@ -1,5 +1,14 @@
 # @lifi/perps-sdk-provider-extended
 
+## 3.1.1
+
+### Patch Changes
+
+- [#892](https://github.com/lifinance/perps-sdk/pull/892) [`b1e609a`](https://github.com/lifinance/perps-sdk/commit/b1e609a2e8c8cc82aa1540ef33b0d669618a4d5d) Thanks [@Kayanski](https://github.com/Kayanski)! - The Extended `positions` stream drops a position when Extended reports it `CLOSED`. Extended keeps the last size on a closed position, so closed positions stayed in the streamed list until the next snapshot.
+
+- Updated dependencies [[`377f6aa`](https://github.com/lifinance/perps-sdk/commit/377f6aac52bb0bb88d71825c0dff2a7e892730ae)]:
+  - @lifi/perps-types@33.5.0
+
 ## 3.1.0
 
 ### Minor Changes
