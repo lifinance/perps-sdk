@@ -5,18 +5,22 @@ import type {
   CreateReferralCodeParams as ActionCreateReferralCodeParams,
   ActionParamsMap,
   PlaceTwapOrderParams as ActionPlaceTwapOrderParams,
+  ActionResult,
   ActionStep,
   ActionType,
   DecimalString,
+  ExecuteActionResponse,
   MarketRef,
   MetaActionType,
   ModifyOrderInput,
   OnboardParams,
+  Order,
   OrderSide,
   OrderType,
   PerpsErrorCode,
   PortfolioHistoryBounds,
   PortfolioHistoryRange,
+  Position,
   SetupAction,
   SetupOption,
   TimeInForce,
@@ -283,6 +287,53 @@ export interface ModifyOrdersParams {
   modifications: ModifyOrderInput[]
   /** Market context for per-market order ids; use the order's opaque `market.id`. */
   assetId?: string
+}
+
+/**
+ * Parameters for {@link PerpsClient.updatePositionTpSl}: the complete desired
+ * take-profit and stop-loss state of an open position.
+ *
+ * @public
+ */
+export interface UpdatePositionTpSlParams {
+  provider: string
+  address: Address
+  position: Position
+  /** The account's working orders, as `getOrders` returns them. */
+  orders: Order[]
+  /** The desired take-profit leg, or `null` to remove it. */
+  takeProfit: TriggerOrderInput | null
+  /** The desired stop-loss leg, or `null` to remove it. */
+  stopLoss: TriggerOrderInput | null
+}
+
+/**
+ * Outcome of {@link PerpsClient.updatePositionTpSl}:
+ * - `unchanged`: the desired state matches the open orders, so nothing was sent.
+ * - `applied`: the venue took every action.
+ * - `partial`: the venue took some actions and refused a later one.
+ * - `failed`: the venue took no action.
+ * - `indeterminate`: the venue may have taken an action; read the orders again.
+ *
+ * @public
+ */
+export type PositionTpSlUpdateStatus =
+  | 'unchanged'
+  | 'applied'
+  | 'partial'
+  | 'failed'
+  | 'indeterminate'
+
+/**
+ * Result of {@link PerpsClient.updatePositionTpSl}. `results` holds every
+ * action result in send order.
+ *
+ * @public
+ */
+export interface UpdatePositionTpSlResponse extends ExecuteActionResponse {
+  status: PositionTpSlUpdateStatus
+  /** The result that stopped the update. Absent when it succeeded, or when the venue answered with no result. */
+  failure?: ActionResult
 }
 
 /**
