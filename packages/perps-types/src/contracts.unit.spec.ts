@@ -432,6 +432,13 @@ type _CollateralLedgerDecimalsIsOptional = Expect<
   >
 >
 
+type _AccountConfigProviders = Expect<
+  Equals<
+    AccountConfig['provider'],
+    'hyperliquid' | 'lighter' | 'lighter-rh' | 'ondo' | 'extended'
+  >
+>
+
 type _NarrowHl = Expect<
   Equals<
     Extract<AccountConfig, { provider: 'hyperliquid' }>,
@@ -706,6 +713,7 @@ export type _TypeAssertions = [
   _TradeNoticeOptional,
   _CollateralLedgerDecimalsShape,
   _CollateralLedgerDecimalsIsOptional,
+  _AccountConfigProviders,
   _NarrowHl,
   _NarrowLighter,
   _AccountResponseConfig,

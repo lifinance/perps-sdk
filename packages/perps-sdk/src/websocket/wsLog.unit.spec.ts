@@ -6,6 +6,18 @@ describe('wsLog', () => {
     vi.restoreAllMocks()
   })
 
+  it('truncates an oversized malformed frame and reports its original length', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const raw = 'x'.repeat(1000)
+
+    wsLog.parseFailure('lighter', raw)
+
+    const payload = warn.mock.calls[0][1]
+    expect(payload.length).toBeLessThan(raw.length)
+    expect(payload).toContain(raw.slice(0, 512))
+    expect(payload).toContain('1000 chars')
+  })
+
   describe('skippedRow', () => {
     it('warns once for each provider, row, field and market, whatever the value', () => {
       const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
