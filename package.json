@@ -53,7 +53,7 @@
     "fallow": "3.54.0",
     "tsrs": "7.1.0-rc.2",
     "typescript": "~6.0.3",
-    "vite": "^7.3.8"
+    "vite": "^8.4.4"
   },
   "publishConfig": {
     "access": "public"
