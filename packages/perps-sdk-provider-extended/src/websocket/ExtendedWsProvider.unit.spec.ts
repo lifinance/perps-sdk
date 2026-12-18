@@ -644,7 +644,7 @@ describe('ExtendedWsProvider', () => {
       feed(
         frame('account.330870', 3, 'ACCOUNT.POSITION', {
           isSnapshot: false,
-          positions: [{ ...OPEN_POSITION, size: '0' }],
+          positions: [{ ...OPEN_POSITION, status: 'CLOSED' }],
         })
       )
 
