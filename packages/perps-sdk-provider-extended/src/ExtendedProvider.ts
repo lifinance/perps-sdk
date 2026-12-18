@@ -502,19 +502,27 @@ export const extendedProvider = (
       if (isSpotCategory(market.categoryId)) {
         return getBaseFeeTier(client, EXTENDED_PROVIDER_KEY, 'spot', opts)
       }
-      const [{ providers }, { feeGroup }] = await Promise.all([
+      const [{ providers }, selected] = await Promise.all([
         getProviders(client, opts),
         getMarket(
           client,
           { provider: EXTENDED_PROVIDER_KEY, marketId: market.marketId },
           opts
-        ),
+        ).catch((error: unknown) => {
+          if (
+            error instanceof PerpsError &&
+            error.code === PerpsErrorCode.MarketNotFound
+          ) {
+            return undefined
+          }
+          throw error
+        }),
       ])
       return resolveBaseFeeTier(
         providers,
         EXTENDED_PROVIDER_KEY,
         'perps',
-        feeGroup
+        selected?.feeGroup
       )
     },
 

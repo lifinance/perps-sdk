@@ -159,6 +159,23 @@ describe('getProviders', () => {
     })
   })
 
+  it('uses the trade type rate when the backend sends a null group rate', async () => {
+    const provider = structuredClone(mockProviders.providers[0])
+    assert(provider.rules)
+    const tier = provider.rules.fees.schedule.tiers[0]
+    tier.taker.perps = '0.00035'
+    Object.assign(tier, { takerByFeeGroup: { RWA: null } })
+    server.use(
+      http.get(`${DEFAULT_API_URL}/providers`, () =>
+        HttpResponse.json({ providers: [provider] })
+      )
+    )
+
+    await expect(
+      getBaseFeeTier(client, provider.key, 'perps', { feeGroup: 'RWA' })
+    ).resolves.toMatchObject({ taker: '0.00035' })
+  })
+
   it('uses the full range list only when the backend omits the portfolio rule', async () => {
     const base = mockProviders.providers[0]
     assert(base.rules !== null)

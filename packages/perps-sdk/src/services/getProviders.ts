@@ -51,11 +51,10 @@ export async function getBaseFeeTier(
   client: PerpsSDKClient,
   provider: string,
   type: TradeType,
-  options?: SDKRequestOptions,
-  feeGroup?: string
+  options?: SDKRequestOptions & { feeGroup?: string }
 ): Promise<FeeTier> {
   const { providers } = await getProviders(client, options)
-  return resolveBaseFeeTier(providers, provider, type, feeGroup)
+  return resolveBaseFeeTier(providers, provider, type, options?.feeGroup)
 }
 
 /** A null default excludes the trade type even when the market group has a rate. @public */
@@ -72,7 +71,7 @@ export function resolveTakerRate(
     groups !== undefined &&
     Object.hasOwn(groups, feeGroup)
   ) {
-    return groups[feeGroup]
+    return groups[feeGroup] ?? rate
   }
   return rate
 }

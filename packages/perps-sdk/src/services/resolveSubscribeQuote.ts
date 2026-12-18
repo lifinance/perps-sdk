@@ -67,7 +67,9 @@ export async function resolveSubscribeQuote(
   const [context, baseFeeTier] = await Promise.all([
     resolveQuotePrice(client, provider, market.id),
     feeTier ??
-      getBaseFeeTier(client, provider, params.type, undefined, market.feeGroup),
+      getBaseFeeTier(client, provider, params.type, {
+        feeGroup: market.feeGroup,
+      }),
   ])
   let latestContext = context
 

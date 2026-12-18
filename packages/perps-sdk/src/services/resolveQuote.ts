@@ -39,7 +39,10 @@ export async function resolveQuote(
     getOrderbook(client, { provider, marketId: market.id }, options),
     resolveQuotePrice(client, provider, market.id, options),
     feeTier ??
-      getBaseFeeTier(client, provider, params.type, options, market.feeGroup),
+      getBaseFeeTier(client, provider, params.type, {
+        ...options,
+        feeGroup: market.feeGroup,
+      }),
   ])
 
   return buildQuote({

@@ -634,7 +634,12 @@ Pass the market's `marketId` and `categoryId`. The rates exclude builder fees.
 If the plugin omits this read, the client returns `undefined`, not the account fee tier.
 
 Public REST and WebSocket quotes use the base tier from `/providers`.
-Extended also uses this tier for `getFeeTierForMarket`.
+For `getFeeTierForMarket`, Extended selects the public rate by fee group.
+If the market is unknown or delisted, Extended uses the default perps rate.
+Other request errors still reject the read.
+Ondo uses the public default without a fee group when the account has no session.
+To read the public base tier directly, pass `{ feeGroup: market.feeGroup }`
+as the fourth argument to `getBaseFeeTier`.
 To select a rate from any public tier, call
 `resolveTakerRate(tier, tradeType, market.feeGroup)`.
 The optional `Market.feeGroup` selects a rate from `tier.takerByFeeGroup`.

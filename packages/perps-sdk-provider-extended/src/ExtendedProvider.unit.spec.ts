@@ -226,6 +226,48 @@ describe('extendedProvider', () => {
       expect(calls).toEqual([])
     })
 
+    it.each([
+      { state: 'unknown', markets: [] },
+      {
+        state: 'delisted',
+        markets: [
+          { ...MARKETS_RESPONSE.markets[0], isDelisted: true, feeGroup: 'RWA' },
+        ],
+      },
+    ])('uses the public default for a $state market', async ({ markets }) => {
+      const metadata = structuredClone(PROVIDER_METADATA)
+      assert(metadata.rules)
+      metadata.rules.fees.schedule.tiers[0].takerByFeeGroup = { RWA: '0.00015' }
+      stubFetch({}, metadata, markets)
+      const { provider } = await setup(null)
+
+      await expect(
+        provider.getFeeTierForMarket?.({
+          address: ADDRESS,
+          market: { marketId: 'BTC-USD', categoryId: 'extended' },
+        })
+      ).resolves.toEqual({ maker: '0', taker: '0.00035' })
+    })
+
+    it('propagates a rejected market request', async () => {
+      vi.stubGlobal('fetch', async (input: RequestInfo | URL) =>
+        String(input).startsWith(`${BACKEND}/markets`)
+          ? Response.json(
+              { code: PerpsErrorCode.Unauthorized, message: 'Unauthorized' },
+              { status: 401 }
+            )
+          : Response.json({ providers: [PROVIDER_METADATA] })
+      )
+      const { provider } = await setup(null)
+
+      await expect(
+        provider.getFeeTierForMarket?.({
+          address: ADDRESS,
+          market: { marketId: 'BTC-USD', categoryId: 'extended' },
+        })
+      ).rejects.toMatchObject({ code: PerpsErrorCode.Unauthorized })
+    })
+
     it('returns the public base tier without venue credentials', async () => {
       const calls = stubFetch({})
       const { provider } = await setup(null)
