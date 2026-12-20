@@ -3,7 +3,6 @@ packages:
   - examples
 engineStrict: true
 allowBuilds:
-  esbuild: true
   msw: true
   nx: true
 
