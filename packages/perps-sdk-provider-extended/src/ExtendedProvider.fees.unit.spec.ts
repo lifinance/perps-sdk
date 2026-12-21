@@ -1,0 +1,249 @@
+import { createMemoryStorage, type PerpsSDKClient } from '@lifi/perps-sdk'
+import { type Market, PerpsErrorCode, type Provider } from '@lifi/perps-types'
+import { afterEach, assert, describe, expect, it, vi } from 'vitest'
+import { signingKey } from '../test/fixtures/starkFixtures.js'
+import {
+  MARKETS_RESPONSE,
+  PROVIDER_METADATA,
+  venueBody,
+} from '../test/venueFixtures.js'
+import {
+  ExtendedCredentialStore,
+  type ExtendedCredentials,
+} from './auth/ExtendedCredentialStore.js'
+import { DEFAULT_EXTENDED_API_URL } from './constants.js'
+import { extendedProvider } from './ExtendedProvider.js'
+import { EXTENDED_MAX_PERPS_TAKER_FEE_RATE } from './index.js'
+import type { ExtendedFeeRate } from './types/wire.js'
+
+const ADDRESS = '0x1Ed5dAf4D58d3Dd03De489101167A1258a840340'
+const BACKEND = 'https://backend.test/v1/perps'
+const CREDENTIALS: ExtendedCredentials = {
+  starkPrivateKey: signingKey.starkPrivateKey,
+  starkPublicKey: signingKey.starkPublicKey,
+  accountId: '330870',
+  positionId: '430876',
+  apiKey: 'test-api-key',
+}
+
+const [BTC] = MARKETS_RESPONSE.markets
+const SHOP: Market = {
+  ...BTC,
+  id: 'SHOP-USD',
+  baseAsset: { ...BTC.baseAsset, id: 'SHOP', displaySymbol: 'SHOP' },
+  feeGroup: 'RWA',
+}
+const ETH: Market = {
+  ...BTC,
+  id: 'ETH-USD',
+  baseAsset: { ...BTC.baseAsset, id: 'ETH', displaySymbol: 'ETH' },
+}
+
+const feeRow = (
+  market: string,
+  makerFeeRate: string,
+  takerFeeRate: string
+): ExtendedFeeRate => ({
+  market,
+  makerFeeRate,
+  takerFeeRate,
+  builderFeeRate: '0.0001',
+})
+
+const ACCOUNT_FEES = [
+  feeRow('SHOP-USD', '0.00000', '0.00012'),
+  feeRow('BTC-USD', '0.00000', '0.00030'),
+]
+
+const metadataWithGroups = (): Provider => {
+  const metadata = structuredClone(PROVIDER_METADATA)
+  assert(metadata.rules)
+  metadata.rules.fees.schedule.tiers[0].takerByFeeGroup = { RWA: '0.00015' }
+  return metadata
+}
+
+type FeesRoute = { status?: number; body: string }
+
+function stubFetch(
+  fees: FeesRoute,
+  {
+    metadata = metadataWithGroups(),
+    markets = [SHOP, BTC],
+  }: { metadata?: Provider; markets?: Market[] } = {}
+) {
+  const feeCalls: { market: string | null; apiKey: string | null }[] = []
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = new URL(String(input))
+      const path = url.href.slice(BACKEND.length)
+      if (path.startsWith('/markets')) {
+        const marketId = url.searchParams.get('marketIds')
+        return Response.json({
+          markets: marketId
+            ? markets.filter(({ id }) => id === marketId)
+            : markets,
+        })
+      }
+      if (path.startsWith('/providers')) {
+        return Response.json({ providers: [metadata] })
+      }
+      if (path.startsWith('/extended/api/v1/user/fees')) {
+        feeCalls.push({
+          market: url.searchParams.get('market'),
+          apiKey: new Headers(init?.headers).get('x-api-key'),
+        })
+        return new Response(fees.body, { status: fees.status ?? 200 })
+      }
+      if (path.startsWith('/extended/api/v1/user/positions')) {
+        return new Response(venueBody([]))
+      }
+      return new Response('{"status":"ERROR","error":{"code":404}}', {
+        status: 404,
+      })
+    })
+  )
+  return feeCalls
+}
+
+async function setup(credentials: ExtendedCredentials | null = CREDENTIALS) {
+  const storage = createMemoryStorage()
+  const store = new ExtendedCredentialStore(storage, DEFAULT_EXTENDED_API_URL)
+  if (credentials !== null) {
+    await store.set(ADDRESS, credentials)
+  }
+  const provider = extendedProvider({ storage })
+  provider.bind({ config: { apiUrl: BACKEND } } as PerpsSDKClient)
+  const feeTierFor = (marketId: string) =>
+    provider.getFeeTierForMarket?.({
+      address: ADDRESS,
+      market: { marketId, categoryId: 'extended' },
+    })
+  return { provider, store, feeTierFor }
+}
+
+describe('Extended account fees', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    vi.restoreAllMocks()
+  })
+
+  it('exports the perps taker fee that an order signs', () => {
+    expect(EXTENDED_MAX_PERPS_TAKER_FEE_RATE).toBe('0.00035')
+  })
+
+  it('reads the account rates of each market without the builder fee', async () => {
+    const calls = stubFetch({ body: venueBody(ACCOUNT_FEES) })
+    const { feeTierFor } = await setup()
+
+    await expect(feeTierFor('BTC-USD')).resolves.toEqual({
+      maker: '0',
+      taker: '0.0003',
+    })
+    await expect(feeTierFor('SHOP-USD')).resolves.toEqual({
+      maker: '0',
+      taker: '0.00012',
+    })
+    expect(calls).toEqual([
+      { market: 'BTC-USD', apiKey: CREDENTIALS.apiKey },
+      { market: 'SHOP-USD', apiKey: CREDENTIALS.apiKey },
+    ])
+  })
+
+  it('reports the default perps rate on the account across reads', async () => {
+    const calls = stubFetch({ body: venueBody(ACCOUNT_FEES) })
+    const { provider } = await setup()
+
+    const first = await provider.getAccount({ address: ADDRESS })
+    const second = await provider.getAccount({ address: ADDRESS })
+
+    expect(first.feeTier).toEqual({ maker: '0', taker: '0.0003' })
+    expect(second.feeTier).toEqual(first.feeTier)
+    expect(calls.map(({ market }) => market)).toEqual(['BTC-USD', 'BTC-USD'])
+  })
+
+  it('selects the first listed market without a fee group as the default', async () => {
+    const calls = stubFetch(
+      { body: venueBody([feeRow('ETH-USD', '0', '0.00025')]) },
+      { markets: [SHOP, { ...BTC, isDelisted: true }, ETH] }
+    )
+    const { provider } = await setup()
+
+    await expect(
+      provider.getAccount({ address: ADDRESS })
+    ).resolves.toMatchObject({ feeTier: { maker: '0', taker: '0.00025' } })
+    expect(calls.map(({ market }) => market)).toEqual(['ETH-USD'])
+  })
+
+  it('uses the public rate without credentials and sends no private request', async () => {
+    const calls = stubFetch({ body: venueBody(ACCOUNT_FEES) })
+    const { provider, feeTierFor } = await setup(null)
+
+    await expect(feeTierFor('SHOP-USD')).resolves.toEqual({
+      maker: '0',
+      taker: '0.00015',
+    })
+    await expect(
+      provider.getAccount({ address: ADDRESS })
+    ).resolves.toMatchObject({ feeTier: { maker: '0', taker: '0.00035' } })
+    expect(calls).toEqual([])
+  })
+
+  it.each([
+    { reason: 'a failed read', fees: { status: 500, body: '' } },
+    { reason: 'a missing row', fees: { body: venueBody(ACCOUNT_FEES) } },
+    {
+      reason: 'a malformed rate',
+      fees: { body: venueBody([feeRow('ETH-USD', '0', 'n/a')]) },
+    },
+  ])('uses the public rate of the market after $reason', async ({ fees }) => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    stubFetch(fees, { markets: [ETH, SHOP] })
+    const { provider, feeTierFor } = await setup()
+
+    await expect(feeTierFor('ETH-USD')).resolves.toEqual({
+      maker: '0',
+      taker: '0.00035',
+    })
+    await expect(
+      provider.getAccount({ address: ADDRESS })
+    ).resolves.toMatchObject({ feeTier: { maker: '0', taker: '0.00035' } })
+    expect(warn).toHaveBeenCalled()
+  })
+
+  it('uses the public group rate when the read fails for an RWA market', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    stubFetch({ status: 500, body: '' })
+    const { feeTierFor } = await setup()
+
+    await expect(feeTierFor('SHOP-USD')).resolves.toEqual({
+      maker: '0',
+      taker: '0.00015',
+    })
+  })
+
+  it('removes a refused API key and uses the public rate', async () => {
+    stubFetch({ status: 401, body: '' })
+    const { store, feeTierFor } = await setup()
+
+    await expect(feeTierFor('BTC-USD')).resolves.toEqual({
+      maker: '0',
+      taker: '0.00035',
+    })
+    await expect(store.get(ADDRESS)).resolves.toBeNull()
+  })
+
+  it('keeps the public rate error when the read fails and no rate is published', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    const metadata = structuredClone(PROVIDER_METADATA)
+    assert(metadata.rules)
+    metadata.rules.fees.schedule.tiers = []
+    stubFetch({ status: 500, body: '' }, { metadata })
+    const { feeTierFor } = await setup()
+
+    await expect(feeTierFor('BTC-USD')).rejects.toMatchObject({
+      code: PerpsErrorCode.SDKError,
+      message: 'No public base fee tier for extended perps markets.',
+    })
+  })
+})
