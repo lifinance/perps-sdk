@@ -322,6 +322,77 @@ describe('buildPositionTpSlPlan', () => {
     })
   })
 
+  it('cancels a whole-position leg that a fixed-size leg replaces on a venue that cannot modify', () => {
+    const sizedTakeProfit = {
+      type: OrderType.MARKET,
+      triggerPrice: '105000',
+      size: '0.05',
+    } as const
+
+    const plan = buildPositionTpSlPlan(
+      {
+        position: POSITION,
+        orders: [TAKE_PROFIT, STOP_LOSS],
+        ...UNCHANGED,
+        takeProfit: sizedTakeProfit,
+      },
+      NO_MODIFY_VENUE
+    )
+
+    expect(plan).toEqual({
+      modifications: [],
+      placements: { takeProfit: sizedTakeProfit },
+      cancels: ['tp-1'],
+    })
+  })
+
+  it('treats a market leg as unchanged whatever limit price the venue reports', () => {
+    const lighterTakeProfit = trigger({ limitPrice: '99500' })
+
+    const plan = buildPositionTpSlPlan(
+      {
+        position: POSITION,
+        orders: [lighterTakeProfit, STOP_LOSS],
+        ...UNCHANGED,
+        takeProfit: { ...UNCHANGED.takeProfit, limitPrice: '99000' },
+      },
+      MODIFY_VENUE
+    )
+
+    expect(plan).toEqual({ modifications: [], placements: {}, cancels: [] })
+  })
+
+  it.each([
+    {
+      field: 'triggerPrice',
+      leg: { type: OrderType.MARKET, triggerPrice: '0' },
+    },
+    {
+      field: 'triggerPrice',
+      leg: { type: OrderType.MARKET, triggerPrice: 'abc' },
+    },
+    {
+      field: 'size',
+      leg: { type: OrderType.MARKET, triggerPrice: '100000', size: '-1' },
+    },
+    {
+      field: 'limitPrice',
+      leg: { type: OrderType.LIMIT, triggerPrice: '100000' },
+    },
+  ] as const)('rejects a take profit with an invalid $field', ({ leg }) => {
+    expect(() =>
+      buildPositionTpSlPlan(
+        {
+          position: POSITION,
+          orders: [TAKE_PROFIT, STOP_LOSS],
+          ...UNCHANGED,
+          takeProfit: leg,
+        },
+        MODIFY_VENUE
+      )
+    ).toThrow(expect.objectContaining({ code: PerpsErrorCode.ValidationError }))
+  })
+
   it('replaces a changed fixed-size leg and cancels the old one on a venue that cannot modify', () => {
     const sized = trigger({ originalSize: '0.04', remainingSize: '0.04' })
 
@@ -782,6 +853,23 @@ describe('PerpsClient.updatePositionTpSl', () => {
       })
     )
     expect(placeTriggerOrder).not.toHaveBeenCalled()
+  })
+
+  it('rejects a position of another provider before it sends an action', async () => {
+    const client = new PerpsClient({})
+    const modifyOrders = vi.spyOn(client, 'modifyOrders')
+
+    await expect(
+      client.updatePositionTpSl({
+        provider: 'lighter',
+        address: ADDRESS,
+        position: POSITION,
+        orders: [TAKE_PROFIT, STOP_LOSS],
+        ...UNCHANGED,
+        takeProfit: null,
+      })
+    ).rejects.toMatchObject({ code: PerpsErrorCode.ValidationError })
+    expect(modifyOrders).not.toHaveBeenCalled()
   })
 
   it('rejects a provider that publishes no order rules before it sends an action', async () => {

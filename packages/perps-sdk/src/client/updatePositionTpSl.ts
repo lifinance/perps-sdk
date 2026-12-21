@@ -14,6 +14,7 @@ import {
   UserActionStatus,
 } from '@lifi/perps-types'
 import {
+  isDecimalStringGreaterThan,
   safeIsDecimalStringEqual,
   safeIsDecimalStringGreaterThan,
   safeIsDecimalStringZero,
@@ -83,6 +84,32 @@ function isSameDecimal(
   )
 }
 
+/** @throws {PerpsError} `ValidationError` when a price or size is not a positive decimal. */
+function assertValidLeg(side: TpSlSide, leg: TriggerOrderInput | null): void {
+  if (leg === null) {
+    return
+  }
+  const values = {
+    triggerPrice: leg.triggerPrice,
+    limitPrice: leg.limitPrice,
+    size: leg.size,
+  }
+  for (const [field, value] of Object.entries(values)) {
+    if (value !== undefined && !isDecimalStringGreaterThan(value, '0')) {
+      throw new PerpsError(
+        PerpsErrorCode.ValidationError,
+        `The ${TPSL_SIDE_LABEL[side]} ${field} must be greater than zero.`
+      )
+    }
+  }
+  if (leg.type === OrderType.LIMIT && leg.limitPrice === undefined) {
+    throw new PerpsError(
+      PerpsErrorCode.ValidationError,
+      `The ${TPSL_SIDE_LABEL[side]} limit leg needs a limitPrice.`
+    )
+  }
+}
+
 /** A size-zero reduce-only trigger: the venue closes the whole position when it fires. */
 function isPositionLevelTrigger(trigger: TriggerOrder): boolean {
   return (
@@ -123,9 +150,8 @@ function isUnchangedLeg(
   return (
     isSameDecimal(current.triggerPrice, leg.triggerPrice) &&
     isSameExecutionKind(current, leg) &&
-    (leg.limitPrice === undefined
-      ? current.limitPrice === undefined
-      : isSameDecimal(current.limitPrice, leg.limitPrice)) &&
+    (leg.type !== OrderType.LIMIT ||
+      isSameDecimal(current.limitPrice, leg.limitPrice)) &&
     (leg.size === undefined
       ? coversEntirePosition(current, position)
       : isSameDecimal(current.remainingSize, leg.size))
@@ -202,8 +228,9 @@ function isEmptyPlan(plan: PositionTpSlPlan): boolean {
  * The venue actions that move the position's TP and SL to the desired legs.
  * Unchanged legs give no action.
  *
- * @throws {PerpsError} `ValidationError` when a side holds more than one
- *   order, so the desired leg cannot tell which one to change.
+ * @throws {PerpsError} `ValidationError` when a price or size is not a
+ *   positive decimal, or a side holds more than one order, so the desired
+ *   leg cannot tell which one to change.
  */
 export function buildPositionTpSlPlan(
   params: Pick<
@@ -213,6 +240,9 @@ export function buildPositionTpSlPlan(
   rules: PositionTpSlRules
 ): PositionTpSlPlan {
   const { position } = params
+  for (const side of TPSL_SIDES) {
+    assertValidLeg(side, params[side])
+  }
   const existing = findPositionTriggerLegs(position, params.orders)
   for (const side of TPSL_SIDES) {
     if (existing[side].length > 1) {
@@ -244,7 +274,9 @@ export function buildPositionTpSlPlan(
     }
     if (
       current === undefined ||
-      (!rules.supportsModify && isPositionLevelTrigger(current))
+      (!rules.supportsModify &&
+        isPositionLevelTrigger(current) &&
+        leg.size === undefined)
     ) {
       plan.placements[side] = leg
       continue

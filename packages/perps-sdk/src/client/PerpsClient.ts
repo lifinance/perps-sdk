@@ -2138,8 +2138,10 @@ export class PerpsClient {
    * Resolves to a status and every action result. It does not throw on a
    * venue refusal: read `status`.
    *
-   * @throws {PerpsError} `ValidationError` when a side holds more than one
-   *   order. `SDKError` when the provider publishes no order rules.
+   * @throws {PerpsError} `ValidationError` when the position is on another
+   *   provider, a price or size is not a positive decimal, or a side holds
+   *   more than one order. `SDKError` when the provider publishes no order
+   *   rules.
    * @throws {PerpsExecutionError} When an action throws after an earlier
    *   action gave results; its `response` holds every known result.
    * @public
@@ -2147,6 +2149,12 @@ export class PerpsClient {
   async updatePositionTpSl(
     params: UpdatePositionTpSlParams
   ): Promise<UpdatePositionTpSlResponse> {
+    if (params.position.market.providerId !== params.provider) {
+      throw new PerpsError(
+        PerpsErrorCode.ValidationError,
+        `The position is on '${params.position.market.providerId}', not on '${params.provider}'.`
+      )
+    }
     const metadata = await this.getProviderMetadata(params.provider)
     if (metadata.rules === null) {
       throw new PerpsError(

@@ -295,7 +295,12 @@ actions from the provider rules:
 
 The result has a `status`: `unchanged`, `applied`, `partial`, `failed`, or
 `indeterminate`. The method does not throw when the venue refuses an action.
-It throws a `ValidationError` when one side has more than one order.
+It throws a `ValidationError` before it sends an action when:
+
+- The position is on a different provider.
+- A price or size is not a positive decimal.
+- A limit leg has no `limitPrice`.
+- One side has more than one order.
 
 These examples show the trade wrappers:
 
