@@ -168,6 +168,11 @@ const CHART_INTERVALS: Record<ChartRange, ExtendedChartInterval> = {
   '30d': 'MONTH',
   all: 'ALL',
 }
+const DAY_MS = 86_400_000
+const CHART_RANGE_MS: Record<Exclude<ChartRange, 'all'>, number> = {
+  '7d': 7 * DAY_MS,
+  '30d': 30 * DAY_MS,
+}
 const TOTAL_PNL: ExtendedPnlType = 'TOTAL_PNL'
 const LIQUIDATION_TRADES: ExtendedTradeQueryType = 'liquidation'
 const DELEVERAGE_TRADES: ExtendedTradeQueryType = 'deleverage'
@@ -854,6 +859,14 @@ export const extendedProvider = (
           'Extended has no 24-hour portfolio history: its charts are daily.'
         )
       }
+      const now = Date.now()
+      // An unbounded 7d or 30d read takes the same basis as a bounded read of
+      // the same span, so both give the same PnL.
+      const bounds =
+        params.bounds ??
+        (range === 'all'
+          ? undefined
+          : { start: now - CHART_RANGE_MS[range], end: now })
       return withCredentials(
         params.address,
         dataRead('portfolio history read'),
@@ -873,16 +886,21 @@ export const extendedProvider = (
                 { apiKey }
               ),
             ])
-            return mapPortfolioHistory(
-              range,
-              equities ?? [],
-              pnl ?? [],
-              params.bounds
-            )
+            return mapPortfolioHistory(range, equities ?? [], pnl ?? [], bounds)
+          }
+          // An unbounded read has no `opening`, so the basis is its first point.
+          const respond = (
+            history: PortfolioHistoryResponse
+          ): PortfolioHistoryResponse => {
+            if (params.bounds !== undefined || history.opening === undefined) {
+              return history
+            }
+            const { opening, points, ...rest } = history
+            return { ...rest, points: [opening, ...points] }
           }
           const native = await read(range)
-          if (params.bounds === undefined || native.opening !== undefined) {
-            return native
+          if (bounds === undefined || native.opening !== undefined) {
+            return respond(native)
           }
           for (const preset of CHART_RANGES.slice(
             CHART_RANGES.indexOf(range) + 1
@@ -907,10 +925,10 @@ export const extendedProvider = (
               continue
             }
             if (wider.opening !== undefined) {
-              return wider
+              return respond(wider)
             }
           }
-          return native
+          return respond(native)
         }
       )
     },

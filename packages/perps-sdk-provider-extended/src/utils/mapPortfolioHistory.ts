@@ -33,8 +33,8 @@ const toResponse = (
 /**
  * Join Extended's daily equity and cumulative PnL charts on their dates, oldest
  * first. Each date becomes its midnight UTC. A date without a valid sample in
- * both charts is skipped with a warning. Extended's cumulative PnL already
- * starts at the window's start, so it passes through unchanged.
+ * both charts is skipped with a warning. Without `bounds`, the cumulative PnL
+ * passes through unchanged.
  */
 export const mapPortfolioHistory = (
   range: PortfolioHistoryRange,

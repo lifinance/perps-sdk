@@ -469,7 +469,13 @@ describe('extendedProvider', () => {
   })
 
   describe('getPortfolioHistory', () => {
+    afterEach(() => {
+      vi.useRealTimers()
+    })
+
     it('joins the daily equity and cumulative PnL charts of the account', async () => {
+      vi.useFakeTimers({ toFake: ['Date'] })
+      vi.setSystemTime(Date.UTC(2026, 11, 16))
       const venueCalls = stubFetch({
         '/api/v1/portfolio/charts/equities': {
           body: venueBody([
@@ -698,6 +704,124 @@ describe('extendedProvider', () => {
         const { history } = await read('7d')
 
         expect(await history).toEqual({ range: '7d', points: [] })
+      })
+    })
+
+    describe('the same PnL basis with and without bounds', () => {
+      const NOW = Date.UTC(2026, 11, 16, 12)
+      const DAY = 86_400_000
+      const SPANS = { '7d': 7 * DAY, '30d': 30 * DAY } as const
+      const NATIVE = { '7d': 'WEEK', '30d': 'MONTH' } as const
+
+      // [days after the date of the range start, equity, cumulative PnL]
+      type Sample = readonly [number, string, string]
+      // `wider` answers the wider presets, `native` when absent. `pnl` is the
+      // PnL of each unbounded point, one for each sample of `wider ?? native`.
+      type Scenario = { native: Sample[]; wider?: Sample[]; pnl: string[] }
+
+      const SCENARIOS: Record<string, Scenario> = {
+        'a nonzero opening PnL': {
+          native: [
+            [0, '100', '2.5'],
+            [1, '102', '4'],
+            [2, '99.5', '1.5'],
+            [3, '99.5', '1.5'],
+          ],
+          pnl: ['0', '1.5', '-1', '-1'],
+        },
+        'a first partial day from a wider chart': {
+          native: [
+            [1, '105', '8'],
+            [2, '108', '11'],
+          ],
+          wider: [
+            [0, '97', '3'],
+            [1, '105', '8'],
+            [2, '108', '11'],
+          ],
+          pnl: ['0', '5', '8'],
+        },
+        'a late first sample of a new account': {
+          native: [
+            [2, '108', '8'],
+            [3, '111', '11'],
+            [4, '109', '9'],
+          ],
+          pnl: ['0', '3', '1'],
+        },
+        'two equal nonzero samples': {
+          native: [
+            [1, '0.042082', '-0.004662'],
+            [2, '0.042082', '-0.004662'],
+          ],
+          pnl: ['0', '0'],
+        },
+        'no samples': { native: [], pnl: [] },
+      }
+
+      const dayOf = (range: '7d' | '30d', day: number) =>
+        (Math.floor((NOW - SPANS[range]) / DAY) + day) * DAY
+
+      const stubSamples = (range: '7d' | '30d', scenario: Scenario) => {
+        stubFetch({})
+        const venueFetch = globalThis.fetch
+        vi.stubGlobal(
+          'fetch',
+          async (input: RequestInfo | URL, init?: RequestInit) => {
+            const url = new URL(String(input))
+            if (!url.pathname.includes('/portfolio/charts/')) {
+              return venueFetch(input, init)
+            }
+            const samples =
+              url.searchParams.get('interval') === NATIVE[range]
+                ? scenario.native
+                : (scenario.wider ?? scenario.native)
+            const field = url.pathname.endsWith('/equities') ? 1 : 2
+            return new Response(
+              venueBody(
+                samples.map((sample) => ({
+                  date: new Date(dayOf(range, sample[0]))
+                    .toISOString()
+                    .slice(0, 10),
+                  value: sample[field],
+                }))
+              )
+            )
+          }
+        )
+      }
+
+      it.each(
+        (['7d', '30d'] as const).flatMap((range) =>
+          Object.keys(SCENARIOS).map((name) => [range, name] as const)
+        )
+      )('gives one %s PnL for %s', async (range, name) => {
+        const scenario = SCENARIOS[name]
+        vi.useFakeTimers({ toFake: ['Date'] })
+        vi.setSystemTime(NOW)
+        stubSamples(range, scenario)
+        const { provider } = await setup()
+
+        const unbounded = await provider.getPortfolioHistory?.({
+          address: ADDRESS,
+          range,
+        })
+        const bounded = await provider.getPortfolioHistory?.({
+          address: ADDRESS,
+          range,
+          bounds: { start: NOW - SPANS[range], end: NOW },
+        })
+
+        expect(unbounded?.points).toEqual(
+          (scenario.wider ?? scenario.native).map(([day, equity], i) => ({
+            timestamp: dayOf(range, day),
+            accountValue: equity,
+            pnl: scenario.pnl[i],
+          }))
+        )
+        expect(unbounded?.totalPnl).toBe(scenario.pnl.at(-1))
+        expect(bounded?.totalPnl).toBe(scenario.pnl.at(-1))
+        expect(bounded?.points.at(-1)).toEqual(unbounded?.points.at(-1))
       })
     })
 
