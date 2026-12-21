@@ -281,6 +281,27 @@ Use the order's opaque `market.id` for this market context, not a display symbol
 The SDK sends the value unchanged in the action parameters.
 Calls without `assetId` keep the same behavior.
 
+`updatePositionTpSl()` moves the take profit and stop loss of an open position
+to a desired state. Give the position, the working orders, and a leg or `null`
+for each side. A `null` side removes that leg. The SDK selects the venue
+actions from the provider rules:
+
+- It sends no action for a leg that agrees with its open order.
+- It modifies a changed leg when the venue can modify that leg.
+- Otherwise, it places a new leg and cancels the old order after the venue
+  accepts the new leg.
+- On a venue that keeps the two whole-position legs in one order, it sends
+  each kept leg in one new order.
+
+The result has a `status`: `unchanged`, `applied`, `partial`, `failed`, or
+`indeterminate`. The method does not throw when the venue refuses an action.
+It throws a `ValidationError` before it sends an action when:
+
+- The position is on a different provider.
+- A price or size is not a positive decimal.
+- A limit leg has no `limitPrice`.
+- One side has more than one order.
+
 These examples show the trade wrappers:
 
 - [`hyperliquid/06-limit-order.ts`](https://github.com/lifinance/perps-sdk/tree/main/examples/hyperliquid/06-limit-order.ts):
