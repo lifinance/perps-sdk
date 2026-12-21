@@ -1,5 +1,11 @@
 # @lifi/perps-sdk
 
+## 39.5.0
+
+### Minor Changes
+
+- [#885](https://github.com/lifinance/perps-sdk/pull/885) [`6dc67c5`](https://github.com/lifinance/perps-sdk/commit/6dc67c544e768b84928da2c240b416689e963625) Thanks [@Kayanski](https://github.com/Kayanski)! - The new method `PerpsClient.updatePositionTpSl` moves the take profit and stop loss of an open position to a desired state. The SDK selects the modify, place, and cancel actions from the provider rules, so a client does not need venue-specific rules. The result tells a client about no change, success, partial completion, failure, and an indeterminate result.
+
 ## 39.4.0
 
 ### Minor Changes
