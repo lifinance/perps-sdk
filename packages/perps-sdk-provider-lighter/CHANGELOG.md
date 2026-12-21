@@ -1,5 +1,11 @@
 # @lifi/perps-sdk-provider-lighter
 
+## 53.2.1
+
+### Patch Changes
+
+- [#887](https://github.com/lifinance/perps-sdk/pull/887) [`d2ad05c`](https://github.com/lifinance/perps-sdk/commit/d2ad05c329dd20077ea03acdf281cd06ce2acd42) Thanks [@aaronmboyd](https://github.com/aaronmboyd)! - Remove unused token expiry checks from the Lighter provider. The public API stays the same.
+
 ## 53.2.0
 
 ### Minor Changes
