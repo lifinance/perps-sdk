@@ -196,6 +196,18 @@ describe('toMarketDisplay', () => {
   })
 })
 
+describe('RFQ flag on market displays', () => {
+  const RFQ = { ...BRENT, isRfq: true }
+
+  it('keeps the RFQ flag on the market display', () => {
+    expect(toMarketDisplay(RFQ).isRfq).toBe(true)
+  })
+
+  it('keeps the RFQ flag on the position market display', () => {
+    expect(toPerpsMarketDisplay(RFQ).isRfq).toBe(true)
+  })
+})
+
 describe('toPerpsMarketDisplay', () => {
   it('preserves the position margin adjustment capability', () => {
     expect(toPerpsMarketDisplay(BRENT)).toEqual({

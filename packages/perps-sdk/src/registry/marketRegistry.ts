@@ -176,6 +176,7 @@ export const toMarketDisplay = (market: Market): MarketDisplay => ({
   baseAsset: market.baseAsset,
   quoteAsset: market.quoteAsset,
   ...(market.isDelisted === undefined ? {} : { isDelisted: market.isDelisted }),
+  ...(market.isRfq === undefined ? {} : { isRfq: market.isRfq }),
 })
 
 /**
@@ -212,6 +213,7 @@ export const toPerpsMarketDisplay = (market: Market): PerpsMarketDisplay => {
     ...(market.isDelisted === undefined
       ? {}
       : { isDelisted: market.isDelisted }),
+    ...(market.isRfq === undefined ? {} : { isRfq: market.isRfq }),
     positionMarginAdjustment: capability,
   }
 }

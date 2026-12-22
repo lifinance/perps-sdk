@@ -170,7 +170,13 @@ export type Market = PerpsMarket | SpotMarket
  */
 export type MarketDisplay = Pick<
   BaseMarket,
-  'providerId' | 'id' | 'categoryId' | 'baseAsset' | 'quoteAsset' | 'isDelisted'
+  | 'providerId'
+  | 'id'
+  | 'categoryId'
+  | 'baseAsset'
+  | 'quoteAsset'
+  | 'isDelisted'
+  | 'isRfq'
 >
 
 /** Perpetual-market identity embedded on an open {@link Position}. @public */
@@ -182,6 +188,7 @@ export type PerpsMarketDisplay = Pick<
   | 'baseAsset'
   | 'quoteAsset'
   | 'isDelisted'
+  | 'isRfq'
   | 'positionMarginAdjustment'
 >
 
