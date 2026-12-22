@@ -50,6 +50,12 @@ export interface BaseMarket {
   /** Opaque provider market id; referenced elsewhere as `marketId`. */
   id: string
   isDelisted?: boolean
+  /**
+   * The venue fills orders on this market through RFQ: market makers quote
+   * each order, and the order book does not set the fill price. Absent means
+   * order-book execution.
+   */
+  isRfq?: boolean
   /** References a {@link ProviderCategory} by id. */
   categoryId: string
   baseAsset: Asset
@@ -164,7 +170,13 @@ export type Market = PerpsMarket | SpotMarket
  */
 export type MarketDisplay = Pick<
   BaseMarket,
-  'providerId' | 'id' | 'categoryId' | 'baseAsset' | 'quoteAsset' | 'isDelisted'
+  | 'providerId'
+  | 'id'
+  | 'categoryId'
+  | 'baseAsset'
+  | 'quoteAsset'
+  | 'isDelisted'
+  | 'isRfq'
 >
 
 /** Perpetual-market identity embedded on an open {@link Position}. @public */
@@ -176,6 +188,7 @@ export type PerpsMarketDisplay = Pick<
   | 'baseAsset'
   | 'quoteAsset'
   | 'isDelisted'
+  | 'isRfq'
   | 'positionMarginAdjustment'
 >
 
