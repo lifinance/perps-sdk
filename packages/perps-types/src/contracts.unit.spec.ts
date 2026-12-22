@@ -914,6 +914,10 @@ describe('market', () => {
     }>()
   })
 
+  it('types isRfq as an optional boolean on perps and spot markets', () => {
+    expectTypeOf<Pick<Market, 'isRfq'>>().toEqualTypeOf<{ isRfq?: boolean }>()
+  })
+
   it('carries the order-value minimums on perps and spot markets', () => {
     expectTypeOf<
       Pick<Market, 'minOrderValueUsd' | 'minReduceOrderValueUsd'>

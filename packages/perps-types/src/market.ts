@@ -50,6 +50,12 @@ export interface BaseMarket {
   /** Opaque provider market id; referenced elsewhere as `marketId`. */
   id: string
   isDelisted?: boolean
+  /**
+   * The venue fills orders on this market through RFQ: market makers quote
+   * each order, and the order book does not set the fill price. Absent means
+   * order-book execution.
+   */
+  isRfq?: boolean
   /** References a {@link ProviderCategory} by id. */
   categoryId: string
   baseAsset: Asset
