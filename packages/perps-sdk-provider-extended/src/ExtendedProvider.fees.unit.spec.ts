@@ -62,7 +62,7 @@ const metadataWithGroups = (): Provider => {
   return metadata
 }
 
-type FeesRoute = { status?: number; body: string }
+type FeesRoute = { status?: number; body: string } | (() => never)
 
 function stubFetch(
   fees: FeesRoute,
@@ -93,6 +93,9 @@ function stubFetch(
           market: url.searchParams.get('market'),
           apiKey: new Headers(init?.headers).get('x-api-key'),
         })
+        if (typeof fees === 'function') {
+          return fees()
+        }
         return new Response(fees.body, { status: fees.status ?? 200 })
       }
       if (path.startsWith('/extended/api/v1/user/positions')) {
@@ -231,6 +234,75 @@ describe('Extended account fees', () => {
       taker: '0.00035',
     })
     await expect(store.get(ADDRESS)).resolves.toBeNull()
+  })
+
+  it.each([
+    { reason: 'an unknown market', marketId: 'XYZ-USD', markets: [SHOP, BTC] },
+    {
+      reason: 'a delisted market',
+      marketId: 'ETH-USD',
+      markets: [SHOP, BTC, { ...ETH, isDelisted: true }],
+    },
+  ])('reads the account rate of $reason and falls back to the default perps rate', async ({
+    marketId,
+    markets,
+  }) => {
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    const calls = stubFetch({ body: venueBody(ACCOUNT_FEES) }, { markets })
+    const { feeTierFor } = await setup()
+
+    await expect(feeTierFor(marketId)).resolves.toEqual({
+      maker: '0',
+      taker: '0.00035',
+    })
+    expect(calls).toEqual([{ market: marketId, apiKey: CREDENTIALS.apiKey }])
+  })
+
+  it('uses the public perps rate on the account without an eligible default market', async () => {
+    const calls = stubFetch(
+      { body: venueBody(ACCOUNT_FEES) },
+      { markets: [SHOP, { ...BTC, isDelisted: true }] }
+    )
+    const { provider } = await setup()
+
+    await expect(
+      provider.getAccount({ address: ADDRESS })
+    ).resolves.toMatchObject({ feeTier: { maker: '0', taker: '0.00035' } })
+    expect(calls).toEqual([])
+  })
+
+  it('reads the account without credentials when Extended refuses the API key on the fee read', async () => {
+    stubFetch({ status: 401, body: '' })
+    const { provider, store } = await setup()
+
+    await expect(
+      provider.getAccount({ address: ADDRESS })
+    ).resolves.toMatchObject({
+      balances: [],
+      positions: [],
+      feeTier: { maker: '0', taker: '0.00035' },
+    })
+    await expect(store.get(ADDRESS)).resolves.toBeNull()
+  })
+
+  it('rejects when the caller aborts during the fee read', async () => {
+    const controller = new AbortController()
+    stubFetch(() => {
+      controller.abort()
+      throw controller.signal.reason
+    })
+    const { provider, store } = await setup()
+
+    await expect(
+      provider.getFeeTierForMarket?.(
+        {
+          address: ADDRESS,
+          market: { marketId: 'BTC-USD', categoryId: 'extended' },
+        },
+        { signal: controller.signal }
+      )
+    ).rejects.toMatchObject({ name: 'AbortError' })
+    await expect(store.get(ADDRESS)).resolves.not.toBeNull()
   })
 
   it('keeps the public rate error when the read fails and no rate is published', async () => {
