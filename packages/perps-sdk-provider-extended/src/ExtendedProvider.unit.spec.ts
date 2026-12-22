@@ -593,7 +593,12 @@ describe('extendedProvider', () => {
         ])
       })
 
-      it('keeps the native samples when a wider read fails', async () => {
+      it.each([
+        ['a bounded', BOUNDS],
+        ['an unbounded', undefined],
+      ])('keeps the native samples of %s read when a wider read fails', async (_, bounds) => {
+        vi.useFakeTimers({ toFake: ['Date'] })
+        vi.setSystemTime(Date.UTC(2026, 11, 15, 12))
         const venueCalls = stubCharts({
           WEEK: chart(['2026-12-10']),
           MONTH: REFUSED,
@@ -604,21 +609,15 @@ describe('extendedProvider', () => {
         const history = await provider.getPortfolioHistory?.({
           address: ADDRESS,
           range: '7d',
-          bounds: BOUNDS,
+          bounds,
         })
 
         expect(history?.opening).toBeUndefined()
-        expect(history?.points.map((p) => p.timestamp)).toEqual([
-          Date.UTC(2026, 11, 10),
+        expect(history?.points).toEqual([
+          { timestamp: Date.UTC(2026, 11, 10), accountValue: '1', pnl: '0' },
         ])
-        expect(venueCalls).toEqual([
-          'WEEK',
-          'WEEK',
-          'MONTH',
-          'MONTH',
-          'ALL',
-          'ALL',
-        ])
+        const presets = ['WEEK', 'MONTH', 'ALL']
+        expect(venueCalls).toEqual(presets.flatMap((p) => [p, p]))
       })
 
       it('makes only the native requests when the native preset has an opening', async () => {
