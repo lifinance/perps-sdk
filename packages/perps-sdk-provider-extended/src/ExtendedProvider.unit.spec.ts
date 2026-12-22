@@ -562,11 +562,12 @@ describe('extendedProvider', () => {
 
       const read = async (
         range: '7d' | '30d' | 'all',
-        signal?: AbortSignal
+        signal?: AbortSignal,
+        bounded = true
       ) => {
         const { provider, store } = await setup()
         const history = provider.getPortfolioHistory?.(
-          { address: ADDRESS, range, bounds: BOUNDS },
+          { address: ADDRESS, range, bounds: bounded ? BOUNDS : undefined },
           signal === undefined ? undefined : { signal }
         )
         return { history, store }
@@ -655,13 +656,14 @@ describe('extendedProvider', () => {
         ['7d', ['WEEK', 'WEEK', 'MONTH', 'MONTH', 'ALL', 'ALL']],
         ['30d', ['MONTH', 'MONTH', 'ALL', 'ALL']],
         ['all', ['ALL', 'ALL']],
-      ] as const)('reads %s from its preset, then the wider ones', async (range, expected) => {
+      ] as const)('reads %s from its preset, then the wider ones, with and without bounds', async (range, expected) => {
         const intervals = stubCharts({})
+        const bounded = await (await read(range)).history
+        const unbounded = await (await read(range, undefined, false)).history
 
-        const { history } = await read(range)
-
-        expect((await history)?.points).toEqual([])
-        expect(intervals).toEqual(expected)
+        expect(bounded).toEqual({ range, points: [] })
+        expect(unbounded).toEqual({ range, points: [] })
+        expect(intervals).toEqual([...expected, ...expected])
       })
 
       it('rejects when Extended refuses the API key on a wider read', async () => {
