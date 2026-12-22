@@ -98,6 +98,7 @@ import type {
   ExtendedBalance,
   ExtendedChartInterval,
   ExtendedChartPoint,
+  ExtendedFeeRate,
   ExtendedFundingPayment,
   ExtendedLeverage,
   ExtendedOrder,
@@ -123,6 +124,7 @@ import {
   mapFundingPayment,
   mapLiquidationTrade,
 } from './utils/mapActivity.js'
+import { mapFeeRate } from './utils/mapFeeRate.js'
 import { mapFill } from './utils/mapFill.js'
 import { mapOrder } from './utils/mapOrder.js'
 import { mapPortfolioHistory } from './utils/mapPortfolioHistory.js'
@@ -250,6 +252,7 @@ export const extendedProvider = (
     getMarketRegistry(requireClient(), EXTENDED_PROVIDER_KEY)
 
   const warnDroppedOrder = createWarnOnce()
+  const warnFeeFallback = createWarnOnce()
   const warnWiderChartReadOnce = createWarnOnce()
 
   const ordersPage = (
@@ -403,6 +406,58 @@ export const extendedProvider = (
         throw error
       })
 
+  // Undefined when the account rate is not available: the caller uses the
+  // public rate. A refused key or an abort still rejects.
+  const readAccountFeeTier = async (
+    client: ExtendedApiClient,
+    apiKey: string,
+    marketId: string,
+    opts?: SDKRequestOptions
+  ): Promise<FeeTier | undefined> => {
+    try {
+      const rows = await client.send<ExtendedFeeRate[]>(
+        'GET',
+        `/api/v1/user/fees?market=${encodeURIComponent(marketId)}`,
+        { apiKey }
+      )
+      const row = Array.isArray(rows)
+        ? rows.find(({ market }) => market === marketId)
+        : undefined
+      if (row !== undefined) {
+        return mapFeeRate(row)
+      }
+      warnFeeFallback(
+        `missing:${marketId}`,
+        `[${EXTENDED_PROVIDER_KEY}] no account fee rate for market '${marketId}', using the public rate`
+      )
+    } catch (error) {
+      if (isUnauthorized(error) || isAbortRejection(error, opts?.signal)) {
+        throw error
+      }
+      const message = error instanceof Error ? error.message : String(error)
+      warnFeeFallback(
+        `failed:${marketId}`,
+        `[${EXTENDED_PROVIDER_KEY}] account fee read failed, using the public rate: ${message}`
+      )
+    }
+    return undefined
+  }
+
+  // The first listed perps market without a fee group carries the default perps rate.
+  const readDefaultAccountFeeTier = (
+    client: ExtendedApiClient,
+    apiKey: string,
+    opts?: SDKRequestOptions
+  ): Promise<FeeTier | undefined> => {
+    const market = marketRegistry().activeMarkets.find(
+      ({ categoryId, feeGroup }) =>
+        feeGroup === undefined && !isSpotCategory(categoryId)
+    )
+    return market === undefined
+      ? Promise.resolve(undefined)
+      : readAccountFeeTier(client, apiKey, market.id, opts)
+  }
+
   return {
     type: EXTENDED_PROVIDER_KEY,
 
@@ -419,20 +474,21 @@ export const extendedProvider = (
         statusRead(() => accountWithoutCredentials(params.address, opts)),
         async ({ apiKey }) => {
           const client = apiClient(opts)
-          const [{ providers }, balance, rawPositions] = await Promise.all([
-            getProviders(requireClient(), opts),
-            readBalance(client, apiKey),
-            client.send<ExtendedPosition[]>('GET', '/api/v1/user/positions', {
-              apiKey,
-            }),
-            marketRegistry().sync(),
-          ])
+          const [{ providers }, balance, rawPositions, accountFeeTier] =
+            await Promise.all([
+              getProviders(requireClient(), opts),
+              readBalance(client, apiKey),
+              client.send<ExtendedPosition[]>('GET', '/api/v1/user/positions', {
+                apiKey,
+              }),
+              marketRegistry()
+                .sync()
+                .then(() => readDefaultAccountFeeTier(client, apiKey, opts)),
+            ])
           const collateral = requireExtendedCollateralAsset(providers)
-          const feeTier = resolveBaseFeeTier(
-            providers,
-            EXTENDED_PROVIDER_KEY,
-            'perps'
-          )
+          const feeTier =
+            accountFeeTier ??
+            resolveBaseFeeTier(providers, EXTENDED_PROVIDER_KEY, 'perps')
           const positions = mapPositions(rawPositions)
           const config: ExtendedAccountConfig = {
             provider: EXTENDED_PROVIDER_KEY,
@@ -495,12 +551,21 @@ export const extendedProvider = (
     },
 
     async getFeeTierForMarket(
-      { market }: ProviderGetFeeTierForMarketParams,
+      { address, market }: ProviderGetFeeTierForMarketParams,
       opts?: SDKRequestOptions
     ): Promise<FeeTier> {
       const client = requireClient()
       if (isSpotCategory(market.categoryId)) {
         return getBaseFeeTier(client, EXTENDED_PROVIDER_KEY, 'spot', opts)
+      }
+      const accountFeeTier = await withCredentials<FeeTier | undefined>(
+        address,
+        statusRead(() => undefined),
+        ({ apiKey }) =>
+          readAccountFeeTier(apiClient(opts), apiKey, market.marketId, opts)
+      )
+      if (accountFeeTier !== undefined) {
+        return accountFeeTier
       }
       const [{ providers }, selected] = await Promise.all([
         getProviders(client, opts),

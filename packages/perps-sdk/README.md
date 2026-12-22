@@ -634,9 +634,13 @@ Pass the market's `marketId` and `categoryId`. The rates exclude builder fees.
 If the plugin omits this read, the client returns `undefined`, not the account fee tier.
 
 Public REST and WebSocket quotes use the base tier from `/providers`.
-For `getFeeTierForMarket`, Extended selects the public rate by fee group.
+With stored credentials, Extended reads the account rates of the market from `GET /api/v1/user/fees`.
+Extended uses these rates as the venue returns them.
+If the read fails or has no row for the market, Extended uses the public rate.
+Without credentials, Extended sends no account request and uses the public rate.
+For the public rate, Extended selects the rate by fee group.
 If the market is unknown or delisted, Extended uses the default perps rate.
-Other request errors still reject the read.
+Other request errors for the market metadata still reject the read.
 Ondo uses the public default without a fee group when the account has no session.
 To read the public base tier directly, pass `{ feeGroup: market.feeGroup }`
 as the fourth argument to `getBaseFeeTier`.
@@ -647,7 +651,11 @@ A missing group or rate selects `tier.taker[tradeType]`.
 A zero rate applies. A `null` default excludes the trade type, even for a group with a rate.
 The fee group does not affect `Market.categoryId` or account routing.
 
-Extended and Ondo account snapshots use the public perps base tier without a fee group.
+The Extended account snapshot reads the account rates of the first listed perps market without a fee group.
+If that read is not available, the snapshot uses the public perps base tier without a fee group.
+Ondo account snapshots use the public perps base tier without a fee group.
+`EXTENDED_MAX_PERPS_TAKER_FEE_RATE` from `@lifi/perps-sdk-provider-extended` is the highest perps taker fee that an Extended order signs.
+It is not an account rate.
 These reads reject with `SDKError` if the required base tier is unavailable.
 The SDK does not estimate a rate for a provider with `rules: null`.
 
