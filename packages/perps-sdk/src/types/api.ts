@@ -1,6 +1,7 @@
 import type {
   AccountConfigSetting,
   AccountResponse,
+  ActionAnalytics,
   CancelTwapOrderParams as ActionCancelTwapOrderParams,
   CreateReferralCodeParams as ActionCreateReferralCodeParams,
   ActionParamsMap,
@@ -239,6 +240,16 @@ export interface WithdrawParams {
   address: Address
   /** Provider-specific withdrawal payload, including amount/destination. */
   withdrawal: WithdrawalParams
+}
+
+/**
+ * Options of the {@link PerpsClient} action methods. They are not action
+ * parameters, so `createAction` never receives them.
+ *
+ * @public
+ */
+export interface ActionOptions {
+  analytics?: ActionAnalytics
 }
 
 /**

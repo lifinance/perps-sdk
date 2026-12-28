@@ -1,4 +1,5 @@
 import type {
+  ActionAnalytics,
   ActionType,
   ExecuteActionResponse,
   SignedActionStep,
@@ -21,6 +22,8 @@ export interface ExecuteActionParams {
   /** Action descriptor shared by the signed steps. */
   action: ActionType
   actions: SignedActionStep[]
+  /** Sent to the backend unchanged. */
+  analytics?: ActionAnalytics
 }
 
 /**
@@ -52,6 +55,7 @@ export async function executeAction(
         signerAddress: params.signerAddress,
         action: params.action,
         actions: params.actions,
+        analytics: params.analytics,
       }),
     },
     options

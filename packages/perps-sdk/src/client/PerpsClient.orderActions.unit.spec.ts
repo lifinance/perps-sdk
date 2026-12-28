@@ -5,7 +5,9 @@ import {
   type CreateActionRequest,
   type CreateActionResponse,
   type ExecuteActionRequest,
+  type ExecuteActionResponse,
   OrderSide,
+  OrderType,
   PerpsSigner,
   type Provider,
   SigningMethod,
@@ -126,7 +128,9 @@ describe('PerpsClient.modifyOrders', () => {
 
 const MARKET = { marketId: 'BTC', categoryId: PROVIDER }
 
-const twapDescriptor = (type: ActionType): Provider['actions'][number] => ({
+const agentActionDescriptor = (
+  type: ActionType
+): Provider['actions'][number] => ({
   type,
   signer: PerpsSigner.SDK,
   relay: ActionRelay.API,
@@ -139,8 +143,8 @@ const providersWithTwap: Provider[] = mockProviders.providers.map((provider) =>
         ...provider,
         actions: [
           ...provider.actions,
-          twapDescriptor(ActionType.PLACE_TWAP_ORDER),
-          twapDescriptor(ActionType.CANCEL_TWAP_ORDER),
+          agentActionDescriptor(ActionType.PLACE_TWAP_ORDER),
+          agentActionDescriptor(ActionType.CANCEL_TWAP_ORDER),
         ],
       }
     : provider
@@ -243,5 +247,145 @@ describe('PerpsClient TWAP wrappers', () => {
       params: { market: MARKET, twapId: '3156' },
     })
     expect(executeRequest?.action).toBe(ActionType.CANCEL_TWAP_ORDER)
+  })
+})
+
+describe('PerpsClient action analytics', () => {
+  const ANALYTICS = { surface: 'chart', previous_leverage: 5, is_retry: false }
+  const target = { provider: PROVIDER, address: ADDRESS }
+  const options = { analytics: ANALYTICS }
+
+  const methods: [
+    ActionType,
+    (client: PerpsClient) => Promise<ExecuteActionResponse>,
+  ][] = [
+    [
+      ActionType.UPDATE_LEVERAGE,
+      (client) =>
+        client.execute({
+          ...target,
+          action: ActionType.UPDATE_LEVERAGE,
+          params: { market: MARKET, leverage: 10 },
+          analytics: ANALYTICS,
+        }),
+    ],
+    [
+      ActionType.PLACE_ORDER,
+      (client) =>
+        client.placeOrder(
+          {
+            ...target,
+            market: MARKET,
+            side: OrderSide.BUY,
+            type: OrderType.MARKET,
+            size: '0.1',
+            price: '65000',
+          },
+          options
+        ),
+    ],
+    [
+      ActionType.PLACE_TRIGGER_ORDER,
+      (client) =>
+        client.placeTriggerOrder(
+          {
+            ...target,
+            market: MARKET,
+            side: OrderSide.SELL,
+            takeProfit: { type: OrderType.MARKET, triggerPrice: '70000' },
+          },
+          options
+        ),
+    ],
+    [
+      ActionType.PLACE_TWAP_ORDER,
+      (client) =>
+        client.placeTwapOrder(
+          {
+            ...target,
+            market: MARKET,
+            side: OrderSide.BUY,
+            size: '0.25',
+            durationSeconds: 900,
+          },
+          options
+        ),
+    ],
+    [
+      ActionType.CANCEL_TWAP_ORDER,
+      (client) =>
+        client.cancelTwapOrder(
+          { ...target, market: MARKET, twapId: '3156' },
+          options
+        ),
+    ],
+    [
+      ActionType.CANCEL_ORDER,
+      (client) => client.cancelOrders({ ...target, ids: ['1234'] }, options),
+    ],
+    [
+      ActionType.MODIFY_ORDER,
+      (client) =>
+        client.modifyOrders(
+          { ...target, modifications: [{ id: '1234', price: '41000' }] },
+          options
+        ),
+    ],
+    [
+      ActionType.SEND_ASSET,
+      (client) =>
+        client.sendAsset(
+          {
+            ...target,
+            collateral: '0',
+            sourceDex: '',
+            destinationDex: 'xyz',
+            amount: '10',
+          },
+          options
+        ),
+    ],
+  ]
+
+  it.each(
+    methods
+  )('sends them only to /executeAction for %s', async (action, run) => {
+    const provider = createTestAgentProvider({ type: PROVIDER })
+    await provider.createAgent(ADDRESS)
+    const client = new PerpsClient({ providers: [provider] })
+    let createBody: unknown
+    let executeBody: unknown
+    server.use(
+      http.get(`${DEFAULT_API_URL}/providers`, () =>
+        HttpResponse.json({
+          providers: mockProviders.providers.map((entry) =>
+            entry.key === PROVIDER
+              ? {
+                  ...entry,
+                  actions: [
+                    ...entry.actions.filter(({ type }) => type !== action),
+                    agentActionDescriptor(action),
+                  ],
+                }
+              : entry
+          ),
+        })
+      ),
+      http.post(`${DEFAULT_API_URL}/createAction`, async ({ request }) => {
+        createBody = await request.json()
+        return HttpResponse.json(actionResponse(action))
+      }),
+      http.post(`${DEFAULT_API_URL}/executeAction`, async ({ request }) => {
+        executeBody = await request.json()
+        return HttpResponse.json({
+          results: [{ action, status: UserActionStatus.Submitted }],
+        })
+      })
+    )
+
+    await run(client)
+
+    expect(executeBody).toMatchObject({ action, analytics: ANALYTICS })
+    expect(JSON.stringify(createBody)).not.toContain('analytics')
   })
 })
