@@ -2,6 +2,7 @@ import type {
   AccountConfigSetting,
   AccountResponse,
   AccountSummary,
+  ActionAnalytics,
   ActionParamsMap,
   ActionResult,
   ActionStep,
@@ -68,6 +69,7 @@ import { getProviders } from '../services/getProviders.js'
 import { localStorageAdapter } from '../storage/encryptedStorage.js'
 import type { StorageAdapter } from '../storage/types.js'
 import type {
+  ActionOptions,
   BuildProviderSetupParams,
   CancelOrdersParams,
   CancelTwapOrderParams,
@@ -837,7 +839,8 @@ export class PerpsClient {
     address: Address,
     action: ActionType,
     signerAddress: Address | undefined,
-    { signed, executed }: SignActionsResult
+    { signed, executed }: SignActionsResult,
+    analytics?: ActionAnalytics
   ): Promise<{ results: ActionResult[]; retry: boolean }> {
     let results = executed
     if (signed.length > 0 && executed.every(isSubmittedOrAccepted)) {
@@ -850,6 +853,7 @@ export class PerpsClient {
           signerAddress: signerAddress ?? address,
           action,
           actions: signed,
+          analytics,
         })
         results = [...executed, ...response.results]
       } catch (error) {
@@ -2049,8 +2053,16 @@ export class PerpsClient {
    * ```
    * @public
    */
-  async placeOrder(params: PlaceOrderParams): Promise<ExecuteActionResponse> {
-    return this.execute({ ...params, action: ActionType.PLACE_ORDER, params })
+  async placeOrder(
+    params: PlaceOrderParams,
+    options?: ActionOptions
+  ): Promise<ExecuteActionResponse> {
+    return this.execute({
+      ...params,
+      action: ActionType.PLACE_ORDER,
+      params,
+      analytics: options?.analytics,
+    })
   }
 
   /**
@@ -2062,12 +2074,14 @@ export class PerpsClient {
    * @public
    */
   async placeTriggerOrder(
-    params: PlaceTriggerOrderParams
+    params: PlaceTriggerOrderParams,
+    options?: ActionOptions
   ): Promise<ExecuteActionResponse> {
     return this.execute({
       ...params,
       action: ActionType.PLACE_TRIGGER_ORDER,
       params,
+      analytics: options?.analytics,
     })
   }
 
@@ -2077,12 +2091,14 @@ export class PerpsClient {
    * @public
    */
   async placeTwapOrder(
-    params: PlaceTwapOrderParams
+    params: PlaceTwapOrderParams,
+    options?: ActionOptions
   ): Promise<ExecuteActionResponse> {
     return this.execute({
       ...params,
       action: ActionType.PLACE_TWAP_ORDER,
       params,
+      analytics: options?.analytics,
     })
   }
 
@@ -2092,12 +2108,14 @@ export class PerpsClient {
    * @public
    */
   async cancelTwapOrder(
-    params: CancelTwapOrderParams
+    params: CancelTwapOrderParams,
+    options?: ActionOptions
   ): Promise<ExecuteActionResponse> {
     return this.execute({
       ...params,
       action: ActionType.CANCEL_TWAP_ORDER,
       params,
+      analytics: options?.analytics,
     })
   }
 
@@ -2110,9 +2128,15 @@ export class PerpsClient {
    * @public
    */
   async cancelOrders(
-    params: CancelOrdersParams
+    params: CancelOrdersParams,
+    options?: ActionOptions
   ): Promise<ExecuteActionResponse> {
-    return this.execute({ ...params, action: ActionType.CANCEL_ORDER, params })
+    return this.execute({
+      ...params,
+      action: ActionType.CANCEL_ORDER,
+      params,
+      analytics: options?.analytics,
+    })
   }
 
   /**
@@ -2124,9 +2148,15 @@ export class PerpsClient {
    * @public
    */
   async modifyOrders(
-    params: ModifyOrdersParams
+    params: ModifyOrdersParams,
+    options?: ActionOptions
   ): Promise<ExecuteActionResponse> {
-    return this.execute({ ...params, action: ActionType.MODIFY_ORDER, params })
+    return this.execute({
+      ...params,
+      action: ActionType.MODIFY_ORDER,
+      params,
+      analytics: options?.analytics,
+    })
   }
 
   /**
@@ -2134,6 +2164,8 @@ export class PerpsClient {
    * The SDK picks the venue actions from the provider rules: it leaves
    * unchanged legs alone, modifies or replaces changed ones, and cancels a
    * replaced or removed order only after the venue accepts the new ones.
+   *
+   * Every venue action carries the same `options`.
    *
    * Resolves to a status and every action result. It does not throw on a
    * venue refusal: read `status`.
@@ -2147,7 +2179,8 @@ export class PerpsClient {
    * @public
    */
   async updatePositionTpSl(
-    params: UpdatePositionTpSlParams
+    params: UpdatePositionTpSlParams,
+    options?: ActionOptions
   ): Promise<UpdatePositionTpSlResponse> {
     if (params.position.market.providerId !== params.provider) {
       throw new PerpsError(
@@ -2168,7 +2201,16 @@ export class PerpsClient {
       ),
       trigger: metadata.rules.orders.trigger,
     })
-    return runPositionTpSlPlan(this, params, plan)
+    return runPositionTpSlPlan(
+      {
+        modifyOrders: (request) => this.modifyOrders(request, options),
+        placeTriggerOrder: (request) =>
+          this.placeTriggerOrder(request, options),
+        cancelOrders: (request) => this.cancelOrders(request, options),
+      },
+      params,
+      plan
+    )
   }
 
   /**
@@ -2221,7 +2263,8 @@ export class PerpsClient {
    * @public
    */
   async sendAsset(
-    params: SendAssetActionParams
+    params: SendAssetActionParams,
+    options?: ActionOptions
   ): Promise<ExecuteActionResponse> {
     const { provider, address, ...sendAsset } = params
     return this.execute({
@@ -2229,6 +2272,7 @@ export class PerpsClient {
       address,
       action: ActionType.SEND_ASSET,
       params: sendAsset,
+      analytics: options?.analytics,
     })
   }
 
@@ -2254,6 +2298,8 @@ export class PerpsClient {
     address: Address
     action: T
     params: ActionParamsMap[T]
+    /** Sent to `/executeAction` unchanged. */
+    analytics?: ActionAnalytics
     /** Progress sink for on-chain legs (e.g. a native deposit's approve then
      * deposit); called as each leg is submitted and confirmed. */
     onProgress?: (progress: SignActionProgress) => void
@@ -2272,6 +2318,7 @@ export class PerpsClient {
     address: Address
     action: T
     params: ActionParamsMap[T]
+    analytics?: ActionAnalytics
     onProgress?: (progress: SignActionProgress) => void
   }): Promise<{ staged: ActionStep[]; results: ActionResult[] }> {
     try {
@@ -2299,13 +2346,14 @@ export class PerpsClient {
     address: Address
     action: T
     params: ActionParamsMap[T]
+    analytics?: ActionAnalytics
     onProgress?: (progress: SignActionProgress) => void
   }): Promise<{
     staged: ActionStep[]
     results: ActionResult[]
     retry: boolean
   }> {
-    const { provider, address, action, onProgress } = params
+    const { provider, address, action, analytics, onProgress } = params
     const metadata = await this.getProviderMetadata(provider)
     const descriptor = findActionDescriptor(metadata, action)
 
@@ -2345,7 +2393,8 @@ export class PerpsClient {
       address,
       action,
       signerAddress,
-      signResult
+      signResult,
+      analytics
     )
     return { staged: actions, results, retry }
   }

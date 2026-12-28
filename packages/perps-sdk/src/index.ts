@@ -276,6 +276,7 @@ export {
   resolveRetryPolicy,
 } from './transport/retryPolicy.js'
 export type {
+  ActionOptions,
   BuildProviderSetupParams,
   CancelOrdersParams,
   CancelTwapOrderParams as ClientCancelTwapOrderParams,

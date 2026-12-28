@@ -744,6 +744,17 @@ export interface CreateActionResponse {
 }
 
 /**
+ * Product analytics that the caller defines. The names are the final event
+ * property names, in snake_case. They never change how an action executes.
+ *
+ * @public
+ */
+export type ActionAnalytics = Record<
+  string,
+  string | number | boolean | undefined
+>
+
+/**
  * Discriminated request sent to execute signed steps for one action.
  *
  * @public
@@ -755,6 +766,7 @@ export type ExecuteActionRequest = {
     signerAddress?: Address
     action: K
     actions: SignedActionStep[]
+    analytics?: ActionAnalytics
   }
 }[ActionType]
 

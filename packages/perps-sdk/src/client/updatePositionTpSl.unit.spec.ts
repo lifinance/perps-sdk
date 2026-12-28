@@ -826,18 +826,23 @@ describe('PerpsClient.updatePositionTpSl', () => {
     })
     const placeTriggerOrder = vi.spyOn(client, 'placeTriggerOrder')
 
-    const response = await client.updatePositionTpSl({
-      provider: 'hyperliquid',
-      address: ADDRESS,
-      position: POSITION,
-      orders: [TAKE_PROFIT, STOP_LOSS],
-      takeProfit: {
-        type: OrderType.LIMIT,
-        triggerPrice: '100000',
-        limitPrice: '99900',
+    const options = { analytics: { surface: 'chart' } }
+
+    const response = await client.updatePositionTpSl(
+      {
+        provider: 'hyperliquid',
+        address: ADDRESS,
+        position: POSITION,
+        orders: [TAKE_PROFIT, STOP_LOSS],
+        takeProfit: {
+          type: OrderType.LIMIT,
+          triggerPrice: '100000',
+          limitPrice: '99900',
+        },
+        stopLoss: UNCHANGED.stopLoss,
       },
-      stopLoss: UNCHANGED.stopLoss,
-    })
+      options
+    )
 
     expect(response.status).toBe('applied')
     expect(modifyOrders).toHaveBeenCalledWith(
@@ -850,9 +855,57 @@ describe('PerpsClient.updatePositionTpSl', () => {
             limitPrice: '99900',
           },
         ],
-      })
+      }),
+      options
     )
     expect(placeTriggerOrder).not.toHaveBeenCalled()
+  })
+
+  it('sends the analytics with a placement and its cancel', async () => {
+    const metadata = mockProviders.providers[0]
+    server.use(
+      http.get(`${DEFAULT_API_URL}/providers`, () =>
+        HttpResponse.json({
+          providers: [
+            {
+              ...metadata,
+              actions: metadata.actions.filter(
+                ({ type }) => type !== ActionType.MODIFY_ORDER
+              ),
+            },
+          ],
+        } satisfies ProvidersResponse)
+      )
+    )
+    const client = new PerpsClient({ providers: [] })
+    const placeTriggerOrder = vi
+      .spyOn(client, 'placeTriggerOrder')
+      .mockResolvedValue({
+        results: [
+          result(ActionType.PLACE_TRIGGER_ORDER, UserActionStatus.Submitted),
+        ],
+      })
+    const cancelOrders = vi.spyOn(client, 'cancelOrders').mockResolvedValue({
+      results: [result(ActionType.CANCEL_ORDER, UserActionStatus.Submitted)],
+    })
+    const options = { analytics: { surface: 'chart', action: 'modified' } }
+
+    await client.updatePositionTpSl(
+      {
+        ...RUN_PARAMS,
+        orders: [trigger({ remainingSize: '0.05' })],
+        takeProfit: {
+          type: OrderType.MARKET,
+          triggerPrice: '105000',
+          size: '0.05',
+        },
+        stopLoss: null,
+      },
+      options
+    )
+
+    expect(placeTriggerOrder).toHaveBeenCalledWith(expect.anything(), options)
+    expect(cancelOrders).toHaveBeenCalledWith(expect.anything(), options)
   })
 
   it('rejects a position of another provider before it sends an action', async () => {
