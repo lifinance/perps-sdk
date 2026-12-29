@@ -173,6 +173,7 @@ const CHART_RANGE_MS: Record<Exclude<ChartRange, 'all'>, number> = {
   '7d': 7 * DAY_MS,
   '30d': 30 * DAY_MS,
 }
+const OPENING_PRESET_CACHE_SIZE = 500
 const TOTAL_PNL: ExtendedPnlType = 'TOTAL_PNL'
 const LIQUIDATION_TRADES: ExtendedTradeQueryType = 'liquidation'
 const DELEVERAGE_TRADES: ExtendedTradeQueryType = 'deleverage'
@@ -255,6 +256,15 @@ export const extendedProvider = (
 
   const warnDroppedOrder = createWarnOnce()
   const warnWiderChartReadOnce = createWarnOnce()
+  // The preset that held the opening of a read, by account, range and start
+  // date. Daily samples sit at midnight UTC, so the answer holds for that date.
+  const openingPresets = new Map<string, ChartRange>()
+  const rememberOpeningPreset = (key: string, preset: ChartRange) => {
+    if (openingPresets.size >= OPENING_PRESET_CACHE_SIZE) {
+      openingPresets.delete(openingPresets.keys().next().value as string)
+    }
+    openingPresets.set(key, preset)
+  }
 
   const ordersPage = (
     orders: Order[],
@@ -898,19 +908,14 @@ export const extendedProvider = (
             const { opening, points, ...rest } = history
             return { ...rest, points: [opening, ...points] }
           }
-          const native = await read(range)
-          if (bounds === undefined || native.opening !== undefined) {
-            return respond(native)
-          }
-          for (const preset of CHART_RANGES.slice(
-            CHART_RANGES.indexOf(range) + 1
-          )) {
-            let wider: PortfolioHistoryResponse
+          // Undefined when a wider read failed for a reason other than a
+          // refused key or an abort: the native samples are still usable.
+          const readWider = async (
+            preset: ChartRange
+          ): Promise<PortfolioHistoryResponse | undefined> => {
             try {
-              wider = await read(preset)
+              return await read(preset)
             } catch (error) {
-              // The native samples are already usable, so a failed wider read
-              // only costs the opening. A refused key and an abort still reject.
               if (
                 isUnauthorized(error) ||
                 isAbortRejection(error, opts?.signal) ||
@@ -922,11 +927,53 @@ export const extendedProvider = (
                 preset,
                 `[${EXTENDED_PROVIDER_KEY}] portfolio chart '${preset}' read failed, so it gives no opening sample: ${error.message}`
               )
-              continue
+              return undefined
             }
-            if (wider.opening !== undefined) {
+          }
+          const utcDate = (timestamp: number) =>
+            new Date(timestamp).toISOString().slice(0, 10)
+          const cacheKey =
+            bounds === undefined
+              ? undefined
+              : `${accountId}:${range}:${utcDate(bounds.start)}:${utcDate(now)}`
+          const known =
+            cacheKey === undefined ? undefined : openingPresets.get(cacheKey)
+          let widerFailed = false
+          if (
+            cacheKey !== undefined &&
+            known !== undefined &&
+            known !== range
+          ) {
+            const wider = await readWider(known)
+            if (wider?.opening !== undefined) {
               return respond(wider)
             }
+            widerFailed = wider === undefined
+            openingPresets.delete(cacheKey)
+          }
+          const native = await read(range)
+          if (
+            cacheKey === undefined ||
+            native.opening !== undefined ||
+            known === range
+          ) {
+            return respond(native)
+          }
+          for (const preset of CHART_RANGES.slice(
+            CHART_RANGES.indexOf(range) + 1
+          )) {
+            if (preset === known) {
+              continue
+            }
+            const wider = await readWider(preset)
+            widerFailed ||= wider === undefined
+            if (wider?.opening !== undefined) {
+              rememberOpeningPreset(cacheKey, preset)
+              return respond(wider)
+            }
+          }
+          if (!widerFailed) {
+            rememberOpeningPreset(cacheKey, range)
           }
           return respond(native)
         }
