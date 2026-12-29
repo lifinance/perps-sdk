@@ -62,7 +62,9 @@ const metadataWithGroups = (): Provider => {
   return metadata
 }
 
-type FeesRoute = { status?: number; body: string } | (() => never)
+type FeesRoute =
+  | { status?: number; body: string; headers?: Record<string, string> }
+  | (() => Response)
 
 function stubFetch(
   fees: FeesRoute,
@@ -96,7 +98,10 @@ function stubFetch(
         if (typeof fees === 'function') {
           return fees()
         }
-        return new Response(fees.body, { status: fees.status ?? 200 })
+        return new Response(fees.body, {
+          status: fees.status ?? 200,
+          headers: fees.headers,
+        })
       }
       if (path.startsWith('/extended/api/v1/user/positions')) {
         return new Response(venueBody([]))
@@ -127,6 +132,7 @@ async function setup(credentials: ExtendedCredentials | null = CREDENTIALS) {
 
 describe('Extended account fees', () => {
   afterEach(() => {
+    vi.useRealTimers()
     vi.unstubAllGlobals()
     vi.restoreAllMocks()
   })
@@ -153,29 +159,55 @@ describe('Extended account fees', () => {
     ])
   })
 
-  it('reports the default perps rate on the account across reads', async () => {
+  it('reports the BTC-USD rate on the account and reuses it for a minute', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
     const calls = stubFetch({ body: venueBody(ACCOUNT_FEES) })
     const { provider } = await setup()
 
     const first = await provider.getAccount({ address: ADDRESS })
     const second = await provider.getAccount({ address: ADDRESS })
+    vi.advanceTimersByTime(60_000)
+    const third = await provider.getAccount({ address: ADDRESS })
 
     expect(first.feeTier).toEqual({ maker: '0', taker: '0.0003' })
     expect(second.feeTier).toEqual(first.feeTier)
+    expect(third.feeTier).toEqual(first.feeTier)
     expect(calls.map(({ market }) => market)).toEqual(['BTC-USD', 'BTC-USD'])
   })
 
-  it('selects the first listed market without a fee group as the default', async () => {
+  it('reads the BTC-USD rate as the default whatever the market order', async () => {
     const calls = stubFetch(
-      { body: venueBody([feeRow('ETH-USD', '0', '0.00025')]) },
-      { markets: [SHOP, { ...BTC, isDelisted: true }, ETH] }
+      {
+        body: venueBody([
+          feeRow('ETH-USD', '0', '0.00025'),
+          feeRow('SHOP-USD', '0', '0.00012'),
+          feeRow('BTC-USD', '0', '0.0003'),
+        ]),
+      },
+      { markets: [{ ...SHOP, feeGroup: undefined }, ETH, BTC] }
     )
     const { provider } = await setup()
 
     await expect(
       provider.getAccount({ address: ADDRESS })
-    ).resolves.toMatchObject({ feeTier: { maker: '0', taker: '0.00025' } })
-    expect(calls.map(({ market }) => market)).toEqual(['ETH-USD'])
+    ).resolves.toMatchObject({ feeTier: { maker: '0', taker: '0.0003' } })
+    expect(calls.map(({ market }) => market)).toEqual(['BTC-USD'])
+  })
+
+  it('falls back to the public rate at once when Extended throttles the read', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    const calls = stubFetch({
+      status: 429,
+      body: '',
+      headers: { 'Retry-After': '20' },
+    })
+    const { feeTierFor } = await setup()
+
+    await expect(feeTierFor('BTC-USD')).resolves.toEqual({
+      maker: '0',
+      taker: '0.00035',
+    })
+    expect(calls).toHaveLength(1)
   })
 
   it('uses the public rate without credentials and sends no private request', async () => {
@@ -194,7 +226,10 @@ describe('Extended account fees', () => {
 
   it.each([
     { reason: 'a failed read', fees: { status: 500, body: '' } },
-    { reason: 'a missing row', fees: { body: venueBody(ACCOUNT_FEES) } },
+    {
+      reason: 'a missing row',
+      fees: { body: venueBody([feeRow('SHOP-USD', '0', '0.00012')]) },
+    },
     {
       reason: 'a malformed rate',
       fees: { body: venueBody([feeRow('ETH-USD', '0', 'n/a')]) },
@@ -258,17 +293,17 @@ describe('Extended account fees', () => {
     expect(calls).toEqual([{ market: marketId, apiKey: CREDENTIALS.apiKey }])
   })
 
-  it('uses the public perps rate on the account without an eligible default market', async () => {
-    const calls = stubFetch(
-      { body: venueBody(ACCOUNT_FEES) },
-      { markets: [SHOP, { ...BTC, isDelisted: true }] }
-    )
+  it('uses the public perps rate on the account without a BTC-USD rate', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    const calls = stubFetch({
+      body: venueBody([feeRow('SHOP-USD', '0', '0.00012')]),
+    })
     const { provider } = await setup()
 
     await expect(
       provider.getAccount({ address: ADDRESS })
     ).resolves.toMatchObject({ feeTier: { maker: '0', taker: '0.00035' } })
-    expect(calls).toEqual([])
+    expect(calls.map(({ market }) => market)).toEqual(['BTC-USD'])
   })
 
   it('reads the account without credentials when Extended refuses the API key on the fee read', async () => {
