@@ -73,7 +73,13 @@ function stubFetch(
     metadata = metadataWithGroups(),
     markets = [SHOP, BTC],
     positions = [],
-  }: { metadata?: Provider; markets?: Market[]; positions?: unknown[] } = {}
+    positionsStatus = 200,
+  }: {
+    metadata?: Provider
+    markets?: Market[]
+    positions?: unknown[]
+    positionsStatus?: number
+  } = {}
 ) {
   const feeCalls: { market: string | null; apiKey: string | null }[] = []
   vi.stubGlobal(
@@ -106,7 +112,9 @@ function stubFetch(
         })
       }
       if (path.startsWith('/extended/api/v1/user/positions')) {
-        return new Response(venueBody(positions))
+        return positionsStatus === 200
+          ? new Response(venueBody(positions))
+          : new Response('', { status: positionsStatus })
       }
       return new Response('{"status":"ERROR","error":{"code":404}}', {
         status: 404,
@@ -262,7 +270,8 @@ describe('Extended account fees', () => {
     })
   })
 
-  it('removes a refused API key and uses the public rate', async () => {
+  it('keeps the API key and uses the public rate when the fee read is refused', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined)
     stubFetch({ status: 401, body: '' })
     const { store, feeTierFor } = await setup()
 
@@ -270,7 +279,7 @@ describe('Extended account fees', () => {
       maker: '0',
       taker: '0.00035',
     })
-    await expect(store.get(ADDRESS)).resolves.toBeNull()
+    await expect(store.get(ADDRESS)).resolves.toEqual(CREDENTIALS)
   })
 
   it.each([
@@ -349,8 +358,23 @@ describe('Extended account fees', () => {
     expect(calls.map(({ market }) => market)).toEqual(['BTC-USD'])
   })
 
-  it('reads the account without credentials when Extended refuses the API key on the fee read', async () => {
+  it('keeps the API key on the account when only the fee read is refused', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined)
     stubFetch({ status: 401, body: '' })
+    const { provider, store } = await setup()
+
+    await expect(
+      provider.getAccount({ address: ADDRESS })
+    ).resolves.toMatchObject({
+      config: { apiKeyRegistered: true },
+      feeTier: { maker: '0', taker: '0.00035' },
+    })
+    await expect(store.get(ADDRESS)).resolves.toEqual(CREDENTIALS)
+  })
+
+  it('removes the API key when Extended refuses it on the positions read', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    stubFetch({ status: 401, body: '' }, { positionsStatus: 401 })
     const { provider, store } = await setup()
 
     await expect(

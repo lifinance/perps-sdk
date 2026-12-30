@@ -639,6 +639,7 @@ Extended uses these rates as the venue returns them.
 If the read fails or has no row for the market, Extended uses the public rate.
 Extended does not retry this read and uses the public rate if it takes more than 3 seconds.
 Extended keeps each account rate, or the fallback to the public rate, for one minute.
+A refused API key on this read also gives the public rate and keeps the stored key.
 Without credentials, Extended sends no account request and uses the public rate.
 For the public rate, Extended selects the rate by fee group.
 If the market is unknown or delisted, Extended uses the default perps rate.

@@ -419,7 +419,8 @@ export const extendedProvider = (
       })
 
   // Undefined when the account rate is not available: the caller uses the
-  // public rate. A refused key or an abort still rejects. No retries and a
+  // public rate. Only an abort rejects: a 401 here never removes the key,
+  // because the balance and position reads already check it. No retries and a
   // short timeout, so a slow or throttled read falls back instead of holding
   // the caller.
   const fetchAccountFeeTier = async (
@@ -465,7 +466,7 @@ export const extendedProvider = (
         `[${EXTENDED_PROVIDER_KEY}] no account fee rate for market '${marketId}', using the public rate`
       )
     } catch (error) {
-      if (isUnauthorized(error) || isAbortRejection(error, callerSignal)) {
+      if (isAbortRejection(error, callerSignal)) {
         throw error
       }
       const message = error instanceof Error ? error.message : String(error)
