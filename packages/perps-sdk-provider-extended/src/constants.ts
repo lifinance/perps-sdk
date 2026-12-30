@@ -1,6 +1,24 @@
 /** Provider key of Extended in the LI.FI backend's `/providers` response. @public */
 export const EXTENDED_PROVIDER_KEY = 'extended'
 
+/**
+ * Highest perps taker fee an Extended order signs, as a decimal fraction: the
+ * crypto perps Tier 1 rate. Not an account rate.
+ * See https://docs.extended.exchange/extended-resources/trading/trading-fees-and-rebates
+ *
+ * @public
+ */
+export const EXTENDED_MAX_PERPS_TAKER_FEE_RATE = '0.00035'
+
+/** The market whose account rates are the account's default perps rate. @internal */
+export const EXTENDED_DEFAULT_FEE_MARKET = 'BTC-USD'
+
+/** How long the account fee read waits before the public rate applies, in milliseconds. @internal */
+export const EXTENDED_ACCOUNT_FEE_TIMEOUT_MS = 3_000
+
+/** How long an account fee rate stays cached, in milliseconds. @internal */
+export const EXTENDED_ACCOUNT_FEE_TTL_MS = 60_000
+
 /** Extended mainnet host. Account routes live under `/api/v1`, onboarding under `/auth`. @public */
 export const DEFAULT_EXTENDED_API_URL = 'https://api.starknet.extended.exchange'
 

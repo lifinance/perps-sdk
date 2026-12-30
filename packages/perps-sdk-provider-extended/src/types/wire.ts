@@ -178,6 +178,14 @@ export interface ExtendedLeverage {
   leverage: string
 }
 
+/** `GET /api/v1/user/fees`: the account's rates, discounts included. @public */
+export interface ExtendedFeeRate {
+  market: string
+  makerFeeRate: string
+  takerFeeRate: string
+  builderFeeRate: string
+}
+
 /** `error` of a v2 WebSocket JSON-RPC reply. @public */
 export interface ExtendedRpcError {
   code?: number
