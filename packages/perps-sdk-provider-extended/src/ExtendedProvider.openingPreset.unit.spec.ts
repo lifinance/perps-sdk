@@ -22,7 +22,7 @@ const chart = (dates: string[]): Route => ({
 })
 
 // Returns the interval of each chart request, in order.
-function stubCharts(byInterval: Record<string, Route>) {
+function stubCharts(byInterval: Record<string, Route | (() => never)>) {
   const intervals: string[] = []
   vi.stubGlobal('fetch', async (input: RequestInfo | URL) => {
     const url = new URL(String(input))
@@ -35,13 +35,15 @@ function stubCharts(byInterval: Record<string, Route>) {
     const interval = url.searchParams.get('interval') ?? ''
     intervals.push(interval)
     const route = byInterval[interval] ?? chart([])
+    if (typeof route === 'function') {
+      return route()
+    }
     return new Response(route.body, { status: route.status ?? 200 })
   })
   return intervals
 }
 
-// Two reads of the same bounds on one provider.
-async function readTwice(between?: () => void) {
+async function setupProvider() {
   const storage = createMemoryStorage()
   await new ExtendedCredentialStore(storage, DEFAULT_EXTENDED_API_URL).set(
     ADDRESS,
@@ -55,6 +57,12 @@ async function readTwice(between?: () => void) {
   )
   const provider = extendedProvider({ storage })
   provider.bind({ config: { apiUrl: BACKEND } } as PerpsSDKClient)
+  return provider
+}
+
+// Two reads of the same bounds on one provider.
+async function readTwice(between?: () => void) {
+  const provider = await setupProvider()
   const read = () =>
     provider.getPortfolioHistory?.({
       address: ADDRESS,
@@ -95,7 +103,11 @@ describe('Extended portfolio history opening preset', () => {
   })
 
   it('reads only the native preset on a later read when no preset held an opening', async () => {
-    const intervals = stubCharts({ WEEK: chart(['2026-12-10']) })
+    const intervals = stubCharts({
+      WEEK: chart(['2026-12-10']),
+      MONTH: chart(['2026-12-10']),
+      ALL: chart(['2026-12-10']),
+    })
 
     const { first, second } = await readTwice()
 
@@ -113,6 +125,71 @@ describe('Extended portfolio history opening preset', () => {
     await readTwice()
 
     expect(intervals).toEqual([...SEARCH, ...SEARCH])
+  })
+
+  it('searches the wider presets again after an empty wider chart', async () => {
+    const intervals = stubCharts({
+      WEEK: chart(['2026-12-10']),
+      MONTH: { body: venueBody(null) },
+      ALL: chart(['2026-12-10']),
+    })
+
+    await readTwice()
+
+    expect(intervals).toEqual([...SEARCH, ...SEARCH])
+  })
+
+  it('keeps the native samples when a wider read fails on the network', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(Date.UTC(2026, 11, 15, 12))
+    stubCharts({
+      WEEK: chart(['2026-12-10']),
+      MONTH: () => {
+        throw new TypeError('Failed to fetch')
+      },
+    })
+    const provider = await setupProvider()
+
+    const history = await provider.getPortfolioHistory?.({
+      address: ADDRESS,
+      range: '7d',
+    })
+
+    expect(history?.points.map(({ timestamp }) => timestamp)).toEqual([
+      Date.UTC(2026, 11, 10),
+    ])
+  })
+
+  it('keeps a sample dated after the local clock in an unbounded read', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(Date.UTC(2026, 11, 15, 23, 55))
+    stubCharts({
+      WEEK: chart(['2026-12-09', '2026-12-15', '2026-12-16']),
+    })
+    const provider = await setupProvider()
+
+    const history = await provider.getPortfolioHistory?.({
+      address: ADDRESS,
+      range: '7d',
+    })
+
+    expect(history?.points.at(-1)?.timestamp).toBe(Date.UTC(2026, 11, 16))
+  })
+
+  it('reads bounds that start before any calendar date without the cache', async () => {
+    stubCharts({ WEEK: chart(['2026-12-10']) })
+    const provider = await setupProvider()
+
+    const history = await provider.getPortfolioHistory?.({
+      address: ADDRESS,
+      range: '7d',
+      bounds: { start: Number.MIN_SAFE_INTEGER, end: BOUNDS.end },
+    })
+
+    expect(history?.points.map(({ timestamp }) => timestamp)).toEqual([
+      Date.UTC(2026, 11, 10),
+    ])
   })
 
   it('searches the wider presets again on the next day', async () => {

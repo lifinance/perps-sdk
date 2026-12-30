@@ -871,12 +871,16 @@ export const extendedProvider = (
       }
       const now = Date.now()
       // An unbounded 7d or 30d read takes the same basis as a bounded read of
-      // the same span, so both give the same PnL.
+      // the same span, so both give the same PnL. It keeps every later sample,
+      // also one dated after a slow local clock.
       const bounds =
         params.bounds ??
         (range === 'all'
           ? undefined
-          : { start: now - CHART_RANGE_MS[range], end: now })
+          : {
+              start: now - CHART_RANGE_MS[range],
+              end: Number.POSITIVE_INFINITY,
+            })
       return withCredentials(
         params.address,
         dataRead('portfolio history read'),
@@ -909,7 +913,8 @@ export const extendedProvider = (
             return { ...rest, points: [opening, ...points] }
           }
           // Undefined when a wider read failed for a reason other than a
-          // refused key or an abort: the native samples are still usable.
+          // refused key or an abort, a network error included: the native
+          // samples are still usable.
           const readWider = async (
             preset: ChartRange
           ): Promise<PortfolioHistoryResponse | undefined> => {
@@ -918,14 +923,15 @@ export const extendedProvider = (
             } catch (error) {
               if (
                 isUnauthorized(error) ||
-                isAbortRejection(error, opts?.signal) ||
-                !(error instanceof PerpsError)
+                isAbortRejection(error, opts?.signal)
               ) {
                 throw error
               }
+              const message =
+                error instanceof Error ? error.message : String(error)
               warnWiderChartReadOnce(
                 preset,
-                `[${EXTENDED_PROVIDER_KEY}] portfolio chart '${preset}' read failed, so it gives no opening sample: ${error.message}`
+                `[${EXTENDED_PROVIDER_KEY}] portfolio chart '${preset}' read failed, so it gives no opening sample: ${message}`
               )
               return undefined
             }
@@ -933,12 +939,15 @@ export const extendedProvider = (
           const utcDate = (timestamp: number) =>
             new Date(timestamp).toISOString().slice(0, 10)
           const cacheKey =
-            bounds === undefined
+            bounds === undefined ||
+            Number.isNaN(new Date(bounds.start).getTime())
               ? undefined
               : `${accountId}:${range}:${utcDate(bounds.start)}:${utcDate(now)}`
           const known =
             cacheKey === undefined ? undefined : openingPresets.get(cacheKey)
-          let widerFailed = false
+          // Set when a wider read failed or had no samples, so its answer is
+          // not kept.
+          let widerIncomplete = false
           if (
             cacheKey !== undefined &&
             known !== undefined &&
@@ -948,7 +957,7 @@ export const extendedProvider = (
             if (wider?.opening !== undefined) {
               return respond(wider)
             }
-            widerFailed = wider === undefined
+            widerIncomplete = wider === undefined
             openingPresets.delete(cacheKey)
           }
           const native = await read(range)
@@ -966,13 +975,13 @@ export const extendedProvider = (
               continue
             }
             const wider = await readWider(preset)
-            widerFailed ||= wider === undefined
+            widerIncomplete ||= wider === undefined || wider.points.length === 0
             if (wider?.opening !== undefined) {
               rememberOpeningPreset(cacheKey, preset)
               return respond(wider)
             }
           }
-          if (!widerFailed) {
+          if (!widerIncomplete) {
             rememberOpeningPreset(cacheKey, range)
           }
           return respond(native)
