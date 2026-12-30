@@ -4,6 +4,7 @@ import { afterEach, assert, describe, expect, it, vi } from 'vitest'
 import { signingKey } from '../test/fixtures/starkFixtures.js'
 import {
   MARKETS_RESPONSE,
+  OPEN_POSITION,
   PROVIDER_METADATA,
   venueBody,
 } from '../test/venueFixtures.js'
@@ -64,14 +65,15 @@ const metadataWithGroups = (): Provider => {
 
 type FeesRoute =
   | { status?: number; body: string; headers?: Record<string, string> }
-  | (() => Response)
+  | ((init?: RequestInit) => Response | Promise<Response>)
 
 function stubFetch(
   fees: FeesRoute,
   {
     metadata = metadataWithGroups(),
     markets = [SHOP, BTC],
-  }: { metadata?: Provider; markets?: Market[] } = {}
+    positions = [],
+  }: { metadata?: Provider; markets?: Market[]; positions?: unknown[] } = {}
 ) {
   const feeCalls: { market: string | null; apiKey: string | null }[] = []
   vi.stubGlobal(
@@ -96,7 +98,7 @@ function stubFetch(
           apiKey: new Headers(init?.headers).get('x-api-key'),
         })
         if (typeof fees === 'function') {
-          return fees()
+          return fees(init)
         }
         return new Response(fees.body, {
           status: fees.status ?? 200,
@@ -104,7 +106,7 @@ function stubFetch(
         })
       }
       if (path.startsWith('/extended/api/v1/user/positions')) {
-        return new Response(venueBody([]))
+        return new Response(venueBody(positions))
       }
       return new Response('{"status":"ERROR","error":{"code":404}}', {
         status: 404,
@@ -291,6 +293,47 @@ describe('Extended account fees', () => {
       taker: '0.00035',
     })
     expect(calls).toEqual([{ market: marketId, apiKey: CREDENTIALS.apiKey }])
+  })
+
+  it('syncs the markets before it maps the positions of a new client', async () => {
+    stubFetch({ body: venueBody(ACCOUNT_FEES) }, { positions: [OPEN_POSITION] })
+    const { provider } = await setup()
+
+    const account = await provider.getAccount({ address: ADDRESS })
+
+    expect(account.positions).toHaveLength(1)
+  })
+
+  it('keeps the public rate fallback for a minute after a failed read', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    const calls = stubFetch({ status: 503, body: '' })
+    const { feeTierFor } = await setup()
+
+    await feeTierFor('BTC-USD')
+    await expect(feeTierFor('BTC-USD')).resolves.toEqual({
+      maker: '0',
+      taker: '0.00035',
+    })
+    expect(calls).toHaveLength(1)
+  })
+
+  it('falls back to the public rate when the read does not answer in time', async () => {
+    vi.useFakeTimers()
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    stubFetch(
+      (init) =>
+        new Promise<Response>((_, reject) => {
+          init?.signal?.addEventListener('abort', () =>
+            reject(init.signal?.reason)
+          )
+        })
+    )
+    const { feeTierFor } = await setup()
+
+    const feeTier = feeTierFor('BTC-USD')
+    await vi.advanceTimersByTimeAsync(3_000)
+
+    await expect(feeTier).resolves.toEqual({ maker: '0', taker: '0.00035' })
   })
 
   it('uses the public perps rate on the account without a BTC-USD rate', async () => {

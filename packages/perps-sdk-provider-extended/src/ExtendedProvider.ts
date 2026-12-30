@@ -88,6 +88,7 @@ import {
 import { extendedSignActions } from './auth/signActions.js'
 import {
   DEFAULT_EXTENDED_API_URL,
+  EXTENDED_ACCOUNT_FEE_TIMEOUT_MS,
   EXTENDED_ACCOUNT_FEE_TTL_MS,
   EXTENDED_DEFAULT_FEE_MARKET,
   EXTENDED_DEFAULT_PAGE_LIMIT,
@@ -262,7 +263,7 @@ export const extendedProvider = (
   const warnFeeFallback = createWarnOnce()
   const accountFeeTiers = new Map<
     string,
-    { feeTier: FeeTier; expiresAt: number }
+    { feeTier: FeeTier | undefined; expiresAt: number }
   >()
   const warnWiderChartReadOnce = createWarnOnce()
 
@@ -418,8 +419,68 @@ export const extendedProvider = (
       })
 
   // Undefined when the account rate is not available: the caller uses the
-  // public rate. A refused key or an abort still rejects. No retries, so a
-  // throttled read falls back at once instead of holding the caller.
+  // public rate. A refused key or an abort still rejects. No retries and a
+  // short timeout, so a slow or throttled read falls back instead of holding
+  // the caller.
+  const fetchAccountFeeTier = async (
+    apiKey: string,
+    marketId: string,
+    opts?: SDKRequestOptions
+  ): Promise<FeeTier | undefined> => {
+    const callerSignal = opts?.signal
+    const controller = new AbortController()
+    const forwardAbort = () => controller.abort(callerSignal?.reason)
+    if (callerSignal?.aborted === true) {
+      forwardAbort()
+    }
+    callerSignal?.addEventListener('abort', forwardAbort, { once: true })
+    const timer = setTimeout(
+      () =>
+        controller.abort(
+          new DOMException(
+            'Extended account fee read timed out',
+            'TimeoutError'
+          )
+        ),
+      EXTENDED_ACCOUNT_FEE_TIMEOUT_MS
+    )
+    try {
+      const rows = await apiClient(
+        { ...opts, signal: controller.signal },
+        undefined,
+        DISABLED_RETRY
+      ).send<ExtendedFeeRate[]>(
+        'GET',
+        `/api/v1/user/fees?market=${encodeURIComponent(marketId)}`,
+        { apiKey }
+      )
+      const row = Array.isArray(rows)
+        ? rows.find(({ market }) => market === marketId)
+        : undefined
+      if (row !== undefined) {
+        return mapFeeRate(row)
+      }
+      warnFeeFallback(
+        `missing:${marketId}`,
+        `[${EXTENDED_PROVIDER_KEY}] no account fee rate for market '${marketId}', using the public rate`
+      )
+    } catch (error) {
+      if (isUnauthorized(error) || isAbortRejection(error, callerSignal)) {
+        throw error
+      }
+      const message = error instanceof Error ? error.message : String(error)
+      warnFeeFallback(
+        `failed:${marketId}`,
+        `[${EXTENDED_PROVIDER_KEY}] account fee read failed, using the public rate: ${message}`
+      )
+    } finally {
+      clearTimeout(timer)
+      callerSignal?.removeEventListener('abort', forwardAbort)
+    }
+    return undefined
+  }
+
+  // Keeps a rate, or the fallback to the public rate, for a minute.
   const readAccountFeeTier = async (
     apiKey: string,
     marketId: string,
@@ -430,38 +491,12 @@ export const extendedProvider = (
     if (cached !== undefined && Date.now() < cached.expiresAt) {
       return cached.feeTier
     }
-    try {
-      const rows = await apiClient(opts, undefined, DISABLED_RETRY).send<
-        ExtendedFeeRate[]
-      >('GET', `/api/v1/user/fees?market=${encodeURIComponent(marketId)}`, {
-        apiKey,
-      })
-      const row = Array.isArray(rows)
-        ? rows.find(({ market }) => market === marketId)
-        : undefined
-      if (row !== undefined) {
-        const feeTier = mapFeeRate(row)
-        accountFeeTiers.set(cacheKey, {
-          feeTier,
-          expiresAt: Date.now() + EXTENDED_ACCOUNT_FEE_TTL_MS,
-        })
-        return feeTier
-      }
-      warnFeeFallback(
-        `missing:${marketId}`,
-        `[${EXTENDED_PROVIDER_KEY}] no account fee rate for market '${marketId}', using the public rate`
-      )
-    } catch (error) {
-      if (isUnauthorized(error) || isAbortRejection(error, opts?.signal)) {
-        throw error
-      }
-      const message = error instanceof Error ? error.message : String(error)
-      warnFeeFallback(
-        `failed:${marketId}`,
-        `[${EXTENDED_PROVIDER_KEY}] account fee read failed, using the public rate: ${message}`
-      )
-    }
-    return undefined
+    const feeTier = await fetchAccountFeeTier(apiKey, marketId, opts)
+    accountFeeTiers.set(cacheKey, {
+      feeTier,
+      expiresAt: Date.now() + EXTENDED_ACCOUNT_FEE_TTL_MS,
+    })
+    return feeTier
   }
 
   return {
@@ -488,6 +523,7 @@ export const extendedProvider = (
                 apiKey,
               }),
               readAccountFeeTier(apiKey, EXTENDED_DEFAULT_FEE_MARKET, opts),
+              marketRegistry().sync(),
             ])
           const collateral = requireExtendedCollateralAsset(providers)
           const feeTier =

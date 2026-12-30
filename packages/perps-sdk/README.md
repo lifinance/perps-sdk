@@ -637,7 +637,8 @@ Public REST and WebSocket quotes use the base tier from `/providers`.
 With stored credentials, Extended reads the account rates of the market from `GET /api/v1/user/fees`.
 Extended uses these rates as the venue returns them.
 If the read fails or has no row for the market, Extended uses the public rate.
-Extended does not retry this read, and keeps each account rate for one minute.
+Extended does not retry this read and uses the public rate if it takes more than 3 seconds.
+Extended keeps each account rate, or the fallback to the public rate, for one minute.
 Without credentials, Extended sends no account request and uses the public rate.
 For the public rate, Extended selects the rate by fee group.
 If the market is unknown or delisted, Extended uses the default perps rate.
