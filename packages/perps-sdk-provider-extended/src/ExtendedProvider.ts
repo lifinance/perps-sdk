@@ -168,6 +168,12 @@ const CHART_INTERVALS: Record<ChartRange, ExtendedChartInterval> = {
   '30d': 'MONTH',
   all: 'ALL',
 }
+const DAY_MS = 86_400_000
+const CHART_RANGE_MS: Record<Exclude<ChartRange, 'all'>, number> = {
+  '7d': 7 * DAY_MS,
+  '30d': 30 * DAY_MS,
+}
+const OPENING_PRESET_CACHE_SIZE = 500
 const TOTAL_PNL: ExtendedPnlType = 'TOTAL_PNL'
 const LIQUIDATION_TRADES: ExtendedTradeQueryType = 'liquidation'
 const DELEVERAGE_TRADES: ExtendedTradeQueryType = 'deleverage'
@@ -250,6 +256,15 @@ export const extendedProvider = (
 
   const warnDroppedOrder = createWarnOnce()
   const warnWiderChartReadOnce = createWarnOnce()
+  // The preset that held the opening of a read, by account, range and start
+  // date. Daily samples sit at midnight UTC, so the answer holds for that date.
+  const openingPresets = new Map<string, ChartRange>()
+  const rememberOpeningPreset = (key: string, preset: ChartRange) => {
+    if (openingPresets.size >= OPENING_PRESET_CACHE_SIZE) {
+      openingPresets.delete(openingPresets.keys().next().value as string)
+    }
+    openingPresets.set(key, preset)
+  }
 
   const ordersPage = (
     orders: Order[],
@@ -854,6 +869,18 @@ export const extendedProvider = (
           'Extended has no 24-hour portfolio history: its charts are daily.'
         )
       }
+      const now = Date.now()
+      // An unbounded 7d or 30d read takes the same basis as a bounded read of
+      // the same span, so both give the same PnL. It keeps every later sample,
+      // also one dated after a slow local clock.
+      const bounds =
+        params.bounds ??
+        (range === 'all'
+          ? undefined
+          : {
+              start: now - CHART_RANGE_MS[range],
+              end: Number.POSITIVE_INFINITY,
+            })
       return withCredentials(
         params.address,
         dataRead('portfolio history read'),
@@ -873,44 +900,91 @@ export const extendedProvider = (
                 { apiKey }
               ),
             ])
-            return mapPortfolioHistory(
-              range,
-              equities ?? [],
-              pnl ?? [],
-              params.bounds
-            )
+            return mapPortfolioHistory(range, equities ?? [], pnl ?? [], bounds)
+          }
+          // An unbounded read has no `opening`, so the basis is its first point.
+          const respond = (
+            history: PortfolioHistoryResponse
+          ): PortfolioHistoryResponse => {
+            if (params.bounds !== undefined || history.opening === undefined) {
+              return history
+            }
+            const { opening, points, ...rest } = history
+            return { ...rest, points: [opening, ...points] }
+          }
+          // Undefined when a wider read failed for a reason other than a
+          // refused key or an abort, a network error included: the native
+          // samples are still usable.
+          const readWider = async (
+            preset: ChartRange
+          ): Promise<PortfolioHistoryResponse | undefined> => {
+            try {
+              return await read(preset)
+            } catch (error) {
+              if (
+                isUnauthorized(error) ||
+                isAbortRejection(error, opts?.signal)
+              ) {
+                throw error
+              }
+              const message =
+                error instanceof Error ? error.message : String(error)
+              warnWiderChartReadOnce(
+                preset,
+                `[${EXTENDED_PROVIDER_KEY}] portfolio chart '${preset}' read failed, so it gives no opening sample: ${message}`
+              )
+              return undefined
+            }
+          }
+          const utcDate = (timestamp: number) =>
+            new Date(timestamp).toISOString().slice(0, 10)
+          const cacheKey =
+            bounds === undefined ||
+            Number.isNaN(new Date(bounds.start).getTime())
+              ? undefined
+              : `${accountId}:${range}:${utcDate(bounds.start)}:${utcDate(now)}`
+          const known =
+            cacheKey === undefined ? undefined : openingPresets.get(cacheKey)
+          // Set when a wider read failed or had no samples, so its answer is
+          // not kept.
+          let widerIncomplete = false
+          if (
+            cacheKey !== undefined &&
+            known !== undefined &&
+            known !== range
+          ) {
+            const wider = await readWider(known)
+            if (wider?.opening !== undefined) {
+              return respond(wider)
+            }
+            widerIncomplete = wider === undefined
+            openingPresets.delete(cacheKey)
           }
           const native = await read(range)
-          if (params.bounds === undefined || native.opening !== undefined) {
-            return native
+          if (
+            cacheKey === undefined ||
+            native.opening !== undefined ||
+            known === range
+          ) {
+            return respond(native)
           }
           for (const preset of CHART_RANGES.slice(
             CHART_RANGES.indexOf(range) + 1
           )) {
-            let wider: PortfolioHistoryResponse
-            try {
-              wider = await read(preset)
-            } catch (error) {
-              // The native samples are already usable, so a failed wider read
-              // only costs the opening. A refused key and an abort still reject.
-              if (
-                isUnauthorized(error) ||
-                isAbortRejection(error, opts?.signal) ||
-                !(error instanceof PerpsError)
-              ) {
-                throw error
-              }
-              warnWiderChartReadOnce(
-                preset,
-                `[${EXTENDED_PROVIDER_KEY}] portfolio chart '${preset}' read failed, so it gives no opening sample: ${error.message}`
-              )
+            if (preset === known) {
               continue
             }
-            if (wider.opening !== undefined) {
-              return wider
+            const wider = await readWider(preset)
+            widerIncomplete ||= wider === undefined || wider.points.length === 0
+            if (wider?.opening !== undefined) {
+              rememberOpeningPreset(cacheKey, preset)
+              return respond(wider)
             }
           }
-          return native
+          if (!widerIncomplete) {
+            rememberOpeningPreset(cacheKey, range)
+          }
+          return respond(native)
         }
       )
     },
